@@ -1,6 +1,5 @@
 import type { HudDefinition, HudNode, HudState, HudValue, Value, Anchor, Color } from "./index.mts";
 export const progressSteps = 20;
-export const textWidth = 48;
 type Rect = { x: number; y: number; width: number; height: number };
 type Visibility = readonly Value<HudState, boolean>[];
 export type HudPrimitive = Rect & { visible: Visibility } & (
@@ -212,39 +211,6 @@ export function progressLevel(
     value = valueOf<number>(primitive.value, state);
   return max > 0 ? Math.round(Math.max(0, Math.min(1, value / max)) * progressSteps) : 0;
 }
-/** Fixed-width slots avoid arithmetic and string parsing differences in JSON UI. */
-export function utf8Length(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0)!;
-    bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
-  }
-  return bytes;
-}
-export function encodeHud(namespace: string, layout: HudLayout, state: HudState) {
-  let data = "rw:" + namespace + ":" + layout.id + "|";
-  for (const p of layout.primitives) {
-    data += p.visible.every((v) => valueOf<boolean>(v, state)) ? "Y" : "N";
-    if (p.kind === "text" && (layout.composed || typeof p.text === "object")) {
-      const value = p.prefix + String(valueOf(p.text, state)) + p.suffix;
-      let length = 0;
-      for (const char of value) {
-        const code = char.codePointAt(0)!;
-        if (code < 32 || code === 127 || code === 167 || code > 0xffff)
-          throw Error(
-            "Bedrock dynamic HUD text must use printable BMP characters without formatting codes",
-          );
-        length += code < 128 ? 1 : code < 2048 ? 2 : 3;
-      }
-      if (length > textWidth)
-        throw Error("Bedrock dynamic HUD text exceeds " + textWidth + " UTF-8 bytes");
-      data += "_" + String(length).padStart(2, "x") + value + " ".repeat(textWidth - length);
-    }
-    if (p.kind === "progress") data += String.fromCharCode(65 + progressLevel(p, state));
-  }
-  return data;
-}
-
 // The Bedrock resource pack has a fixed geometry. Values and visibility travel independently.
 export function hudGeometrySignature(layout: HudLayout): string {
   return JSON.stringify({

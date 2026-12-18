@@ -12,6 +12,7 @@ import { contentEntry } from "../../compiler/content-entry.mts";
 import { projectSources } from "../../compiler/source.mts";
 import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath } from "../../project/paths.mts";
 import { bedrockGameSource } from "./game-source.mts";
+import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
@@ -64,7 +65,7 @@ export const system = {
 };
 export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},system,{
   refresh:true,players:()=>nativeWorld.getAllPlayers(),
-  send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:40,fadeOutDuration:0});}
+  send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:${titlePacket.stayTicks},fadeOutDuration:0});}
 });
 export const particles = Object.freeze({spawn: world.spawnParticle});
 function playerSnapshot(id, name) { return Object.freeze({id,name}); }

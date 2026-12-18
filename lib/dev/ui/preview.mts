@@ -14,9 +14,8 @@ import {
   resolveHud,
   hudGeometrySignature,
   assertHudGeometry,
-  encodeHud,
-  utf8Length,
 } from "../../../sdk/ui/layout.mts";
+import { encodeHud } from "../../../sdk/ui/title-packet.mts";
 
 export async function compileHudPreviews(root: string): Promise<HudDefinition[]> {
   const c = config(root),
@@ -252,11 +251,8 @@ export async function startHudPreview(
         const layout = layoutHud(hud, merged);
         if (hud.render) assertHudGeometry(layout, hudGeometrySignature(layoutHud(hud)));
         const c = config(root);
-        if (
-          c.targets.some((t) => t === "bedrock" || t === "netease") &&
-          utf8Length(encodeHud(c.id, layout, merged)) > 1024
-        )
-          throw Error("HUD payload exceeds 1024 bytes");
+        if (c.targets.some((t) => t === "bedrock" || t === "netease"))
+          encodeHud(c.id, layout, merged);
         json(resolveHud(layout, merged));
         return;
       }

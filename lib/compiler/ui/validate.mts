@@ -2,13 +2,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { HudDefinition, HudNode, HudState } from "../../../sdk/ui/index.mts";
-import {
-  encodeHud,
-  layoutHud,
-  utf8Length,
-  materializeHud,
-  validateState,
-} from "../../../sdk/ui/layout.mts";
+import { layoutHud, materializeHud, validateState } from "../../../sdk/ui/layout.mts";
+import { encodeHud } from "../../../sdk/ui/title-packet.mts";
 
 const anchors = new Set([
   "top_left",
@@ -126,10 +121,8 @@ export function validateHuds(c: Config, huds: HudDefinition[]): HudDefinition[] 
       }
     }
     node(materializeHud(hud));
-    if (c.targets.some((t) => t === "bedrock" || t === "netease")) {
-      if (utf8Length(encodeHud(c.id, layoutHud(hud), hud.state)) > 1024)
-        throw Error("HUD title payload exceeds 1024 characters: " + hud.id);
-    }
+    if (c.targets.some((t) => t === "bedrock" || t === "netease"))
+      encodeHud(c.id, layoutHud(hud), hud.state);
   }
   return huds;
 }

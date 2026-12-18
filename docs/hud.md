@@ -50,7 +50,23 @@ for (const player of world.getPlayers()) {
 
 HUD 当前为只读叠加界面。自定义按钮和互动窗口需另行接入各平台的屏幕或表单 API。基岩生成器会合并项目已有的 UI 文件索引及 HUD 修改项；同一控件存在冲突属性时报告明确的构建错误。跨平台字体来自各自游戏，与浏览器预览的字体存在差异。
 
-基岩 JSON UI 研究参考本机网易安装的原版 `data/resource_packs/vanilla/ui/hud_screen.json`、冬之纪行诗的 `WPR/ui/hud_screen.json` 与 `PomMagicSystem.ts`，以及 [JSON UI 工厂和字符串格式化说明](https://wiki.bedrock.dev/json-ui/json-ui-intro)。
+## 统一布局与平台传输
+
+`sdk/ui/index.mts` 定义组件和状态 API，`sdk/ui/layout.mts` 将组件树计算为逻辑像素布局和渲染指令，`sdk/ui/runtime.mts` 管理每个玩家的 HUD 状态、更新和生命周期。平台适配器消费同一布局，预览器也使用同一布局计算。
+
+Java 后端直接传输已解析的渲染指令。基岩与网易共享 `sdk/ui/title-packet.mts` 的固定长度标题协议。每个包以 `rw:<项目 ID>:<HUD ID>|` 开头，每个图元依次占用一个可见性字节以及适用的数据槽：
+
+| 字段 | 编码 |
+| --- | --- |
+| 可见性 | `Y` 或 `N` |
+| 动态文本 | 52 字节，包含 3 字节长度头、1 字节 `r` 标记和最多 48 字节的 UTF-8 文本，其余用空格填充 |
+| 进度 | `A` 到 `U` 对应 0 到 20 级 |
+
+例如 `78 / 100` 的文本槽以 `_x9r78 / 100` 开头。长度头记录 `r` 标记和正文的总字节数。JSON UI 裁切后保留 `r`，再添加 `§` 组成格式重置码 `§r`，使数字开头的正文始终按完整字符串渲染，保留斜杠、单位和后续文字。
+
+固定长度让原生 UI 编译器能够在构建时确定每个字段的读取位置。标题协议、字段长度和渲染器中的读取偏移使用共享定义。隐藏 HUD 时发送 `rw:<项目 ID>:hide`，平台组件根据包头切换可见性。
+
+基岩 JSON UI 实现参考原版 `data/resource_packs/vanilla/ui/hud_screen.json`、冬之纪行诗的 HUD、JOJO BH 的标题全局绑定机制，以及 [JSON UI 字符串格式化与控件修改说明](https://wiki.bedrock.dev/json-ui/json-ui-intro)。
 
 ## 预览工具
 

@@ -1,7 +1,15 @@
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import type { HudDefinition, Color } from "../../../sdk/ui/index.mts";
-import { layoutHud, progressSteps, textWidth } from "../../../sdk/ui/layout.mts";
+import { layoutHud, progressSteps } from "../../../sdk/ui/layout.mts";
+import {
+  hasTitleTextSlot,
+  textHeaderBytes,
+  textSlotBytes,
+  titleHeader,
+  titlePacket,
+  titlePrefix,
+} from "../../../sdk/ui/title-packet.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
 
 type Control = Record<string, unknown>;
@@ -27,7 +35,7 @@ const visibleFromTitle = (expression: string) => [titleBinding, view(expression,
 /** Inject persistent controls into the HUD root and bind their values to the native title. */
 export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: string) {
   if (!huds.length) return;
-  const projectPrefix = "rw:" + c.id + ":";
+  const projectPrefix = titlePrefix(c.id);
   const colors = new Set<Color>();
   function image(color: Color, width: number, height: number, extra: Control = {}): Control {
     colors.add(color);
@@ -51,11 +59,11 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
       .replace("center_right", "right_middle");
   for (const hud of huds) {
     const layout = layoutHud(hud),
-      header = projectPrefix + hud.id + "|";
+      header = titleHeader(c.id, hud.id);
     let cursor = header.length;
     const controls: Control[] = [];
     for (const [i, p] of layout.primitives.entries()) {
-      const visible = equals(slice(cursor++, 1), "Y");
+      const visible = equals(slice(cursor++, 1), titlePacket.visible);
       const base = {
         size: [p.width, p.height],
         offset: [p.x, p.y],
@@ -79,16 +87,23 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
       else if (p.kind === "text") {
         let text: string;
         let bindings: Control[] | undefined;
-        if (layout.composed || typeof p.text === "object") {
+        if (hasTitleTextSlot(layout, p)) {
           const slot = "#rw_slot";
           text = "#rw_display_text";
           bindings = [
             titleBinding,
-            view(slice(cursor, textWidth + 3), slot),
-            view(`((${prefix(3, slot)} - '_') - 'x')`, "#rw_length"),
-            view(`('§r' + ((('%.' + (#rw_length + 3) + 's') * ${slot}) - ${prefix(3, slot)}))`, text),
+            view(slice(cursor, textSlotBytes), slot),
+            view(
+              `((${prefix(textHeaderBytes, slot)} - '${titlePacket.lengthPrefix}') - '${titlePacket.lengthPadding}')`,
+              "#rw_length",
+            ),
+            // The encoded value starts with r, so this produces a reset code followed by the full string.
+            view(
+              `('§' + ((('%.' + (#rw_length + ${textHeaderBytes}) + 's') * ${slot}) - ${prefix(textHeaderBytes, slot)}))`,
+              text,
+            ),
           ];
-          cursor += textWidth + 3;
+          cursor += textSlotBytes;
         } else text = p.prefix + String(p.text) + p.suffix;
         const hex = p.color.slice(1);
         const rgb = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
@@ -121,7 +136,9 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
             control(
               "fill_" + step,
               image(p.color, Math.round((p.width * step) / progressSteps), p.height, {
-                bindings: visibleFromTitle(equals(data, String.fromCharCode(65 + step))),
+                bindings: visibleFromTitle(
+                  equals(data, String.fromCharCode(titlePacket.progressBase + step)),
+                ),
                 layer: 1,
               }),
             ),

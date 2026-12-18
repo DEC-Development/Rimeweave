@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "nod
 import { resolve, join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { defineHud, type HudDefinition } from "../sdk/ui/index.mts";
-import { layoutHud, encodeHud, resolveHud, textWidth, utf8Length } from "../sdk/ui/layout.mts";
+import { layoutHud, resolveHud } from "../sdk/ui/layout.mts";
+import { encodeHud, titlePacket, utf8Length } from "../sdk/ui/title-packet.mts";
 import { createHudRuntime } from "../sdk/ui/runtime.mts";
 import { build } from "../lib/build/build.mts";
 import { config } from "../lib/project/config.mts";
@@ -24,7 +25,8 @@ test("HUD declarations use common geometry, visibility and fixed UTF-8 packet sl
   assert.ok(frame.draw.some((n) => n.kind === "text" && n.text === "LOW ENERGY"));
   assert.ok(frame.draw.some((n) => n.kind === "rect" && n.color === "#69c9db" && n.width === 30));
   const wire = encodeHud("winter_hud", layout, state);
-  assert.match(wire, /_x9探索中/);
+  assert.match(wire, /_10r探索中/);
+  assert.match(wire, /_x9r20 \/ 100/);
   const different = encodeHud("winter_hud", layoutHud(hud, { ...state, status: "Ready" }), {
     ...state,
     status: "Ready",
@@ -32,11 +34,27 @@ test("HUD declarations use common geometry, visibility and fixed UTF-8 packet sl
   assert.equal(utf8Length(wire), utf8Length(different));
   assert.throws(
     () =>
-      encodeHud("winter_hud", layoutHud(hud, { ...state, status: "x".repeat(textWidth + 1) }), {
-        ...state,
-        status: "x".repeat(textWidth + 1),
-      }),
+      encodeHud(
+        "winter_hud",
+        layoutHud(hud, { ...state, status: "x".repeat(titlePacket.textBytes + 1) }),
+        {
+          ...state,
+          status: "x".repeat(titlePacket.textBytes + 1),
+        },
+      ),
     /byte/,
+  );
+  assert.throws(
+    () =>
+      encodeHud(
+        "winter_hud",
+        {
+          ...layout,
+          primitives: Array.from({ length: 6 }, () => layout.primitives).flat(),
+        },
+        state,
+      ),
+    /1024 UTF-8 bytes/,
   );
   const broken = {
     ...hud,
@@ -106,7 +124,7 @@ test("Bedrock generated HUD injects native title bindings and real bundled TS se
   const numericLabel = custom.controls[4].node_4.controls[0].label;
   assert.equal(numericLabel.text_alignment, "right");
   assert.equal(numericLabel.anchor_from, "right_middle");
-  assert.match(numericLabel.bindings.at(-1).source_property_name, /'§r' \+/);
+  assert.match(numericLabel.bindings.at(-1).source_property_name, /'§' \+/);
   assert.ok(files["winter_hud_RP/textures/rimeweave/hud/winter_hud/69c9db.png"]);
   const timers: (() => void)[] = [],
     packets: string[] = [];
@@ -282,4 +300,9 @@ test("NetEase rules compile same HUD packet and Python host API", async () => {
     commands,
     /titleraw @s times 0 40 0\ntitleraw @s title.*rw:winter_hud_data:expedition/,
   );
+  const c = config(resolve("examples/hud-rules"));
+  const hud = (await discoverDeclarations(c)).huds[0];
+  const state = { energy: 72, status: "Expedition", warning: false };
+  const data = JSON.parse(commands.match(/titleraw @s title (\{[^\r\n]+\})/)![1]);
+  assert.equal(data.rawtext[0].text, encodeHud(c.id, layoutHud(hud, state), state));
 });

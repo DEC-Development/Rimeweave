@@ -3,13 +3,11 @@ import {
   layoutHud,
   mergeHudState,
   resolveHud,
-  encodeHud,
-  utf8Length,
   hudGeometrySignature,
   assertHudGeometry,
-  type HudLayout,
   type HudFrame,
 } from "./layout.mts";
+import { encodeHud, hideTitle } from "./title-packet.mts";
 interface Transport {
   send(player: string, frame: HudFrame | null, wire?: string): void;
   players(): readonly { id: string }[];
@@ -22,7 +20,7 @@ export function createHudRuntime(
 ): HudAPI & { dispose(): void } {
   const active = new Map<
     string,
-    { def: HudDefinition; layout: HudLayout; state: HudState; frame: HudFrame; wire?: string }
+    { def: HudDefinition; state: HudState; frame: HudFrame; wire?: string }
   >();
   let timer: number | undefined;
   const layouts = new WeakMap<HudDefinition, string>();
@@ -56,9 +54,8 @@ export function createHudRuntime(
     }
     const frame = resolveHud(layout, state),
       wire = transport.refresh ? encodeHud(namespace, layout, state) : undefined;
-    if (wire && utf8Length(wire) > 1024) throw Error("HUD payload exceeds 1024 characters");
     const previous = active.get(id);
-    const entry = { def, layout, state, frame, wire };
+    const entry = { def, state, frame, wire };
     if (
       previous?.def !== def ||
       JSON.stringify(previous.frame) !== JSON.stringify(frame) ||
@@ -80,7 +77,7 @@ export function createHudRuntime(
       set(player.id, previous.def, mergeHudState(previous.def, previous.state, state as HudState));
     },
     hide(player) {
-      if (active.delete(player.id)) transport.send(player.id, null, "rw:" + namespace + ":hide");
+      if (active.delete(player.id)) transport.send(player.id, null, hideTitle(namespace));
       if (!active.size) stop();
     },
     dispose() {
@@ -90,7 +87,7 @@ export function createHudRuntime(
       }
       const online = new Set(transport.players().map((player) => player.id));
       for (const id of active.keys())
-        if (online.has(id)) transport.send(id, null, "rw:" + namespace + ":hide");
+        if (online.has(id)) transport.send(id, null, hideTitle(namespace));
       active.clear();
       stop();
     },
