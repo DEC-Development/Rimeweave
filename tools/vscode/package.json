@@ -1,8 +1,8 @@
 {
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
-  "description": "Minecraft 模组规则预览、调试与跨平台构建",
-  "version": "0.2.2",
+  "description": "Minecraft 游戏调试与跨平台构建",
+  "version": "0.3.0",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -28,7 +28,7 @@
       {
         "command": "rimeweave.debug",
         "category": "Rimeweave",
-        "title": "断点调试模拟运行"
+        "title": "游戏调试"
       },
       {
         "command": "rimeweave.preview",
@@ -68,7 +68,32 @@
       {
         "command": "rimeweave.benchmark",
         "category": "Rimeweave",
-        "title": "运行 QuickJS 基准测试"
+        "title": "运行引擎基准测试"
+      },
+      {
+        "command": "rimeweave.bedrockServer",
+        "category": "Rimeweave",
+        "title": "选择基岩版开发服务器"
+      },
+      {
+        "command": "rimeweave.javaRoot",
+        "category": "Rimeweave",
+        "title": "选择 Minecraft 目录"
+      },
+      {
+        "command": "rimeweave.fabricProfile",
+        "category": "Rimeweave",
+        "title": "选择 Fabric 配置"
+      },
+      {
+        "command": "rimeweave.neoforgeProfile",
+        "category": "Rimeweave",
+        "title": "选择 NeoForge 配置"
+      },
+      {
+        "command": "rimeweave.fabricApi",
+        "category": "Rimeweave",
+        "title": "选择 Fabric API"
       }
     ],
     "viewsContainers": {
@@ -80,39 +105,6 @@
         }
       ]
     },
-    "debuggers": [
-      {
-        "type": "node",
-        "configurationAttributes": {
-          "launch": {
-            "properties": {
-              "rimeweave": {
-                "type": "boolean",
-                "description": "使用 Rimeweave 模拟器调试项目",
-                "default": false
-              }
-            }
-          }
-        },
-        "configurationSnippets": [
-          {
-            "label": "Rimeweave: 模拟调试",
-            "description": "在 Node 模拟器中调试 Rimeweave 项目",
-            "body": {
-              "name": "Rimeweave: 模拟调试",
-              "type": "node",
-              "request": "launch",
-              "rimeweave": true,
-              "cwd": "${workspaceFolder}",
-              "program": "${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts",
-              "args": [
-                "preview"
-              ]
-            }
-          }
-        ]
-      }
-    ],
     "taskDefinitions": [
       {
         "type": "rimeweave",
@@ -128,11 +120,47 @@
           }
         }
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Rimeweave",
+      "properties": {
+        "rimeweave.bedrockServer": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Bedrock Dedicated Server 可执行文件路径"
+        },
+        "rimeweave.javaRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Minecraft 游戏根目录"
+        },
+        "rimeweave.fabricProfile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Minecraft 1.21.1 Fabric 配置名"
+        },
+        "rimeweave.neoforgeProfile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Minecraft 1.21.1 NeoForge 配置名"
+        },
+        "rimeweave.fabricApi": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Fabric API JAR 路径"
+        }
+      }
+    }
   },
   "activationEvents": [
-    "onStartupFinished",
-    "onDebugResolve:node",
-    "onDebugResolve:pwa-node"
+    "onStartupFinished"
+  ],
+  "extensionDependencies": [
+    "mojang-studios.minecraft-debugger"
   ]
 }

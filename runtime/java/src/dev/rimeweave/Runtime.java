@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -20,6 +21,9 @@ public final class Runtime implements AutoCloseable {
     public interface Host {
         List<? extends Player> players();
         void sendMessage(String message);
+        default Map<String,String> spawnEntity(String type, Map<String,Object> location) {
+            throw new UnsupportedOperationException("Entity spawn is unavailable in this host");
+        }
     }
     private final QuickJSRuntime engine;
     private final QuickJSContext context;
@@ -30,6 +34,7 @@ public final class Runtime implements AutoCloseable {
         engine = new QuickJSRuntime();
         context = engine.createContext();
         context.setGlobal("__rwSend", (Consumer<String>) host::sendMessage);
+        context.setGlobal("__rwSpawn", (BiFunction<String, Map<String,Object>, Map<String,String>>) host::spawnEntity);
         context.setGlobal("__rwPlayers", (Supplier<List<Map<String, String>>>) () -> {
             List<Map<String, String>> result = new ArrayList<>();
             for (Player player : host.players()) result.add(Map.of("id", player.id(), "name", player.name()));
@@ -47,6 +52,7 @@ public final class Runtime implements AutoCloseable {
                   globalThis.__rimeweaveNative = {
                     world: {
                       sendMessage(message) { __rwSend(message); },
+                      spawnEntity(type, location) { return __rwSpawn(type, location); },
                       getPlayers() {
                         return __rwPlayers().map(p => ({
                           id: p.id, name: p.name,

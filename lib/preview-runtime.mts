@@ -33,6 +33,9 @@ export async function previewRuntime(c: Config, ticks: number, profile = false) 
         calls.worldMessage++;
         if (!profile) console.log(`[${current}] world: ${message}`);
       },
+      spawnEntity() {
+        throw new Error("Entity spawning is not available in the Node preview");
+      },
       getPlayers() {
         calls.getPlayers++;
         return [player];

@@ -32,6 +32,8 @@ export function config(root: string, requested?: string): Config {
     throw Error("Unknown target: " + requested);
   if (c.mode !== undefined && c.mode !== "runtime" && c.mode !== "rules")
     throw Error("Invalid mode");
+  if (c.javaEngine !== undefined && c.javaEngine !== "quickjs" && c.javaEngine !== "v8")
+    throw Error("Invalid Java engine: choose quickjs or v8");
   const entry = resolve(root, c.entry);
   const rel = relative(resolve(root, "src"), entry);
   if (rel.startsWith("..") || isAbsolute(rel) || !/[.]m?ts$/.test(rel))

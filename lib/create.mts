@@ -40,7 +40,6 @@ export function create(dir: string, explicitId?: string, rules = false) {
       dev: "rimeweave watch",
       check: "rimeweave check",
       preview: "rimeweave preview",
-      debug: "node --inspect-brk ./node_modules/@dec-development/rimeweave/lib/cli.mts preview",
     },
     devDependencies: {
       "@dec-development/rimeweave": "file:" + path,
@@ -86,21 +85,59 @@ export const welcome = defineFeature(({ firstSeen }) => {
         group: { kind: "build", isDefault: true },
         problemMatcher: "$tsc",
       },
+      {
+        label: "Rimeweave: 启动基岩版开发服务器",
+        type: "process",
+        command: "node",
+        args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "bedrock-dev", "--server", "${command:rimeweave.bedrockServer}"],
+        options: { cwd: "${workspaceFolder}" },
+        isBackground: true,
+        problemMatcher: {
+          owner: "rimeweave-bedrock",
+          pattern: { regexp: "^(.*):(\\d+):(\\d+):\\s+(error|warning):\\s+(.*)$", file: 1, line: 2, column: 3, severity: 4, message: 5 },
+          background: { activeOnStart: true, beginsPattern: ".", endsPattern: "^RIMEWEAVE_BEDROCK_DEBUG_READY$" },
+        },
+      },
+      {
+        label: "Rimeweave: 停止基岩版开发服务器",
+        type: "process",
+        command: "node",
+        args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "bedrock-stop"],
+        options: { cwd: "${workspaceFolder}" },
+        problemMatcher: [],
+      },
+      ...(["fabric", "neoforge"] as const).flatMap((target) => [
+        {
+          label: `Rimeweave: 启动 ${target} 游戏`, type: "process", command: "node",
+          args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "java-dev", target,
+            "--game-root", "${command:rimeweave.javaRoot}", "--game-version", `\${command:rimeweave.${target}Profile}`,
+            ...(target === "fabric" ? ["--fabric-api", "${command:rimeweave.fabricApi}"] : [])],
+          options: {cwd: "${workspaceFolder}"}, isBackground: true,
+          problemMatcher: {owner:"rimeweave-java",pattern:{regexp:"^(.*):(\\d+):(\\d+):\\s+(error|warning):\\s+(.*)$",file:1,line:2,column:3,severity:4,message:5},background:{activeOnStart:true,beginsPattern:".",endsPattern:"^RIMEWEAVE_JAVA_DEBUG_READY$"}},
+        },
+        {label:`Rimeweave: 停止 ${target} 调试`,type:"process",command:"node",args:["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts","java-stop",target],options:{cwd:"${workspaceFolder}"},problemMatcher:[]},
+      ]),
     ],
   });
   json(".vscode/launch.json", {
     version: "0.2.0",
-    configurations: [
+    configurations: rules ? [] : [
       {
-        name: "Rimeweave: 模拟调试",
-        type: "node",
-        request: "launch",
-        rimeweave: true,
-        preLaunchTask: "Rimeweave: 构建项目",
-        cwd: "${workspaceFolder}",
-        program: "${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts",
-        args: ["preview"],
+        name: "Rimeweave: 基岩版游戏调试",
+        type: "minecraft-js",
+        request: "attach",
+        mode: "connect",
+        port: 19144,
+        preLaunchTask: "Rimeweave: 启动基岩版开发服务器",
+        postDebugTask: "Rimeweave: 停止基岩版开发服务器",
+        sourceMapRoot: "${workspaceFolder}/.rimeweave/bedrock-debug/scripts/",
+        generatedSourceRoot: "${workspaceFolder}/.rimeweave/bedrock-debug/scripts/",
       },
+      ...(["fabric", "neoforge"] as const).map((target) => ({
+        name:`Rimeweave: ${target} 游戏调试`,type:"pwa-node",request:"attach",address:"127.0.0.1",port:9229,timeout:300000,
+        preLaunchTask:`Rimeweave: 启动 ${target} 游戏`,postDebugTask:`Rimeweave: 停止 ${target} 调试`,
+        sourceMaps:true,localRoot:"${workspaceFolder}",outFiles:[`\${workspaceFolder}/.rimeweave/java-debug/${target}/*.js`],
+      })),
     ],
   });
   writeFileSync(join(dir, ".gitignore"), "node_modules/\ndist/\n.rimeweave/\n");

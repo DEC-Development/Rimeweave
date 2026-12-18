@@ -7,6 +7,11 @@ import { watch } from "chokidar";
 import { build } from "./build.mts";
 import { previewRuntime,prepareRuntimePreview } from "./preview-runtime.mts";
 import { benchmarkQuickJS } from "./benchmark-quickjs.mts";
+import { benchmarkEngines } from "./benchmark-engines.mts";
+import { runBedrockDebug } from "./bedrock-debug.mts";
+import { stopBedrockDebug } from "./bedrock-control.mts";
+import { runJavaDebug } from "./java-dev.mts";
+import { stopJavaDebug } from "./java-control.mts";
 import { preview } from "./preview.mts";
 import { lower } from "./functions.mts";
 import { check, config, compile,prepareRules } from "./compiler.mts";
@@ -59,19 +64,57 @@ async function main() {
       id: { type: "string" },
       rules: { type: "boolean" },
       project: { type: "string", short: "p" },
+      server: { type: "string" },
+      port: { type: "string" },
+      "game-root": { type: "string" },
+      "game-version": { type: "string" },
+      "fabric-api": { type: "string" },
+      world: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | profile [ticks] | benchmark [ticks] | build [all|fabric|neoforge|bedrock|netease] | watch [target]\n  -p, --project <directory>",
+      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] | watch [target] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>",
     );
   if (extra.length) throw Error("Unexpected arguments");
   switch (cmd) {
     case "create":
       if (!arg) throw Error("Missing directory");
       return create(resolve(arg), values.id, values.rules);
+    case "bedrock-dev": {
+      if (!values.server) throw Error("Set --server to the Bedrock Dedicated Server executable");
+      const c = config(root, "bedrock");
+      if (c.mode !== "runtime") throw Error("Game debugging requires runtime mode");
+      await build(root, "bedrock");
+      await runBedrockDebug(c, values.server, Number(values.port ?? 19144));
+      return;
+    }
+    case "bedrock-stop":
+      await stopBedrockDebug(root);
+      return;
+    case "java-stop":
+      if (arg !== "fabric" && arg !== "neoforge") throw Error("Choose fabric or neoforge");
+      await stopJavaDebug(root, arg);
+      return;
+    case "java-dev": {
+      if (arg !== "fabric" && arg !== "neoforge") throw Error("Choose fabric or neoforge");
+      if (!values["game-root"] || !values["game-version"]) throw Error("Set --game-root and --game-version to an installed Minecraft 1.21.1 profile");
+      const game = await runJavaDebug(config(root, arg), arg, {
+        minecraftRoot: values["game-root"], versionId: values["game-version"],
+        fabricApiJar: values["fabric-api"], world: values.world,
+        inspectorPort: Number(values.port ?? 9229),
+      });
+      game.child.stdout?.on("data", chunk => process.stdout.write(chunk));
+      game.child.stderr?.on("data", chunk => process.stderr.write(chunk));
+      console.log("RIMEWEAVE_JAVA_DEBUG_READY");
+      await new Promise<void>((ok, fail) => {
+        game.child.once("error", fail);
+        game.child.once("exit", (code, signal) => code === 0 || signal ? ok() : fail(Error("Minecraft exited: " + code)));
+      });
+      return;
+    }
     case "prepare-debug": {
       if (!process.env.RIMEWEAVE_DEBUG_SESSION) throw Error("Missing debug session");
       const c=config(root);
@@ -80,6 +123,8 @@ async function main() {
     }
     case "benchmark":
       return benchmarkQuickJS(config(root), Number(arg ?? 100));
+    case "benchmark-engines":
+      return benchmarkEngines(config(root), Number(arg ?? 200));
     case "preview":
     case "profile":
     case "check": {

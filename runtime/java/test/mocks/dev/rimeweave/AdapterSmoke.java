@@ -24,6 +24,7 @@ public class AdapterSmoke {
     }
     public static class Server {
         final Manager manager = new Manager();
+        public net.minecraft.class_1937 method_3847(net.minecraft.class_5321 key) { return new net.minecraft.class_1937(); }
         public Manager method_3760() { return manager; }
         public Commands method_3734() { return new Commands(); }
     }
@@ -34,6 +35,7 @@ public class AdapterSmoke {
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
         if (!server.manager.player.message.equals("Alex:1")) throw new AssertionError(server.manager.player.message);
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
+        if (!"created-1".equals(net.minecraft.class_1937.lastId)) throw new AssertionError("spawn missing");
         if (!server.manager.player.command.equals("say ok")) throw new AssertionError(server.manager.player.command);
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");

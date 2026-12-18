@@ -27,7 +27,9 @@ const handle = system.runInterval(() => {
   count++;
   for (const player of world.getPlayers()) {
     player.sendMessage(player.name + ":" + count);
-    if (count === 2) { player.runCommand("say ok"); system.clearRun(handle); }
+    if (count === 2) { const spawned=world.spawnEntity("minecraft:pig", {dimension:"end",x:1,y:2,z:3});
+      if(spawned.id!=="created-1" || spawned.typeId!=="minecraft:pig") throw Error("spawn response");
+      player.runCommand("say ok"); system.clearRun(handle); }
   }
 }, 1);`,
     );
@@ -59,6 +61,15 @@ const handle = system.runInterval(() => {
       }),
     );
     const [secondJar] = await build(root, undefined, false);
+    writeFileSync(
+      join(root, "rimeweave.json"),
+      JSON.stringify({
+        mode: "runtime", javaEngine: "v8", id: "mock", name: "Mock", version: "1.0.0",
+        entry: "src/main.mts", targets: ["fabric"],
+      }),
+    );
+    const [v8Jar] = await build(root, undefined, false);
+    assert.match(v8Jar, new RegExp(`-fabric-v8-${process.platform}-${process.arch}\\.jar$`));
     const sources: string[] = [];
     function collect(dir: string) {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -91,6 +102,10 @@ const handle = system.runInterval(() => {
       );
       assert.match(output, /mock lifecycle and native calls passed/);
     }
+    const v8Output = execFileSync("java", ["-cp", [root, v8Jar].join(delimiter), "dev.rimeweave.AdapterSmoke"], {
+      encoding: "utf8",
+    });
+    assert.match(v8Output, /mock lifecycle and native calls passed/);
     const fabricJar = outputs.find((path) => path.endsWith("-fabric.jar"))!;
     const log4j = join(
       root,

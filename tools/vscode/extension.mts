@@ -3,15 +3,13 @@ import { createProject } from "./create.mts";
 import { buildBeforeDebug } from "./build-before-debug.mts";
 import * as vscode from "vscode";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, readdirSync } from "node:fs";
 
 const commands = [
   ["dashboard", "打开开发工作台", "dashboard"],
-  ["benchmark", "运行 QuickJS 基准测试", "graph"],
+  ["benchmark", "运行引擎基准测试", "graph"],
   ["create", "创建项目", "new-folder"],
-  ["debug", "断点调试模拟运行", "debug-alt"],
+  ["debug", "游戏调试", "debug-alt"],
   ["preview", "模拟运行", "play"],
   ["check", "检查项目", "check"],
   ["watch", "启动热编译", "flame"],
@@ -20,88 +18,46 @@ const commands = [
 ] as const;
 
 export function activate(context: vscode.ExtensionContext) {
-  const activeTokens = new Set<string>();
-  context.subscriptions.push(
-    vscode.debug.onDidStartDebugSession((session) => {
-      const token = session.configuration.env?.RIMEWEAVE_DEBUG_SESSION;
-      if (typeof token === "string") activeTokens.add(token);
-    }),
-  );
-  function cleanDebugBundle(cwd: string, token: string) {
-    if (!/^[a-f0-9]{32}$/.test(token)) return;
-    for (const prefix of ["entry", "preview"])
-      rmSync(join(cwd, ".rimeweave", prefix + "-" + token + ".cjs"), { force: true });
-  }
-  context.subscriptions.push(
-    vscode.debug.onDidTerminateDebugSession((session) => {
-      const cwd = session.configuration.cwd,
-        token = session.configuration.env?.RIMEWEAVE_DEBUG_SESSION;
-      if (typeof cwd === "string" && typeof token === "string") {
-        activeTokens.delete(token);
-        cleanDebugBundle(cwd, token);
-      }
-    }),
-  );
-  const debugProvider: vscode.DebugConfigurationProvider = {
-    resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
-      if (config.rimeweave !== true || config.__rimeweavePrepared === true) return config;
-      if (!vscode.workspace.isTrusted) return undefined;
-      const cwd = typeof config.cwd === "string" ? config.cwd : folder?.uri.fsPath;
-      if (!cwd || !existsSync(join(cwd, "rimeweave.json"))) {
-        void vscode.window.showErrorMessage("Rimeweave 调试需要有效的项目 cwd 和 rimeweave.json");
-        return undefined;
-      }
-      const local = join(cwd, "node_modules", "@dec-development", "rimeweave", "lib", "cli.mts");
-      const example = join(cwd, "..", "lib", "cli.mts");
-      const cli = existsSync(local)
-        ? local
-        : folder && join(folder.uri.fsPath, "example") === cwd && existsSync(example)
-          ? example
-          : undefined;
-      if (!cli) {
-        void vscode.window.showErrorMessage("请先在项目中运行 npm install");
-        return undefined;
-      }
-      const program = realpathSync(cli);
-      const token = randomBytes(16).toString("hex");
-      const env = { ...process.env, ...(config.env ?? {}), RIMEWEAVE_DEBUG_SESSION: token };
-      const prep = spawnSync("node", [program, "prepare-debug"], { cwd, env, encoding: "utf8" });
-      if (prep.status !== 0) {
-        cleanDebugBundle(cwd, token);
-        void vscode.window.showErrorMessage(
-          "调试准备失败：" + (prep.stderr || prep.error?.message || "未知错误"),
-        );
-        return undefined;
-      }
-      // A cancelled launch has no termination event, so remove its bundle if no session starts.
-      const timeout = setTimeout(() => {
-        if (!activeTokens.has(token)) cleanDebugBundle(cwd, token);
-      }, 30000);
-      timeout.unref();
-      return {
-        ...config,
-        __rimeweavePrepared: true,
-        request: "launch",
-        program,
-        cwd,
-        args: Array.isArray(config.args) ? config.args : ["preview"],
-        env: { ...(config.env ?? {}), RIMEWEAVE_DEBUG_SESSION: token },
-        sourceMaps: true,
-        pauseForSourceMap: true,
-        runtimeSourcemapPausePatterns: [join(cwd, ".rimeweave", "*.cjs").replaceAll("\\", "/")],
-        outFiles: [join(cwd, ".rimeweave", "**", "*.cjs").replaceAll("\\", "/")],
-        resolveSourceMapLocations: [cwd.replaceAll("\\", "/") + "/**"],
-        skipFiles: config.skipFiles ?? ["<node_internals>/**"],
-        console: config.console ?? "internalConsole",
-      };
-    },
+  const settings = () => vscode.workspace.getConfiguration("rimeweave", vscode.workspace.workspaceFolders?.[0]?.uri);
+  const remember = async (key: string, value: string) => {
+    await settings().update(key, value, vscode.workspace.workspaceFolders?.length ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
+    return value;
   };
-  context.subscriptions.push(
-    vscode.debug.registerDebugConfigurationProvider("node", debugProvider),
-  );
-  context.subscriptions.push(
-    vscode.debug.registerDebugConfigurationProvider("pwa-node", debugProvider),
-  );
+  async function gameRoot(): Promise<string> {
+    const root = settings().get<string>("javaRoot");
+    if (root && existsSync(join(root, "versions"))) return root;
+    const chosen = await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,title:"选择包含 versions 的 Minecraft 目录"});
+    if (!chosen?.[0] || !existsSync(join(chosen[0].fsPath, "versions"))) throw Error("请选择包含 versions 的 Minecraft 目录");
+    return remember("javaRoot", chosen[0].fsPath);
+  }
+  context.subscriptions.push(vscode.commands.registerCommand("rimeweave.javaRoot", gameRoot));
+  for (const target of ["fabric", "neoforge"] as const) context.subscriptions.push(vscode.commands.registerCommand("rimeweave." + target + "Profile", async () => {
+    const root = await gameRoot();
+    const key = target + "Profile";
+    const old = settings().get<string>(key);
+    if (old && existsSync(join(root, "versions", old, old + ".json"))) return old;
+    const profiles = readdirSync(join(root, "versions"), {withFileTypes:true}).filter(e => e.isDirectory() && existsSync(join(root,"versions",e.name,e.name+".json"))).map(e => e.name);
+    const picked = await vscode.window.showQuickPick(profiles, {title:"选择已安装的 " + target + " 1.21.1 配置"});
+    if (!picked) throw Error("未选择 Minecraft 配置");
+    return remember(key,picked);
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("rimeweave.fabricApi", async () => {
+    const old = settings().get<string>("fabricApi");
+    if (old && existsSync(old)) return old;
+    const selected = await vscode.window.showOpenDialog({canSelectFiles:true,canSelectFolders:false,canSelectMany:false,filters:{"Java archive":["jar"]},title:"选择 Fabric API 1.21.1 JAR"});
+    if (!selected?.[0]) throw Error("未选择 Fabric API");
+    return remember("fabricApi",selected[0].fsPath);
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("rimeweave.bedrockServer", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const settings = vscode.workspace.getConfiguration("rimeweave", folder?.uri);
+    const existing = settings.get<string>("bedrockServer");
+    if (existing && existsSync(existing)) return existing;
+    const selected = await vscode.window.showOpenDialog({canSelectFiles:true,canSelectFolders:false,canSelectMany:false,title:"选择 Bedrock Dedicated Server 可执行文件"});
+    if (!selected?.[0]) throw Error("未选择 Bedrock Dedicated Server");
+    await settings.update("bedrockServer",selected[0].fsPath,folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
+    return selected[0].fsPath;
+  }));
   const sidebar = new Sidebar(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("rimeweave.sidebar", sidebar, {
@@ -158,11 +114,11 @@ export function activate(context: vscode.ExtensionContext) {
               const configured = configurations.find(
                 (item) =>
                   typeof item.name === "string" &&
-                  (selectedLaunchName ? item.name === selectedLaunchName : item.rimeweave === true),
+                  (selectedLaunchName ? item.name === selectedLaunchName : item.rimeweave !== true),
               );
               if (configured) {
                 if (
-                  configured.preLaunchTask !== "Rimeweave: 构建项目" &&
+                  !configured.preLaunchTask &&
                   !(await buildBeforeDebug(folder, cwd, program))
                 )
                   return;
@@ -174,23 +130,10 @@ export function activate(context: vscode.ExtensionContext) {
                 return;
               }
             }
-            if (selectedLaunchName) {
-              void vscode.window.showErrorMessage("请将该项目目录加入工作区后选择启动配置。");
-              return;
-            }
-            if (!(await buildBeforeDebug(folder, cwd, program))) return;
-            await vscode.debug.startDebugging(folder, {
-              name: "Rimeweave · 断点调试",
-              type: "node",
-              request: "launch",
-              rimeweave: true,
-              cwd,
-              program,
-              args: ["preview"],
-            });
+            void vscode.window.showErrorMessage("请在项目的 launch.json 中配置游戏调试，并将项目文件夹加入工作区。");
             return;
           }
-          const args = [program, id];
+          const args = [program, id === "benchmark" ? "benchmark-engines" : id];
           if (id === "watch" || id === "build") {
             const target =
               selectedTarget ??

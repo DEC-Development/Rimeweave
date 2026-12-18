@@ -3,9 +3,13 @@ import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { bedrockRuntime } from "./targets/bedrock-runtime.mts";
 import { javaRuntime, bundleJavaRuntime } from "./targets/java-runtime.mts";
+import { javaV8Runtime } from "./targets/java-v8-runtime.mts";
 import { java } from "./targets/java.mts";
 import { bedrock } from "./targets/bedrock.mts";
 import { compile, config, check } from "./compiler.mts";
+import { applyFabricEntities, fabricEntities } from "./targets/fabric-entities.mts";
+import { applyNeoForgeEntities } from "./targets/neoforge-entities.mts";
+import { loadEntities, bedrockEntities } from "./entities.mts";
 import { resources } from "./resources.mts";
 import type { Files } from "./types.mts";
 
@@ -27,6 +31,9 @@ export async function build(root: string, target?: string, typecheck = true) {
     const unavailable = c.targets.filter((t) => t === "netease");
     if (unavailable.length) throw Error("Runtime not yet available for: " + unavailable.join(", "));
   }
+  const entities = await loadEntities(c);
+  const generatedFabric =
+    c.targets.includes("fabric") && entities.length ? fabricEntities(c, entities) : undefined;
   const ir = c.mode === "runtime" ? undefined : await compile(c);
   const dist = join(root, "dist");
   const outputs = await Promise.all(
@@ -37,15 +44,23 @@ export async function build(root: string, target?: string, typecheck = true) {
           ? isJava
             ? {
                 ...java(c, { schema: 1, rules: [] }, t, true),
-                ...javaRuntime(c, await bundleJavaRuntime(c), t),
+                ...(c.javaEngine === "v8"
+                  ? javaV8Runtime(c, await bundleJavaRuntime(c))
+                  : javaRuntime(c, await bundleJavaRuntime(c), t)),
               }
             : await bedrockRuntime(c)
           : isJava
             ? java(c, ir!, t)
             : bedrock(c, ir!, t);
+      if (t === "bedrock" || t === "netease") bedrockEntities(c, entities, files, t);
+      if (t === "fabric" && entities.length)
+        applyFabricEntities(c, entities, files, generatedFabric);
+      if (t === "neoforge") applyNeoForgeEntities(c, entities, files, c.mode === "runtime");
       resources(c, t, files);
       const ext = isJava ? "jar" : t === "bedrock" ? "mcaddon" : "zip";
-      const path = join(dist, c.id + "-" + c.version + "-" + t + "." + ext);
+      const platform = isJava && c.mode === "runtime" && c.javaEngine === "v8"
+        ? `-v8-${process.platform}-${process.arch}` : "";
+      const path = join(dist, c.id + "-" + c.version + "-" + t + platform + "." + ext);
       return { path, bytes: archive(files) };
     }),
   );

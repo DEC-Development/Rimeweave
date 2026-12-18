@@ -127,7 +127,7 @@ public final class ServerAdapter {
             if (target instanceof Class<?> && !Modifier.isStatic(method.getModifiers())) continue;
             Class<?>[] types = method.getParameterTypes();
             for (int i = 0; i < args.length; i++) {
-                Class<?> boxed = types[i] == boolean.class ? Boolean.class : types[i];
+                Class<?> boxed = types[i] == boolean.class ? Boolean.class : types[i] == double.class ? Double.class : types[i];
                 if (args[i] != null && !boxed.isInstance(args[i])) continue outer;
             }
             try {
@@ -154,6 +154,42 @@ public final class ServerAdapter {
         }
         public void sendMessage(String message) {
             for (Runtime.Player player : players()) player.sendMessage(message);
+        }
+        public Map<String,String> spawnEntity(String entityType, Map<String,Object> location) {
+            String dim = String.valueOf(location.get("dimension"));
+            String field = switch(dim) {
+                case "overworld" -> "OVERWORLD";
+                case "nether" -> "NETHER";
+                case "end" -> "END";
+                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
+            };
+            String inter = switch(dim) {
+                case "overworld" -> "field_25179";
+                case "nether" -> "field_25180";
+                case "end" -> "field_25181";
+                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
+            };
+            Class<?> levelType = type("net.minecraft.class_1937", "net.minecraft.world.level.Level");
+            try {
+                String fieldName = resolver == null ? field : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
+                    .getMethod("mapFieldName", String.class, String.class, String.class, String.class)
+                    .invoke(resolver, "intermediary", "net.minecraft.class_1937", inter, "Lnet/minecraft/class_5321;");
+                Object key = levelType.getField(fieldName).get(null);
+                Object level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
+                if (level == null) throw new IllegalStateException("Dimension not loaded: " + dim);
+                Object found = call(type("net.minecraft.class_1299", "net.minecraft.world.entity.EntityType"),
+                    map("net.minecraft.class_1299", "method_5898", "(Ljava/lang/String;)Ljava/util/Optional;", "byString"), entityType);
+                Object entityTypeObject = ((java.util.Optional<?>)found).orElseThrow(() -> new IllegalArgumentException("Unknown entity type: " + entityType));
+                Object entity = call(entityTypeObject, map("net.minecraft.class_1299", "method_5883", "(Lnet/minecraft/class_1937;)Lnet/minecraft/class_1297;", "create"), level);
+                if (entity == null) throw new IllegalStateException("Could not create entity: " + entityType);
+                double x = ((Number)location.get("x")).doubleValue(), y = ((Number)location.get("y")).doubleValue(), z = ((Number)location.get("z")).doubleValue();
+                if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) throw new IllegalArgumentException("Invalid spawn position");
+                call(entity, map("net.minecraft.class_1297", "method_24203", "(DDD)V", "moveTo"), x, y, z);
+                Object added = call(level, map("net.minecraft.class_1945", "method_8649", "(Lnet/minecraft/class_1297;)Z", "addFreshEntity"), entity);
+                if (!Boolean.TRUE.equals(added)) throw new IllegalStateException("Entity spawn rejected: " + entityType);
+                String id = (String) call(entity, map("net.minecraft.class_1297", "method_5845", "()Ljava/lang/String;", "getStringUUID"));
+                return Map.of("id", id, "typeId", entityType);
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException("Could not resolve dimension " + dim, e); }
         }
         private final class GamePlayer implements Runtime.Player {
             private final Object player;

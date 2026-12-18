@@ -22,6 +22,8 @@ system.runInterval(() => {
   p.runCommand("say " + p.id);
   world.sendMessage("total=" + count);
   native.sendMessage("native=" + count);
+  const entity = world.spawnEntity("minecraft:pig", {dimension:"end",x:1,y:2,z:3});
+  native.sendMessage(entity.id + ":" + entity.typeId);
 }, 5);
 `,
     );
@@ -42,6 +44,12 @@ system.runInterval(() => {
     const mock = {
       world: {
         sendMessage: (text: string) => calls.push(text),
+        getDimension: (name: string) => ({
+          spawnEntity: (type: string, pos: { x: number; y: number; z: number }) => {
+            calls.push(name + ":" + type + ":" + pos.x + "," + pos.y + "," + pos.z);
+            return { id: "e1", typeId: type };
+          },
+        }),
         getAllPlayers: () => [
           {
             id: "id1",
@@ -82,10 +90,14 @@ system.runInterval(() => {
         "say id1",
         "total=1",
         "native=1",
+        "the_end:minecraft:pig:1,2,3",
+        "e1:minecraft:pig",
         "Alex:2",
         "say id1",
         "total=2",
         "native=2",
+        "the_end:minecraft:pig:1,2,3",
+        "e1:minecraft:pig",
       ]);
     } finally {
       delete (globalThis as Record<string, unknown>).__rimeweaveBedrockMock;
@@ -104,6 +116,20 @@ test("runtime project builds executable script and includes a linked resource pa
   try {
     const dir = join(root, "SnowWorld");
     create(dir);
+    const launch = JSON.parse(readFileSync(join(dir, ".vscode", "launch.json"), "utf8"));
+    const tasks = JSON.parse(readFileSync(join(dir, ".vscode", "tasks.json"), "utf8"));
+    assert.equal(launch.configurations[0].type, "minecraft-js");
+    assert.equal(launch.configurations[0].preLaunchTask, tasks.tasks[1].label);
+    assert.equal(launch.configurations[0].postDebugTask, tasks.tasks[2].label);
+    assert.equal(tasks.tasks[2].args.at(-1), "bedrock-stop");
+    assert.equal(tasks.tasks[1].isBackground, true);
+    for (const target of ["fabric", "neoforge"]) {
+      const configuration = launch.configurations.find((item: { name: string }) => item.name === `Rimeweave: ${target} 游戏调试`);
+      assert.equal(configuration.type, "pwa-node");
+      assert.equal(configuration.timeout, 300000);
+      assert.ok(tasks.tasks.some((task: { label: string }) => task.label === configuration.preLaunchTask));
+      assert.ok(tasks.tasks.some((task: { label: string }) => task.label === configuration.postDebugTask));
+    }
     const resource = join(dir, "native", "resource");
     mkdirSync(resource, { recursive: true });
     writeFileSync(

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
+import { join } from "node:path";
 import type { Config, Files } from "../types.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
@@ -8,6 +9,12 @@ const adapter = `
 import { world as nativeWorld, system as nativeSystem } from "@minecraft/server";
 export const world = {
   sendMessage(text) { nativeWorld.sendMessage(text); },
+  spawnEntity(typeId, location) {
+    const {dimension, x, y, z} = location;
+    if (!["overworld", "nether", "end"].includes(dimension)) throw new Error("Unsupported dimension: " + dimension);
+    const value = nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnEntity(typeId, {x, y, z});
+    return { get id() { return value.id; }, get typeId() { return value.typeId; } };
+  },
   getPlayers() {
     return nativeWorld.getAllPlayers().map(player => ({
       get id() { return player.id; },
@@ -37,12 +44,13 @@ function uuid(key: string) {
 export async function bedrockRuntime(c: Config): Promise<Files> {
   const result = await build({
     entryPoints: [c.entry],
+    outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
     bundle: true,
     write: false,
     format: "esm",
     platform: "neutral",
     target: "es2020",
-    sourcemap: "inline",
+    sourcemap: "linked",
     external: ["@minecraft/server"],
     logLevel: "silent",
     plugins: [
@@ -80,6 +88,9 @@ export async function bedrockRuntime(c: Config): Promise<Files> {
   const prefix = c.id + "_BP/";
   return {
     [prefix + "manifest.json"]: JSON.stringify(manifest, null, 2),
-    [prefix + "scripts/main.js"]: result.outputFiles[0].text,
+    [prefix + "scripts/main.js"]: result.outputFiles.find((f) => f.path.endsWith("main.js"))!.text,
+    [prefix + "scripts/main.js.map"]: result.outputFiles.find((f) =>
+      f.path.endsWith("main.js.map"),
+    )!.text,
   };
 }

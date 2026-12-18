@@ -1,6 +1,6 @@
 {
   "name": "@dec-development/rimeweave",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "type": "module",
   "bin": {
     "rimeweave": "./lib/cli.mts"
@@ -9,7 +9,8 @@
     ".": "./sdk/index.mts",
     "./runtime": {
       "types": "./sdk/runtime.d.mts"
-    }
+    },
+    "./entity": "./sdk/entity.mts"
   },
   "files": [
     "sdk",
@@ -19,7 +20,9 @@
     "example/rimeweave.schema.json",
     "example/tsconfig.json",
     "runtime/java/src",
-    "runtime/java/licenses"
+    "runtime/java/licenses",
+    "runtime/java/gradle",
+    "runtime/java-v8/src"
   ],
   "engines": {
     "node": ">=22.18.0"
@@ -36,7 +39,8 @@
     "chokidar": "^4.0.3",
     "esbuild": "^0.25.12",
     "fflate": "^0.8.2",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
