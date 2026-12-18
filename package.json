@@ -1,6 +1,6 @@
 {
   "name": "@dec-development/rimeweave",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "bin": {
     "rimeweave": "./lib/cli.mts"
@@ -15,10 +15,13 @@
   "files": [
     "sdk",
     "lib",
-    "example/src",
-    "example/rimeweave.json",
-    "example/rimeweave.schema.json",
-    "example/tsconfig.json",
+    "examples/*/src/**",
+    "examples/*/native/**",
+    "examples/*/rimeweave.json",
+    "examples/*/rimeweave.schema.json",
+    "examples/*/tsconfig.json",
+    "examples/README.md",
+    "docs/**/*.md",
     "runtime/java/src",
     "runtime/java/licenses",
     "runtime/java/gradle",
@@ -28,11 +31,11 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "node lib/cli.mts build --project example",
-    "dev": "node lib/cli.mts watch --project example",
-    "check": "tsc && tsc -p example",
+    "build": "node lib/cli.mts build --project examples/rules",
+    "dev": "node lib/cli.mts watch --project examples/rules",
+    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers",
     "test": "npm run check && node --test test/*.test.mts",
-    "preview": "node lib/cli.mts preview --project example",
+    "preview": "node lib/cli.mts preview --project examples/rules",
     "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && cd tools/vscode && vsce package --no-dependencies --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
   },
   "dependencies": {

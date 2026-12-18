@@ -9,6 +9,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.Function;
 
 /** One QuickJS context per server, entered only on the server thread. */
 public final class Runtime implements AutoCloseable {
@@ -24,6 +25,11 @@ public final class Runtime implements AutoCloseable {
         default Map<String,String> spawnEntity(String type, Map<String,Object> location) {
             throw new UnsupportedOperationException("Entity spawn is unavailable in this host");
         }
+        default List<String> entityIds(String type) { throw new UnsupportedOperationException("Entity query unavailable"); }
+        default String entityState(String id) { throw new UnsupportedOperationException("Entity state unavailable"); }
+        default List<String> entityEvents(String id) { throw new UnsupportedOperationException("Entity events unavailable"); }
+        default void watchEntityEvents(String type, boolean enabled) { throw new UnsupportedOperationException("Entity events unavailable"); }
+        default void triggerEntityEvent(String id, String event) { throw new UnsupportedOperationException("Entity events unavailable"); }
     }
     private final QuickJSRuntime engine;
     private final QuickJSContext context;
@@ -35,6 +41,11 @@ public final class Runtime implements AutoCloseable {
         context = engine.createContext();
         context.setGlobal("__rwSend", (Consumer<String>) host::sendMessage);
         context.setGlobal("__rwSpawn", (BiFunction<String, Map<String,Object>, Map<String,String>>) host::spawnEntity);
+        context.setGlobal("__rwEntities", (Function<String,List<String>>) host::entityIds);
+        context.setGlobal("__rwEntityState", (Function<String,String>) host::entityState);
+        context.setGlobal("__rwEntityEvents", (Function<String,List<String>>) host::entityEvents);
+        context.setGlobal("__rwWatchEntityEvents", (BiConsumer<String,Boolean>) host::watchEntityEvents);
+        context.setGlobal("__rwEntityEvent", (BiConsumer<String,String>) host::triggerEntityEvent);
         context.setGlobal("__rwPlayers", (Supplier<List<Map<String, String>>>) () -> {
             List<Map<String, String>> result = new ArrayList<>();
             for (Player player : host.players()) result.add(Map.of("id", player.id(), "name", player.name()));
@@ -49,10 +60,17 @@ public final class Runtime implements AutoCloseable {
                 (function() {
                   let now = 0, nextId = 1;
                   const timers = new Map();
+                  function entity(id,typeId) { return { id, typeId,
+                    get state() { return __rwEntityState(id) ?? undefined; },
+                    triggerEvent(event) { __rwEntityEvent(id,event.includes(':')?event:typeId.split(':')[0]+':'+event); }
+                  }; }
                   globalThis.__rimeweaveNative = {
                     world: {
                       sendMessage(message) { __rwSend(message); },
-                      spawnEntity(type, location) { return __rwSpawn(type, location); },
+                      spawnEntity(type, location) { const value=__rwSpawn(type, location); return entity(value.id,value.typeId); },
+                      getEntities(type) { return __rwEntities(type).map(id=>entity(id,type)); },
+                      __entityEvents(id) { return __rwEntityEvents(id); },
+                      __watchEntityEvents(type,enabled) { __rwWatchEntityEvents(type,enabled); },
                       getPlayers() {
                         return __rwPlayers().map(p => ({
                           id: p.id, name: p.name,
@@ -101,6 +119,7 @@ public final class Runtime implements AutoCloseable {
         } catch (NoSuchMethodException e) { throw new IllegalStateException(e); }
     }
     public void close() throws Exception {
-        try { context.close(); } finally { engine.close(); }
+        try { context.eval("globalThis.__rimeweaveDispose?.()"); }
+        finally { try { context.close(); } finally { engine.close(); } }
     }
 }

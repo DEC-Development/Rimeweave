@@ -23,6 +23,8 @@ npm run dev
 
 脚手架根据目录名生成 ID。中文目录可以使用 `create ../浮岛 --id sky_garden`。生成项目通过本地 file 依赖连接 SDK，移动目录时需要更新项目 package.json。当前尚未发布 npm 包。
 
+[多个示例](examples/README.md) 覆盖规则编译、TS 运行时、自定义实体与触发器绑定。目录职责和依赖方向见 [架构说明](docs/architecture.md)。
+
 `rimeweave.json` 的 `mode` 为 `runtime` 时执行 TypeScript 逻辑，默认目标是 `fabric`、`neoforge` 和 `bedrock`。旧项目不设置 `mode` 时继续使用 `rules`，新建规则项目可以运行 `rimeweave create ../项目名 --rules`。
 
 ## 运行时接口
@@ -61,7 +63,7 @@ V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU �
 - 基岩运行时已经过模拟 Script API 的自动化测试，真实游戏内加载尚未验证。
 - Java QuickJS 和 V8 运行时已在 Windows 的 Fabric 1.21.1 客户端中运行；V8 协议断点和两种运行时自定义实体创建已在真实世界验证。NeoForge、Linux 和 macOS 的真实游戏尚未验证。Fabric 运行时包需要安装 Fabric API。
 - 网易 TypeScript 运行时尚未接入主构建。
-- [原规则模式示例](example/src/main.mts) 保留了四端命令函数生成，实际加载环境尚未验证。
+- [原规则模式示例](examples/rules/src/main.mts) 保留了四端命令函数生成，实际加载环境尚未验证。
 
 运行 `npm test` 执行自动化测试。运行时和原生桥接还需在对应版本的真实客户端或服务器中验证。
 
@@ -94,3 +96,7 @@ export default defineEntities(defineEntity({
 框架生成服务端实体定义、生命值、碰撞和行为组件。基岩版如果配置 `client`，会生成客户端实体声明，并引用 `native/resource` 提供的资源。该目录必须包含资源包 `manifest.json`，并准备对应模型、贴图及需要的渲染资源；也可以自行提供客户端实体声明。Fabric 和 NeoForge 目前需要显式指定 `java: { model: "pig" }`，可以通过 `texture` 指定 Java 资源位置；首次构建会使用 Gradle 下载依赖。NeoForge 实体生成代码已通过官方开发依赖编译，尚未在游戏中验证；基岩与网易实体文件也尚未在真实游戏内验证。
 
 在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。Fabric 的 QuickJS、V8 桥接和实体注册已在真实游戏中验证；基岩桥接尚待真实游戏验证。
+
+实体定义还可声明 `stateMachine`、`events` 和 `triggers`。事件的 `to` 和 `from` 定义原生转换，`run(entity)` 直接绑定 TS 代码；状态的 `after` 使用游戏计时器，`onEnter`、`onExit`、`onTick` 则执行脚本逻辑。构建器会自动装配 `rimeweave.json` 中实体入口的代码，不需要在主脚本再注册。完整用法见 [自定义实体](examples/custom-entity/src/entities.mts) 和 [仅触发器绑定](examples/entity-triggers/src/entities.mts)。
+
+需要实例私有数据时，可提供 `controller(entity)`，返回加载、tick、状态观察、原生事件和卸载的处理函数。也可通过 `entities.bind` 手动管理绑定；同一类型只允许一个绑定。`world.getEntities(typeId)` 查询已加载实例，实体的 `state` 读取原生状态，`triggerEvent(name)` 请求原生事件。状态应用时机由游戏决定，回调观察已应用的结果。新状态与触发器功能仍需在对应游戏中验证；网易统一状态机和代码绑定尚未实现。

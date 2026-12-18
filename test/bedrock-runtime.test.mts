@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bedrockRuntime } from "../lib/targets/bedrock-runtime.mts";
+import { bedrockRuntime } from "../lib/platforms/bedrock/runtime.mts";
 
 test("Bedrock executes actual bundled TypeScript and invokes native APIs at runtime", async () => {
   const root = mkdtempSync(join(tmpdir(), "rimeweave-bedrock-"));
@@ -106,8 +106,8 @@ system.runInterval(() => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-import { create } from "../lib/create.mts";
-import { build } from "../lib/build.mts";
+import { create } from "../lib/project/create.mts";
+import { build } from "../lib/build/build.mts";
 import { unzipSync, strFromU8 } from "fflate";
 import { mkdirSync, readFileSync } from "node:fs";
 

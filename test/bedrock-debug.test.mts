@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { build } from "../lib/build.mts";
-import { config } from "../lib/compiler.mts";
-import { prepareBedrockDebug, runBedrockDebug } from "../lib/bedrock-debug.mts";
+import { build } from "../lib/build/build.mts";
+import { config } from "../lib/project/config.mts";
+import { prepareBedrockDebug, runBedrockDebug } from "../lib/dev/bedrock/session.mts";
 
 test("Bedrock dedicated debug creates a project-owned server and maps source", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rime-bedrock-"));

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { dirname, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { resolveProjectCli } from "./project-cli.mts";
 
 type Project = { uri: string; name: string; id: string; mode: string; targets: string[]; installed: boolean; error?: string };
 type Launch = { name: string; target: string };
@@ -33,9 +34,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
   }
   dispose() { this.subscriptions.forEach(s => s.dispose()); }
   private cli(uri: vscode.Uri) {
-    const cwd = dirname(uri.fsPath), local = join(cwd, "node_modules", "@dec-development", "rimeweave", "lib", "cli.mts");
-    const folder = vscode.workspace.getWorkspaceFolder(uri), example = join(cwd, "..", "lib", "cli.mts");
-    return existsSync(local) ? local : folder && join(folder.uri.fsPath, "example") === cwd && existsSync(example) ? example : undefined;
+    return resolveProjectCli(dirname(uri.fsPath));
   }
   private async projects(): Promise<Project[]> {
     const files = await vscode.workspace.findFiles("**/rimeweave.json", "**/{node_modules,dist,.rimeweave}/**");

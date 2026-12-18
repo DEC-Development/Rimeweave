@@ -25,7 +25,9 @@ public class NeoSmoke {
     }
     public static class Server {
         final Manager manager = new Manager();
-        public net.minecraft.world.level.Level getLevel(net.minecraft.resources.ResourceKey key) { return new net.minecraft.world.level.Level(); }
+        final net.minecraft.world.level.Level level = new net.minecraft.world.level.Level(this);
+        public net.minecraft.world.level.Level getLevel(net.minecraft.resources.ResourceKey key) { return level; }
+        public Iterable<net.minecraft.world.level.Level> getAllLevels() {return List.of(level);}
         public Manager getPlayerList() { return manager; }
         public Commands getCommands() { return new Commands(); }
     }
@@ -35,10 +37,11 @@ public class NeoSmoke {
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!server.manager.player.message.equals("Alex:1")) throw new AssertionError(server.manager.player.message);
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
-        if (!"created-1".equals(net.minecraft.world.level.Level.lastId)) throw new AssertionError("spawn missing");
+        if (!"00000000-0000-0000-0000-000000000001".equals(net.minecraft.world.level.Level.lastId)) throw new AssertionError("spawn missing");
         if (!server.manager.player.command.equals("say ok")) throw new AssertionError(server.manager.player.command);
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
+        if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");
         NeoForge.EVENT_BUS.post(new ServerStoppedEvent(server));
         System.out.println("NeoForge adapter mock lifecycle and native calls passed");
     }

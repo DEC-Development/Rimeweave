@@ -1,0 +1,133 @@
+import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
+import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+
+const nonnegative = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+const record = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value);
+
+export function validateEntityBehavior(
+  id: string,
+  movement: number | undefined,
+  behaviors: EntityBehavior[] | undefined,
+) {
+  if (behaviors !== undefined && !Array.isArray(behaviors))
+    throw Error("Invalid behaviors for " + id);
+  const priorities = new Set<number>(),
+    kinds = new Set<string>();
+  for (const behavior of behaviors ?? []) {
+    if (
+      !behavior ||
+      !Number.isInteger(behavior.priority) ||
+      behavior.priority < 0 ||
+      priorities.has(behavior.priority)
+    )
+      throw Error("Invalid or repeated behavior priority for " + id);
+    priorities.add(behavior.priority);
+    if (kinds.has(behavior.kind)) throw Error("Duplicate behavior kind for " + id);
+    kinds.add(behavior.kind);
+    if (behavior.kind === "wander") {
+      if (!movement) throw Error("Wander requires movement for " + id);
+      if (
+        behavior.speedMultiplier !== undefined &&
+        (!nonnegative(behavior.speedMultiplier) || behavior.speedMultiplier === 0)
+      )
+        throw Error("Invalid speedMultiplier for " + id);
+    } else if (behavior.kind === "lookAtPlayer") {
+      if (
+        behavior.distance !== undefined &&
+        (!nonnegative(behavior.distance) || behavior.distance === 0)
+      )
+        throw Error("Invalid look distance for " + id);
+      if (
+        behavior.probability !== undefined &&
+        (!nonnegative(behavior.probability) || behavior.probability > 1)
+      )
+        throw Error("Invalid look probability for " + id);
+    } else throw Error("Unknown entity behavior for " + id);
+  }
+}
+
+export function effectiveStates(entity: EntityDefinition) {
+  return Object.entries(entity.stateMachine?.states ?? {}).map(([name, state]) => ({
+    name,
+    movement: state.movement ?? entity.movement ?? 0,
+    behaviors: state.behaviors ?? entity.behaviors ?? [],
+    after: state.after,
+  }));
+}
+
+export function validateEntityStateMachine(entity: EntityDefinition) {
+  if (entity.controller !== undefined && typeof entity.controller !== "function")
+    throw Error("Invalid entity controller: " + entity.id);
+  const machine = entity.stateMachine;
+  if (machine !== undefined) {
+    if (!record(machine) || !record(machine.states))
+      throw Error("Invalid state machine for " + entity.id);
+    const names = Object.keys(machine.states);
+    if (!names.length || names.some((name) => !/^[a-z][a-z0-9_]{0,31}$/.test(name)))
+      throw Error("Expected named entity states for " + entity.id);
+    if (new Set(names.map(nativeStateId)).size !== names.length)
+      throw Error(
+        "Native entity state ID collision for " + entity.id + "; rename one of the states",
+      );
+    if (typeof machine.initial !== "string" || !Object.hasOwn(machine.states, machine.initial))
+      throw Error("Unknown initial state for " + entity.id);
+    for (const [name, state] of Object.entries(machine.states)) {
+      if (!record(state)) throw Error("Invalid state " + name);
+      if (state.movement !== undefined && !nonnegative(state.movement))
+        throw Error("Invalid state movement: " + name);
+      validateEntityBehavior(
+        entity.id + "/" + name,
+        state.movement ?? entity.movement,
+        state.behaviors ?? entity.behaviors,
+      );
+      if (
+        state.after !== undefined &&
+        (!record(state.after) ||
+          !Number.isInteger(state.after.ticks) ||
+          state.after.ticks < 1 ||
+          state.after.ticks > 2147483647 ||
+          typeof state.after.event !== "string" ||
+          !Object.hasOwn(entity.events ?? {}, state.after.event))
+      )
+        throw Error("Invalid state timer: " + name);
+      for (const callback of ["onEnter", "onExit", "onTick"] as const)
+        if (state[callback] !== undefined && typeof state[callback] !== "function")
+          throw Error("Invalid state callback: " + name + "/" + callback);
+    }
+  }
+  if (entity.events !== undefined && !record(entity.events))
+    throw Error("Invalid entity events for " + entity.id);
+  for (const [name, event] of Object.entries(entity.events ?? {})) {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(name) || name.startsWith("rw_"))
+      throw Error("Invalid entity event name: " + name);
+    if (!record(event)) throw Error("Invalid entity event: " + name);
+    if (
+      event.to !== undefined &&
+      (typeof event.to !== "string" || !machine || !Object.hasOwn(machine.states, event.to))
+    )
+      throw Error("Unknown target state for event " + name);
+    if (
+      event.from !== undefined &&
+      (!machine ||
+        !Array.isArray(event.from) ||
+        !event.from.length ||
+        event.from.some(
+          (state) => typeof state !== "string" || !Object.hasOwn(machine.states, state),
+        ))
+    )
+      throw Error("Invalid source states for event " + name);
+    if (event.run !== undefined && typeof event.run !== "function")
+      throw Error("Invalid callback for event " + name);
+  }
+  if (entity.triggers !== undefined) {
+    if (
+      !record(entity.triggers) ||
+      Object.keys(entity.triggers).some((key) => key !== "hurt" && key !== "interact")
+    )
+      throw Error("Unknown entity trigger for " + entity.id);
+    for (const event of Object.values(entity.triggers))
+      if (typeof event !== "string" || !Object.hasOwn(entity.events ?? {}, event))
+        throw Error("Unknown event in entity trigger for " + entity.id);
+  }
+}

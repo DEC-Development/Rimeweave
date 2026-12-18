@@ -1,0 +1,10 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "runtime_demo",
+  "name": "基础 TypeScript 运行时",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "javaEngine": "v8",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

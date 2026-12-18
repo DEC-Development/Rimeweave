@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createConnection, createServer } from "node:net";
-import { createBedrockControl, stopBedrockDebug } from "../lib/bedrock-control.mts";
+import { createBedrockControl, stopBedrockDebug } from "../lib/dev/bedrock/control.mts";
 
 test("only the matching project token can stop its server, and concurrent starts are rejected", async () => {
   const root = mkdtempSync(join(tmpdir(), "rime-control-"));
@@ -82,7 +82,7 @@ test("two simultaneous launches do not acquire the same project", async () => {
 import { copyFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { zipSync, strToU8 } from "fflate";
-import { runBedrockDebug } from "../lib/bedrock-debug.mts";
+import { runBedrockDebug } from "../lib/dev/bedrock/session.mts";
 
 test("debug port timeout asks the server to stop and waits for its exit", { timeout: 30000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "rime-timeout-"));
@@ -148,7 +148,7 @@ test(
           "sample_BP/scripts/main.js": strToU8("// fake"),
         }),
       );
-      const debugModule = new URL("../lib/bedrock-debug.mts", import.meta.url).href;
+      const debugModule = new URL("../lib/dev/bedrock/session.mts", import.meta.url).href;
       const script = `import {runBedrockDebug} from ${JSON.stringify(debugModule)};process.env.NODE_OPTIONS=${JSON.stringify('--require="' + preload.replaceAll("\\", "/") + '"')};process.env.RIMEWEAVE_FAKE_PORT=${JSON.stringify(String(port))};await runBedrockDebug(${JSON.stringify({ root: project, id: "sample", name: "Sample", version: "1.0.0", entry: join(project, "main.mts"), targets: ["bedrock"] })},${JSON.stringify(program)},${port});`;
       runner = spawn(process.execPath, ["--input-type=module", "-e", script], {
         stdio: ["ignore", "pipe", "pipe"],

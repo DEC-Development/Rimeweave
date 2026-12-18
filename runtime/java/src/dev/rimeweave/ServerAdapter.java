@@ -191,6 +191,46 @@ public final class ServerAdapter {
                 return Map.of("id", id, "typeId", entityType);
             } catch (ReflectiveOperationException e) { throw new IllegalStateException("Could not resolve dimension " + dim, e); }
         }
+        private Iterable<?> levels() {
+            return (Iterable<?>)call(server,map("net.minecraft.server.MinecraftServer","method_3738","()Ljava/lang/Iterable;","getAllLevels"));
+        }
+        private Object entity(String id) {
+            java.util.UUID uuid=java.util.UUID.fromString(id);
+            for(Object level:levels()) {
+                Object entity=call(level,map("net.minecraft.class_3218","method_14190","(Ljava/util/UUID;)Lnet/minecraft/class_1297;","getEntity"),uuid);
+                if(entity!=null)return entity;
+            }
+            throw new IllegalStateException("Entity no longer loaded: "+id);
+        }
+        public List<String> entityIds(String entityType) {
+            if(!entityType.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))throw new IllegalArgumentException("Expected namespaced entity type");
+            Object found=call(type("net.minecraft.class_1299","net.minecraft.world.entity.EntityType"),
+                map("net.minecraft.class_1299","method_5898","(Ljava/lang/String;)Ljava/util/Optional;","byString"),entityType);
+            Object wanted=((java.util.Optional<?>)found).orElseThrow(()->new IllegalArgumentException("Unknown entity type: "+entityType));
+            List<String> ids=new ArrayList<>();
+            for(Object level:levels()) for(Object entity:(Iterable<?>)call(level,
+                map("net.minecraft.class_3218","method_27909","()Ljava/lang/Iterable;","getAllEntities"))) {
+                Object actual=call(entity,map("net.minecraft.class_1297","method_5864","()Lnet/minecraft/class_1299;","getType"));
+                if(actual==wanted)ids.add((String)call(entity,map("net.minecraft.class_1297","method_5845","()Ljava/lang/String;","getStringUUID")));
+            }
+            return ids;
+        }
+        public String entityState(String id) {
+            Object entity=entity(id);
+            try {entity.getClass().getMethod("rimeweaveState");}
+            catch(NoSuchMethodException e){return null;}
+            return (String)call(entity,"rimeweaveState");
+        }
+        private Class<?> entityEventsType(String typeId) {
+            String namespace=typeId.split(":",2)[0];
+            try {return Class.forName("rimeweave.mod_"+namespace+".EntityEvents");}
+            catch(ClassNotFoundException e){throw new IllegalArgumentException("Code bindings require an SDK custom entity: "+typeId,e);}
+        }
+        public List<String> entityEvents(String typeId) {
+            return ((List<?>)call(entityEventsType(typeId),"drain",server,typeId)).stream().map(String::valueOf).toList();
+        }
+        public void watchEntityEvents(String typeId,boolean enabled) {call(entityEventsType(typeId),"watch",server,typeId,enabled);}
+        public void triggerEntityEvent(String id,String event) {call(entity(id),"rimeweaveEvent",event);}
         private final class GamePlayer implements Runtime.Player {
             private final Object player;
             GamePlayer(Object player) { this.player = player; }

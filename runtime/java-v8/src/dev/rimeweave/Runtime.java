@@ -28,11 +28,21 @@ public final class Runtime implements AutoCloseable {
   public interface Host {
     List<? extends Player> players(); void sendMessage(String message);
     default Map<String,String> spawnEntity(String type,Map<String,Object> location) {throw new UnsupportedOperationException("Entity spawn unavailable");}
+    default List<String> entityIds(String type) {throw new UnsupportedOperationException("Entity query unavailable");}
+    default String entityState(String id) {throw new UnsupportedOperationException("Entity state unavailable");}
+    default List<String> entityEvents(String id) {throw new UnsupportedOperationException("Entity events unavailable");}
+    default void watchEntityEvents(String type,boolean enabled) {throw new UnsupportedOperationException("Entity events unavailable");}
+    default void triggerEntityEvent(String id,String event) {throw new UnsupportedOperationException("Entity events unavailable");}
   }
   public static final class Bridge {
     private final Host host;
     public Bridge(Host host) { this.host=host; }
     public void sendMessage(String message) { host.sendMessage(message); }
+    public String entityIds(String type) { return String.join("\n",host.entityIds(type)); }
+    public String entityState(String id) { return host.entityState(id); }
+    public String entityEvents(String id) { return String.join("\n",host.entityEvents(id)); }
+    public void watchEntityEvents(String type,boolean enabled) { host.watchEntityEvents(type,enabled); }
+    public void entityEvent(String id,String event) { host.triggerEntityEvent(id,event); }
     public String spawnEntity(String type,double x,double y,double z,String dimension) {
       String id=host.spawnEntity(type,Map.of("x",x,"y",y,"z",z,"dimension",dimension)).get("id");
       if(id==null)throw new IllegalStateException("Entity host returned no id");return id;
@@ -54,8 +64,16 @@ public final class Runtime implements AutoCloseable {
       runtime.getGlobalObject().set("__bridge",new Bridge(host));
       runtime.getExecutor("""
        (()=>{let now=0,nextId=1;const timers=new Map();
+        const split=value=>value?value.split('\\n'):[];
+        function entity(id,typeId){return {id,typeId,
+          get state(){return __bridge.entityState(id)??undefined;},
+          triggerEvent(event){__bridge.entityEvent(id,event.includes(':')?event:typeId.split(':')[0]+':'+event);}
+        };}
         globalThis.__rimeweaveNative={world:{
-         spawnEntity:(type,pos)=>({id:__bridge.spawnEntity(type,pos.x,pos.y,pos.z,pos.dimension),typeId:type}),
+         spawnEntity:(type,pos)=>entity(__bridge.spawnEntity(type,pos.x,pos.y,pos.z,pos.dimension),type),
+         getEntities:type=>split(__bridge.entityIds(type)).map(id=>entity(id,type)),
+         __entityEvents:id=>split(__bridge.entityEvents(id)),
+         __watchEntityEvents:(type,enabled)=>__bridge.watchEntityEvents(type,enabled),
          sendMessage: s=>__bridge.sendMessage(s),
          getPlayers:()=>{let a=[];for(let i=0;i<__bridge.playerCount();i++){
           let id=__bridge.playerId(i),name=__bridge.playerName(i);
@@ -70,5 +88,5 @@ public final class Runtime implements AutoCloseable {
     } catch(Exception e) {if(debugger!=null)debugger.close();runtime.close();throw e;}
   }
   public void tick() {try {runtime.getExecutor("__tick()").executeVoid();} catch(Exception e) {throw new IllegalStateException(e);}}
-  public void close() throws Exception {try {if(debugger!=null)debugger.close();} finally {runtime.getGlobalObject().delete("__bridge");runtime.lowMemoryNotification();runtime.close();}}
+  public void close() throws Exception {try {runtime.getExecutor("globalThis.__rimeweaveDispose?.()").executeVoid();} finally {try {if(debugger!=null)debugger.close();} finally {runtime.getGlobalObject().delete("__bridge");runtime.lowMemoryNotification();runtime.close();}}}
 }

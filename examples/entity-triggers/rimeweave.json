@@ -1,0 +1,11 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "trigger_demo",
+  "name": "实体触发器直接绑定 TS",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "javaEngine": "v8",
+  "entry": "src/main.mts",
+  "entities": "src/entities.mts",
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

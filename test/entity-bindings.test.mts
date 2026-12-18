@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { unzipSync, strFromU8 } from "fflate";
+import { createEntityBindings, bindEntityDefinitions } from "../sdk/entity-runtime.mts";
+import type { Entity } from "../sdk/runtime.d.mts";
+import { build } from "../lib/build/build.mts";
+
+test("definitions bind native triggers and state hooks per instance and release unloaded controllers", () => {
+  const calls: string[] = [],
+    ticks = new Map<number, () => void>();
+  let loaded: Entity[] = [],
+    queued: { entityId: string; eventId: string }[] = [],
+    disposed = 0;
+  const runtime = createEntityBindings(
+    {
+      world: { getEntities: () => loaded },
+      system: {
+        runInterval(callback) {
+          ticks.set(1, callback);
+          return 1;
+        },
+        clearRun(id) {
+          ticks.delete(id);
+        },
+      },
+    },
+    {
+      watch() {
+        return {
+          drain() {
+            const events = queued;
+            queued = [];
+            return events;
+          },
+          dispose() {
+            disposed++;
+          },
+        };
+      },
+    },
+  );
+  const a = { id: "a", typeId: "demo:fox", state: "idle", triggerEvent() {} },
+    b = { ...a, id: "b" };
+  loaded = [a, b];
+  bindEntityDefinitions(
+    "demo",
+    [
+      {
+        id: "fox",
+        health: 10,
+        size: { width: 1, height: 1 },
+        stateMachine: {
+          initial: "idle",
+          states: {
+            idle: {
+              onEnter: (e) => calls.push("idle:" + e.id),
+              onExit: (e) => calls.push("exit:" + e.id),
+            },
+            walk: { onEnter: (e) => calls.push("walk:" + e.id) },
+          },
+        },
+        events: { hello: { run: (e) => calls.push("hello:" + e.id) } },
+        controller(entity) {
+          let count = 0;
+          return {
+            onTick() {
+              calls.push("tick:" + entity.id + ":" + ++count);
+            },
+            onDetach() {
+              calls.push("detach:" + entity.id);
+            },
+          };
+        },
+      },
+    ],
+    runtime,
+  );
+  const tick = () => ticks.get(1)!();
+  tick();
+  assert.deepEqual(calls, ["tick:a:1", "tick:b:1"]);
+  calls.length = 0;
+  a.state = "walk";
+  queued.push({ entityId: "a", eventId: "demo:hello" });
+  tick();
+  assert.deepEqual(calls, ["exit:a", "walk:a", "tick:a:2", "tick:b:2", "hello:a"]);
+  calls.length = 0;
+  loaded = [b];
+  tick();
+  assert.deepEqual(calls, ["tick:b:3", "detach:a"]);
+  calls.length = 0;
+  loaded = [a, b];
+  tick();
+  assert.deepEqual(calls, ["tick:a:1", "tick:b:4"]);
+  runtime.dispose();
+  runtime.dispose();
+  assert.equal(calls.filter((call) => call === "detach:b").length, 1);
+  assert.equal(disposed, 1);
+  assert.equal(ticks.size, 0);
+});
+
+test("disposing a binding during attachment stops callbacks and still permits rebinding", () => {
+  let callback = () => {},
+    disposed = 0,
+    ticks = 0,
+    events = 0;
+  const entity = { id: "a", typeId: "demo:fox", state: undefined, triggerEvent() {} };
+  const runtime = createEntityBindings(
+    {
+      world: { getEntities: () => [entity] },
+      system: {
+        runInterval(fn) {
+          callback = fn;
+          return 1;
+        },
+        clearRun() {},
+      },
+    },
+    {
+      watch() {
+        return {
+          drain() {
+            events++;
+            return [];
+          },
+          dispose() {
+            disposed++;
+          },
+        };
+      },
+    },
+  );
+  const stop = runtime.bind("demo:fox", () => ({
+    onAttach() {
+      stop();
+    },
+    onTick() {
+      ticks++;
+    },
+  }));
+  callback();
+  assert.equal(disposed, 1);
+  assert.equal(ticks, 0);
+  assert.equal(events, 0);
+  const next = runtime.bind("demo:fox", () => ({}));
+  assert.throws(() => runtime.bind("demo:fox", () => ({})), /already bound/);
+  next();
+});
+
+test("a built Bedrock example automatically runs entity trigger code through native script events", async () => {
+  const [artifact] = await build(resolve("examples/entity-triggers"), "bedrock", false);
+  const files = unzipSync(readFileSync(artifact));
+  const definition = JSON.parse(strFromU8(files["trigger_demo_BP/entities/listener.json"]))[
+    "minecraft:entity"
+  ];
+  assert.equal(
+    definition.events["trigger_demo:hello"].sequence[0].queue_command.command,
+    "scriptevent trigger_demo:rw_entity_event hello",
+  );
+  assert.equal(
+    definition.components["minecraft:interact"].interactions[0].on_interact.event,
+    "trigger_demo:hello",
+  );
+  const callbacks = new Map<number, () => void>(),
+    listeners = new Set<(event: any) => void>(),
+    messages: string[] = [];
+  let next = 0;
+  const entity = {
+    id: "native-1",
+    typeId: "trigger_demo:listener",
+    getProperty() {
+      return undefined;
+    },
+    triggerEvent() {},
+  };
+  const mock = {
+    world: {
+      sendMessage: (text: string) => messages.push(text),
+      getAllPlayers: () => [],
+      getDimension: (name: string) => ({
+        getEntities: () => (name === "overworld" ? [entity] : []),
+      }),
+    },
+    system: {
+      runInterval(fn: () => void) {
+        const id = ++next;
+        callbacks.set(id, fn);
+        return id;
+      },
+      clearRun(id: number) {
+        callbacks.delete(id);
+      },
+      afterEvents: {
+        scriptEventReceive: {
+          subscribe(fn: (e: any) => void) {
+            listeners.add(fn);
+          },
+          unsubscribe(fn: (e: any) => void) {
+            listeners.delete(fn);
+          },
+        },
+      },
+    },
+  };
+  const key = "__rimeweaveEntityTest";
+  (globalThis as Record<string, unknown>)[key] = mock;
+  const native =
+    "data:text/javascript;base64," +
+    Buffer.from(
+      `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;`,
+    ).toString("base64");
+  const source = strFromU8(files["trigger_demo_BP/scripts/main.js"]).replaceAll(
+    'from "@minecraft/server"',
+    `from "${native}"`,
+  );
+  try {
+    await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+    assert.equal(listeners.size, 1);
+    for (const callback of [...callbacks.values()]) callback();
+    for (const listener of listeners)
+      listener({ id: "trigger_demo:rw_entity_event", message: "hello", sourceEntity: entity });
+    for (const callback of [...callbacks.values()]) callback();
+    assert.deepEqual(messages, ["native-1 收到了交互事件。"]);
+  } finally {
+    delete (globalThis as Record<string, unknown>)[key];
+  }
+});

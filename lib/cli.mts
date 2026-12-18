@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { resolve, join } from "node:path";
-import { create } from "./create.mts";
+import { create } from "./project/create.mts";
 import { spawnSync } from "node:child_process";
 import { watch } from "chokidar";
-import { build } from "./build.mts";
-import { previewRuntime,prepareRuntimePreview } from "./preview-runtime.mts";
-import { benchmarkQuickJS } from "./benchmark-quickjs.mts";
-import { benchmarkEngines } from "./benchmark-engines.mts";
-import { runBedrockDebug } from "./bedrock-debug.mts";
-import { stopBedrockDebug } from "./bedrock-control.mts";
-import { runJavaDebug } from "./java-dev.mts";
-import { stopJavaDebug } from "./java-control.mts";
-import { preview } from "./preview.mts";
-import { lower } from "./functions.mts";
-import { check, config, compile,prepareRules } from "./compiler.mts";
+import { build } from "./build/build.mts";
+import { previewRuntime, prepareRuntimePreview } from "./dev/preview/runtime.mts";
+import { benchmarkQuickJS } from "./dev/benchmark/quickjs.mts";
+import { benchmarkEngines } from "./dev/benchmark/engines.mts";
+import { runBedrockDebug } from "./dev/bedrock/session.mts";
+import { stopBedrockDebug } from "./dev/bedrock/control.mts";
+import { runJavaDebug } from "./dev/java/session.mts";
+import { stopJavaDebug } from "./dev/java/control.mts";
+import { preview } from "./dev/preview/rules.mts";
+import { lower } from "./compiler/rules/commands.mts";
+import { compile, prepareRules } from "./compiler/rules/compile.mts";
+import { config } from "./project/config.mts";
+import { check } from "./project/check.mts";
 
 process.setSourceMapsEnabled(true);
 function report(error: unknown) {
@@ -100,25 +102,30 @@ async function main() {
       return;
     case "java-dev": {
       if (arg !== "fabric" && arg !== "neoforge") throw Error("Choose fabric or neoforge");
-      if (!values["game-root"] || !values["game-version"]) throw Error("Set --game-root and --game-version to an installed Minecraft 1.21.1 profile");
+      if (!values["game-root"] || !values["game-version"])
+        throw Error("Set --game-root and --game-version to an installed Minecraft 1.21.1 profile");
       const game = await runJavaDebug(config(root, arg), arg, {
-        minecraftRoot: values["game-root"], versionId: values["game-version"],
-        fabricApiJar: values["fabric-api"], world: values.world,
+        minecraftRoot: values["game-root"],
+        versionId: values["game-version"],
+        fabricApiJar: values["fabric-api"],
+        world: values.world,
         inspectorPort: Number(values.port ?? 9229),
       });
-      game.child.stdout?.on("data", chunk => process.stdout.write(chunk));
-      game.child.stderr?.on("data", chunk => process.stderr.write(chunk));
+      game.child.stdout?.on("data", (chunk) => process.stdout.write(chunk));
+      game.child.stderr?.on("data", (chunk) => process.stderr.write(chunk));
       console.log("RIMEWEAVE_JAVA_DEBUG_READY");
       await new Promise<void>((ok, fail) => {
         game.child.once("error", fail);
-        game.child.once("exit", (code, signal) => code === 0 || signal ? ok() : fail(Error("Minecraft exited: " + code)));
+        game.child.once("exit", (code, signal) =>
+          code === 0 || signal ? ok() : fail(Error("Minecraft exited: " + code)),
+        );
       });
       return;
     }
     case "prepare-debug": {
       if (!process.env.RIMEWEAVE_DEBUG_SESSION) throw Error("Missing debug session");
-      const c=config(root);
-      await (c.mode==="runtime"?prepareRuntimePreview(c):prepareRules(c));
+      const c = config(root);
+      await (c.mode === "runtime" ? prepareRuntimePreview(c) : prepareRules(c));
       return;
     }
     case "benchmark":

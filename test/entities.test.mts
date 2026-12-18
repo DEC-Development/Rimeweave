@@ -2,15 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { unzipSync, strFromU8 } from "fflate";
-import { create } from "../lib/create.mts";
-import { build } from "../lib/build.mts";
-import { config as projectConfig } from "../lib/compiler.mts";
-import { loadEntities } from "../lib/entities.mts";
-import { applyNeoForgeEntities } from "../lib/targets/neoforge-entities.mts";
+import { create } from "../lib/project/create.mts";
+import { build } from "../lib/build/build.mts";
+import { config as projectConfig } from "../lib/project/config.mts";
+import { loadEntities } from "../lib/compiler/entities/registry.mts";
+import { applyNeoForgeEntities } from "../lib/platforms/neoforge/entities.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
+import { validateEntityStateMachine } from "../lib/compiler/entities/validate.mts";
+import { nativeStateId } from "../sdk/entity-runtime.mts";
+import type { EntityDefinition } from "../sdk/entity.mts";
 
 test("entity definitions register behavior for Bedrock and Java renderer choices are explicit", async () => {
-  const root = mkdtempSync(resolve("test", "entity-"));
+  const root = mkdtempSync(join(tmpdir(), "rimeweave-entity-"));
   try {
     const dir = join(root, "Arctic");
     create(dir);
@@ -96,4 +101,24 @@ export default defineEntities(defineEntity({id:'fox',health:12,size:{width:0.7,h
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("native state identifiers survive reordered and extended definitions and event references are checked", () => {
+  const c = projectConfig(resolve("examples/rules"));
+  const entity: EntityDefinition = {id:"fox",health:10,size:{width:1,height:1},movement:0.2,
+    stateMachine:{initial:"idle",states:{idle:{movement:0,after:{ticks:40,event:"walk"}},walking:{behaviors:[{kind:"wander",priority:1}]}}},
+    events:{walk:{from:["idle"],to:"walking"}},triggers:{interact:"walk"}};
+  validateEntityStateMachine(entity);
+  const first:Record<string,string|Uint8Array>={},second:Record<string,string|Uint8Array>={};
+  bedrockEntities(c,[entity],first,"bedrock");
+  entity.stateMachine!.states={extra:{},walking:entity.stateMachine!.states.walking,idle:entity.stateMachine!.states.idle};
+  bedrockEntities(c,[entity],second,"bedrock");
+  const read=(files:Record<string,string|Uint8Array>)=>JSON.parse(String(files["winter_demo_BP/entities/fox.json"]))["minecraft:entity"];
+  assert.equal(read(first).description.properties["winter_demo:state"].default,nativeStateId("idle"));
+  assert.equal(read(first).description.properties["winter_demo:state"].default,read(second).description.properties["winter_demo:state"].default);
+  assert.equal(read(first).events["winter_demo:walk"].sequence[0].sequence[0].set_property["winter_demo:state"],nativeStateId("walking"));
+  assert.equal(read(first).component_groups["winter_demo:rw_state_idle"]["minecraft:timer"].time,2);
+  assert.throws(()=>validateEntityStateMachine({...entity,events:{walk:{to:"missing"}}}),/Unknown target state/);
+  assert.throws(()=>validateEntityStateMachine({...entity,triggers:{hurt:"missing"}}),/Unknown event/);
+  assert.throws(()=>bedrockEntities(c,[entity],{},"netease"),/not implemented/);
 });

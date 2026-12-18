@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "custom-entity resources",
+    "description": "Rimeweave entity example resources",
+    "uuid": "b76a7645-2e1c-56ec-b468-ad9ebdc815a9",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 50]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "7128ee3b-4996-52f6-a174-51e2c380c513",
+      "version": [1, 0, 0]
+    }
+  ]
+}

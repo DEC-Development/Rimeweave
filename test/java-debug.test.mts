@@ -6,9 +6,9 @@ import {join} from "node:path";
 import {createConnection} from "node:net";
 import {createRequire} from "node:module";
 import {zipSync,strToU8} from "fflate";
-import {createJavaControl,stopJavaDebug} from "../lib/java-control.mts";
-import {startV8DebugBridge} from "../lib/v8-debug.mts";
-import {launchJavaGame} from "../lib/java-game.mts";
+import {createJavaControl,stopJavaDebug} from "../lib/dev/java/control.mts";
+import {startV8DebugBridge} from "../lib/dev/inspector/v8.mts";
+import {launchJavaGame} from "../lib/dev/java/launcher.mts";
 const {WebSocket}=createRequire(import.meta.url)("ws");
 
 test("Java control isolates targets and rejects simultaneous ownership",async()=>{

@@ -1,0 +1,82 @@
+import type { Program, Action } from "../../../sdk/index.mts";
+// Lower the same rules to Java and Bedrock command dialects.
+export function lower(id: string, ir: Program, java: boolean) {
+  const files: Record<string, string> = {};
+  const prefix = java ? id + ":" : id + "/";
+  const groups = new Map<number, Action[]>();
+  for (const rule of ir.rules) {
+    const n = rule.event === "first" ? 0 : rule.ticks;
+    if (rule.event !== "first" && (!Number.isInteger(n) || n < 1 || n > 2147483647))
+      throw Error("Invalid tick interval: " + n);
+    if (!groups.has(n)) groups.set(n, []);
+    groups.get(n)!.push(...rule.actions);
+  }
+  function tag(name: string) {
+    if (typeof name !== "string" || !/^[a-z0-9_]{1,64}$/.test(name))
+      throw Error("Invalid tag: " + name);
+    return id + ".user." + name;
+  }
+  let branch = 0;
+  function emit(a: Action): string {
+    switch (a.op) {
+      case "message": {
+        if (typeof a.text !== "string") throw Error("Expected message string");
+        const text = { text: a.text };
+        return "tellraw @s " + JSON.stringify(java ? text : { rawtext: [text] });
+      }
+      case "give":
+        if (
+          typeof a.item !== "string" ||
+          !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(a.item) ||
+          !Number.isInteger(a.count) ||
+          a.count < 1 ||
+          a.count > 64
+        )
+          throw Error("Invalid item or count: " + a.item);
+        return "give @s " + a.item + " " + a.count;
+      case "tag":
+        return "tag @s " + (a.enabled ? "add " : "remove ") + tag(a.name);
+      case "if": {
+        const fn = "condition_" + branch++;
+        put(fn, a.actions.map(emit));
+        return (
+          "execute if entity @s[tag=" +
+          (a.present ? "" : "!") +
+          tag(a.name) +
+          "] run function " +
+          prefix +
+          fn
+        );
+      }
+      case "run": {
+        const cmd =
+          typeof a.command === "string" ? a.command : a.command?.[java ? "java" : "bedrock"];
+        if (typeof cmd !== "string" || !cmd.trim() || /^[\s/#]|[\r\n\0]/.test(cmd))
+          throw Error("Expected a single command without leading /");
+        return cmd;
+      }
+      default:
+        throw Error("Unknown action");
+    }
+  }
+  function put(name: string, lines: string[]) {
+    files[name + ".mcfunction"] = lines.join("\n") + "\n";
+  }
+  const timers: { interval: number; fn: string }[] = [];
+  for (const [ticks, actions] of groups) {
+    const name = ticks ? "every_" + ticks : "first_seen";
+    const seen = id + ".seen";
+    const lines = actions.map(emit);
+    if (!ticks) lines.push("tag @s add " + seen);
+    put(name, lines);
+    const selector = ticks ? "@a" : "@a[tag=!" + seen + "]";
+    const dispatch = "dispatch_" + name;
+    const commands = ["execute as " + selector + " at @s run function " + prefix + name];
+    const interval = ticks || 1;
+    if (java && interval > 1)
+      commands.push("schedule function " + prefix + dispatch + " " + interval + "t replace");
+    put(dispatch, commands);
+    timers.push({ interval, fn: prefix + dispatch });
+  }
+  return { files, timers };
+}

@@ -3,7 +3,7 @@ node_modules/
 .rimeweave/
 /research/
 dist/
-build/
+/build/
 .gradle/
 *.tgz
 

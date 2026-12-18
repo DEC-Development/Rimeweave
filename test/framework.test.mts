@@ -5,9 +5,9 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync, cpSync } from "node:f
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { unzipSync, strFromU8 } from "fflate";
-import { build } from "../lib/build.mts";
+import { build } from "../lib/build/build.mts";
 import { defineMod } from "../sdk/index.mts";
-import { lower } from "../lib/functions.mts";
+import { lower } from "../lib/compiler/rules/commands.mts";
 
 test("dialects, escaped messages, independent tag namespaces and grouped intervals", () => {
   const ir = defineMod(({ every }) => {
@@ -46,7 +46,7 @@ test("reject invalid ticks and multiline commands", () => {
   );
 });
 test("four packages include entry points and executable functions", async () => {
-  const paths = await build(resolve("example"), "all", false);
+  const paths = await build(resolve("examples/rules"), "all", false);
   assert.equal(paths.length, 4);
   for (const path of paths) {
     const files = unzipSync(readFileSync(path));
@@ -86,7 +86,7 @@ test(
     const entry = join(root, "src/main.mts");
     const artifact = join(root, "dist/winter_demo-1.0.0-bedrock.mcaddon");
     for (const f of ["src", "rimeweave.json", "tsconfig.json"])
-      cpSync(resolve("example", f), join(root, f), { recursive: true });
+      cpSync(resolve("examples/rules", f), join(root, f), { recursive: true });
     const child = spawn(process.execPath, ["lib/cli.mts", "watch", "bedrock", "-p", root]);
     let log = "";
     child.stdout.on("data", (chunk) => (log += chunk));
@@ -129,7 +129,7 @@ test(
   },
 );
 
-import { preview } from "../lib/preview.mts";
+import { preview } from "../lib/dev/preview/rules.mts";
 test("preview runs firstSeen once and updates conditional tags", () => {
   const ir = defineMod(({ firstSeen, every }) => {
     firstSeen((p) => p.tag("ready"));
@@ -143,12 +143,12 @@ test("preview runs firstSeen once and updates conditional tags", () => {
   assert.deepEqual(preview(ir, 10), ["[1] +ready", "[3] ok", "[3] -ready"]);
 });
 import { mkdirSync } from "node:fs";
-import { resources } from "../lib/resources.mts";
-import { config } from "../lib/compiler.mts";
+import { resources } from "../lib/build/resources.mts";
+import { config } from "../lib/project/config.mts";
 test("native resources stay within their target and cannot replace generated files", () => {
   const root = mkdtempSync(resolve("test", "resources-"));
   try {
-    const c = { ...config(resolve("example")), root };
+    const c = { ...config(resolve("examples/rules")), root };
     const dir = join(root, "native", "bedrock");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "icon.png"), Buffer.from([0, 255]));
@@ -166,7 +166,7 @@ test("native resources stay within their target and cannot replace generated fil
     rmSync(root, { recursive: true, force: true });
   }
 });
-import { create } from "../lib/create.mts";
+import { create } from "../lib/project/create.mts";
 test("scaffolding generates an independent module and refuses to overwrite it", async () => {
   const root = mkdtempSync(resolve("test", "project-"));
   try {

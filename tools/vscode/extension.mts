@@ -1,6 +1,7 @@
 import { Sidebar } from "./sidebar.mts";
 import { createProject } from "./create.mts";
 import { buildBeforeDebug } from "./build-before-debug.mts";
+import { resolveProjectCli } from "./project-cli.mts";
 import * as vscode from "vscode";
 import { join } from "node:path";
 import { existsSync, realpathSync, readdirSync } from "node:fs";
@@ -90,20 +91,8 @@ export function activate(context: vscode.ExtensionContext) {
           if (id === "config") return vscode.window.showTextDocument(file);
           const folder = vscode.workspace.getWorkspaceFolder(file);
           const cwd = join(file.fsPath, "..");
-          const local = join(
-            cwd,
-            "node_modules",
-            "@dec-development",
-            "rimeweave",
-            "lib",
-            "cli.mts",
-          );
-          const sdk = join(cwd, "..", "lib", "cli.mts");
-          const cli =
-            existsSync(local) || !folder || join(folder.uri.fsPath, "example") !== cwd
-              ? local
-              : sdk;
-          if (!existsSync(cli))
+          const cli = resolveProjectCli(cwd);
+          if (!cli)
             return vscode.window.showErrorMessage("请先在项目中运行 npm install");
           const program = realpathSync(cli);
           if (id === "debug") {
