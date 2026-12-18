@@ -1,4 +1,13 @@
+# Dependencies and generated output
 node_modules/
 .rimeweave/
 dist/
+build/
+.gradle/
 *.tgz
+
+# Local caches and diagnostics
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
