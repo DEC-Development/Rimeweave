@@ -1,12 +1,15 @@
 {
   "name": "@dec-development/rimeweave",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "bin": {
     "rimeweave": "./lib/cli.mts"
   },
   "exports": {
-    ".": "./sdk/index.mts"
+    ".": "./sdk/index.mts",
+    "./runtime": {
+      "types": "./sdk/runtime.d.mts"
+    }
   },
   "files": [
     "sdk",
@@ -14,7 +17,9 @@
     "example/src",
     "example/rimeweave.json",
     "example/rimeweave.schema.json",
-    "example/tsconfig.json"
+    "example/tsconfig.json",
+    "runtime/java/src",
+    "runtime/java/licenses"
   ],
   "engines": {
     "node": ">=22.18.0"

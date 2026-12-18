@@ -171,7 +171,7 @@ test("scaffolding generates an independent module and refuses to overwrite it", 
   const root = mkdtempSync(resolve("test", "project-"));
   try {
     const dir = join(root, "SkyGarden");
-    create(dir);
+    create(dir, undefined, true);
     assert.equal(config(dir).id, "sky_garden");
     execFileSync(
       process.execPath,

@@ -1,0 +1,5 @@
+Js2Py==0.56
+six==1.16.0
+pyjsparser==2.7.1
+tzlocal==1.5.1
+pytz==2024.2

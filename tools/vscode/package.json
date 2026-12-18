@@ -2,7 +2,7 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Minecraft 模组规则预览、调试与跨平台构建",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -16,11 +16,10 @@
   },
   "contributes": {
     "views": {
-      "explorer": [
+      "rimeweave-explorer": [
         {
           "id": "rimeweave",
-          "name": "Rimeweave · 霜织",
-          "visibility": "collapsed"
+          "name": "开发工具"
         }
       ]
     },
@@ -28,12 +27,12 @@
       {
         "command": "rimeweave.debug",
         "category": "Rimeweave",
-        "title": "断点调试规则"
+        "title": "断点调试模拟运行"
       },
       {
         "command": "rimeweave.preview",
         "category": "Rimeweave",
-        "title": "预览玩家动作"
+        "title": "模拟运行"
       },
       {
         "command": "rimeweave.watch",
@@ -54,7 +53,34 @@
         "command": "rimeweave.check",
         "category": "Rimeweave",
         "title": "检查项目"
+      },
+      {
+        "command": "rimeweave.create",
+        "category": "Rimeweave",
+        "title": "创建项目"
+      },
+      {
+        "command": "rimeweave.dashboard",
+        "category": "Rimeweave",
+        "title": "打开开发工作台"
+      },
+      {
+        "command": "rimeweave.benchmark",
+        "category": "Rimeweave",
+        "title": "运行 QuickJS 基准测试"
       }
-    ]
-  }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "rimeweave-explorer",
+          "title": "Rimeweave",
+          "icon": "icon.svg"
+        }
+      ]
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ]
 }

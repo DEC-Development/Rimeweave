@@ -2,7 +2,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { targets } from "./compiler.mts";
 
-export function create(dir: string, explicitId?: string) {
+export function create(dir: string, explicitId?: string, rules = false) {
   const framework = resolve(import.meta.dirname, "..");
   const name = basename(dir);
   const id =
@@ -26,7 +26,8 @@ export function create(dir: string, explicitId?: string) {
     name,
     version: "0.1.0",
     entry: "src/main.mts",
-    targets,
+    targets: rules ? targets : ["fabric", "neoforge", "bedrock"],
+    mode: rules ? "rules" : "runtime",
   });
   const path = relative(dir, framework).replaceAll("\\", "/");
   json("package.json", {
@@ -40,25 +41,38 @@ export function create(dir: string, explicitId?: string) {
       preview: "rimeweave preview",
       debug: "node --inspect-brk ./node_modules/@dec-development/rimeweave/lib/cli.mts preview",
     },
-    devDependencies: { "@dec-development/rimeweave": "file:" + path },
+    devDependencies: {
+      "@dec-development/rimeweave": "file:" + path,
+      ...(rules ? {} : { "@minecraft/server": "1.16.0" }),
+    },
   });
   writeFileSync(
     join(dir, "src/main.mts"),
-    `import { defineMod } from "@dec-development/rimeweave";
+    rules
+      ? `import { defineMod } from "@dec-development/rimeweave";
 import { welcome } from "./welcome.mts";
 
 export default defineMod(welcome);
+`
+      : `import { world, system } from "@dec-development/rimeweave/runtime";
+
+let count = 0;
+system.runInterval(() => {
+  count++;
+  for (const player of world.getPlayers()) player.sendMessage("Tick " + count);
+}, 100);
 `,
   );
-  writeFileSync(
-    join(dir, "src/welcome.mts"),
-    `import { defineFeature } from "@dec-development/rimeweave";
+  if (rules)
+    writeFileSync(
+      join(dir, "src/welcome.mts"),
+      `import { defineFeature } from "@dec-development/rimeweave";
 
 export const welcome = defineFeature(({ firstSeen }) => {
   firstSeen(player => player.message(${JSON.stringify("Welcome to " + name + "!")}));
 });
 `,
-  );
+    );
   writeFileSync(join(dir, ".gitignore"), "node_modules/\ndist/\n.rimeweave/\n");
   console.log("Created " + dir + "\nRun npm install, then npm run dev in that directory.");
 }

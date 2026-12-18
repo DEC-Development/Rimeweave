@@ -30,6 +30,8 @@ export function config(root: string, requested?: string): Config {
     throw Error("Invalid targets: " + targets.join(", "));
   if (requested && requested !== "all" && !targets.includes(requested))
     throw Error("Unknown target: " + requested);
+  if (c.mode !== undefined && c.mode !== "runtime" && c.mode !== "rules")
+    throw Error("Invalid mode");
   const entry = resolve(root, c.entry);
   const rel = relative(resolve(root, "src"), entry);
   if (rel.startsWith("..") || isAbsolute(rel) || !/[.]m?ts$/.test(rel))
@@ -51,18 +53,19 @@ export function check(root: string) {
   if (r.status !== 0) throw Error("Type check failed");
 }
 
-export async function compile(c: Config): Promise<Program> {
-  const filename = resolve(c.root, ".rimeweave", "entry-" + process.pid + ".cjs");
+export function debugBundlePath(c: Config, prefix: string): string {
+  const token = process.env.RIMEWEAVE_DEBUG_SESSION;
+  if (token && !/^[a-f0-9]{32}$/.test(token)) throw Error("Invalid debug session");
+  return resolve(c.root, ".rimeweave", prefix + "-" + (token ?? process.pid) + ".cjs");
+}
+export async function prepareRules(c:Config):Promise<string> {
+  const filename = debugBundlePath(c, "entry");
   mkdirSync(resolve(c.root, ".rimeweave"), { recursive: true });
-  await build({
-    entryPoints: [c.entry],
-    outfile: filename,
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    sourcemap: "inline",
-    logLevel: "silent",
-  });
+  await build({entryPoints:[c.entry],outfile:filename,bundle:true,platform:"node",format:"cjs",sourcemap:"inline",logLevel:"silent"});
+  return filename;
+}
+export async function compile(c: Config): Promise<Program> {
+  const filename=await prepareRules(c);
   let ir: Program;
   try {
     ir = require(filename).default;

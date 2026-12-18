@@ -24,6 +24,36 @@ export function resources(c: Config, target: Target, files: Files) {
       Object.defineProperty(files, dest, { value: readFileSync(src), enumerable: true });
     }
   }
+  if (!java) {
+    const dir = join(c.root, "native", "resource");
+    if (existsSync(dir)) {
+      const rp = JSON.parse(
+        readFileSync(join(dir, "manifest.json"), "utf8").replace(/^\uFEFF/, ""),
+      );
+      const uuid = rp.header?.uuid;
+      const version = rp.header?.version;
+      if (
+        typeof uuid !== "string" ||
+        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid) ||
+        !Array.isArray(version) ||
+        version.length !== 3 ||
+        version.some((n: unknown) => !Number.isInteger(n) || (n as number) < 0)
+      )
+        throw Error("Invalid resource pack manifest header");
+      const manifestKey = prefix + "manifest.json";
+      const manifest = JSON.parse(String(files[manifestKey]));
+      manifest.dependencies ??= [];
+      if (
+        manifest.dependencies.some(
+          (d: { uuid?: string }) => d.uuid?.toLowerCase() === uuid.toLowerCase(),
+        )
+      )
+        throw Error("Duplicate resource pack dependency");
+      manifest.dependencies.push({ uuid, version });
+      files[manifestKey] = JSON.stringify(manifest, null, 2);
+      visit(dir, target === "bedrock" ? c.id + "_RP/" : "resource_pack/");
+    }
+  }
   for (const group of java ? ["java", target] : ["behavior", target]) {
     const dir = join(c.root, "native", group);
     if (existsSync(dir)) visit(dir, prefix);

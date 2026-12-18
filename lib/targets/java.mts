@@ -28,7 +28,7 @@ function dependency(cache: string, url: string, digest: string) {
   }
   return jar;
 }
-function compileEntry(c: Config, target: keyof typeof loaders): Files {
+function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean): Files {
   const [url, digest] = loaders[target];
   const pkg = "rimeweave.mod_" + c.id;
   const body =
@@ -46,7 +46,11 @@ function compileEntry(c: Config, target: keyof typeof loaders): Files {
     c.id +
     '").log(System.Logger.Level.INFO, "Rimeweave initialized: ' +
     c.id +
-    '");\n    }\n}\n';
+    '");\n' +
+    (runtime
+      ? `        try { Class.forName("${pkg}.Bootstrap").getMethod("register", String.class, String.class).invoke(null, "${target}", "${c.id}"); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }\n`
+      : "") +
+    "    }\n}\n";
   const cache = join(c.root, ".rimeweave", "java");
   const dir = join(cache, hash(source + digest).slice(0, 20));
   const path = pkg.replaceAll(".", "/") + "/Entry.class";
@@ -81,10 +85,10 @@ function compileEntry(c: Config, target: keyof typeof loaders): Files {
   return { [path]: readFileSync(file) };
 }
 
-export function java(c: Config, ir: Program, target: keyof typeof loaders) {
+export function java(c: Config, ir: Program, target: keyof typeof loaders, runtime = false) {
   const { id, name, version } = c;
   const { files, timers } = lower(id, ir, true);
-  const out = compileEntry(c, target);
+  const out = compileEntry(c, target, runtime);
   if (target === "fabric") {
     out["fabric.mod.json"] = JSON.stringify(
       {
@@ -94,7 +98,12 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders) {
         version,
         environment: "*",
         entrypoints: { main: ["rimeweave.mod_" + id + ".Entry"] },
-        depends: { minecraft: "1.21.1", java: ">=21", fabricloader: ">=0.16.14" },
+        depends: {
+          minecraft: "1.21.1",
+          java: ">=21",
+          fabricloader: ">=0.16.14",
+          ...(runtime ? { "fabric-api": ">=0.116.0+1.21.1" } : {}),
+        },
       },
       null,
       2,

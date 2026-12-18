@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  cpSync,
+  existsSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve, delimiter } from "node:path";
+import { tmpdir } from "node:os";
+import { build } from "../lib/build.mts";
+
+test("Java runtime executes compiled TypeScript through loader events and native bridges", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rimeweave-java-"));
+  try {
+    mkdirSync(join(root, "src"));
+    const entry = join(root, "src", "main.mts");
+    writeFileSync(
+      entry,
+      `import {world, system} from "@dec-development/rimeweave/runtime";
+let count = 0;
+const handle = system.runInterval(() => {
+  count++;
+  for (const player of world.getPlayers()) {
+    player.sendMessage(player.name + ":" + count);
+    if (count === 2) { player.runCommand("say ok"); system.clearRun(handle); }
+  }
+}, 1);`,
+    );
+    writeFileSync(
+      join(root, "rimeweave.json"),
+      JSON.stringify({
+        mode: "runtime",
+        id: "mock",
+        name: "Mock",
+        version: "1.0.0",
+        entry: "src/main.mts",
+        targets: ["fabric", "neoforge"],
+      }),
+    );
+    for (const cache of ["java", "java-runtime"]) {
+      const src = resolve("example/.rimeweave", cache);
+      if (existsSync(src)) cpSync(src, join(root, ".rimeweave", cache), { recursive: true });
+    }
+    const outputs = await build(root, undefined, false);
+    writeFileSync(
+      join(root, "rimeweave.json"),
+      JSON.stringify({
+        mode: "runtime",
+        id: "mock_two",
+        name: "Mock",
+        version: "1.0.0",
+        entry: "src/main.mts",
+        targets: ["fabric"],
+      }),
+    );
+    const [secondJar] = await build(root, undefined, false);
+    const sources: string[] = [];
+    function collect(dir: string) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) collect(path);
+        else if (entry.name.endsWith(".java")) sources.push(path);
+      }
+    }
+    collect(resolve("runtime/java/test/mocks"));
+    execFileSync(
+      "javac",
+      ["-encoding", "UTF-8", "--release", "21", "-cp", root, "-d", root, ...sources],
+      {
+        stdio: "pipe",
+      },
+    );
+    for (const name of ["AdapterSmoke", "NeoSmoke"]) {
+      const target = name === "AdapterSmoke" ? "fabric" : "neoforge";
+      const jar = outputs.find((path) => path.endsWith("-" + target + ".jar"))!;
+      const log4j = join(
+        root,
+        ".rimeweave/java-runtime/ff1a58a39df66d55534de744eb97225d4f7665482e73988a496681f5f2744938.jar",
+      );
+      const output = execFileSync(
+        "java",
+        ["-cp", [root, jar, log4j].join(delimiter), "dev.rimeweave." + name],
+        {
+          encoding: "utf8",
+        },
+      );
+      assert.match(output, /mock lifecycle and native calls passed/);
+    }
+    const fabricJar = outputs.find((path) => path.endsWith("-fabric.jar"))!;
+    const log4j = join(
+      root,
+      ".rimeweave/java-runtime/ff1a58a39df66d55534de744eb97225d4f7665482e73988a496681f5f2744938.jar",
+    );
+    const isolation = execFileSync(
+      "java",
+      ["-cp", [root, fabricJar, secondJar, log4j].join(delimiter), "dev.rimeweave.IsolationSmoke"],
+      { encoding: "utf8" },
+    );
+    assert.match(isolation, /Two isolated Java runtimes passed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

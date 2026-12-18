@@ -5,9 +5,11 @@ import { create } from "./create.mts";
 import { spawnSync } from "node:child_process";
 import { watch } from "chokidar";
 import { build } from "./build.mts";
+import { previewRuntime,prepareRuntimePreview } from "./preview-runtime.mts";
+import { benchmarkQuickJS } from "./benchmark-quickjs.mts";
 import { preview } from "./preview.mts";
 import { lower } from "./functions.mts";
-import { check, config, compile } from "./compiler.mts";
+import { check, config, compile,prepareRules } from "./compiler.mts";
 
 process.setSourceMapsEnabled(true);
 function report(error: unknown) {
@@ -55,6 +57,7 @@ async function main() {
     allowPositionals: true,
     options: {
       id: { type: "string" },
+      rules: { type: "boolean" },
       project: { type: "string", short: "p" },
       help: { type: "boolean", short: "h" },
     },
@@ -62,17 +65,39 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | build [all|fabric|neoforge|bedrock|netease] | watch [target]\n  -p, --project <directory>",
+      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | profile [ticks] | benchmark [ticks] | build [all|fabric|neoforge|bedrock|netease] | watch [target]\n  -p, --project <directory>",
     );
   if (extra.length) throw Error("Unexpected arguments");
   switch (cmd) {
     case "create":
       if (!arg) throw Error("Missing directory");
-      return create(resolve(arg), values.id);
+      return create(resolve(arg), values.id, values.rules);
+    case "prepare-debug": {
+      if (!process.env.RIMEWEAVE_DEBUG_SESSION) throw Error("Missing debug session");
+      const c=config(root);
+      await (c.mode==="runtime"?prepareRuntimePreview(c):prepareRules(c));
+      return;
+    }
+    case "benchmark":
+      return benchmarkQuickJS(config(root), Number(arg ?? 100));
     case "preview":
+    case "profile":
     case "check": {
       const c = config(root);
       if (cmd === "check") check(root);
+      if (c.mode === "runtime") {
+        if (cmd === "profile") {
+          await previewRuntime(c, Number(arg ?? 10000), true);
+          return;
+        }
+        if (cmd === "preview") {
+          await previewRuntime(c, Number(arg ?? 200));
+          return;
+        }
+        console.log("Type checking passed");
+        return;
+      }
+      if (cmd === "profile") throw Error("Profile requires runtime mode");
       const ir = await compile(c);
       for (const java of [true, false]) lower(c.id, ir, java);
       if (cmd === "preview") console.log(preview(ir, Number(arg ?? 200)).join("\n"));
