@@ -1,0 +1,10 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "frost_content",
+  "name": "Frost Blocks and Items",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "javaEngine": "v8",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

@@ -18,7 +18,16 @@ export interface EntityDefinition {
   /** Java 1.21.1 renderer selection. Texture is a Minecraft resource location. */
   java?: { model: "pig"; texture?: string };
   /** Bedrock client asset identifiers; provide the actual assets in native/resource. */
-  client?: { texture: string; geometry: string; material?: string; renderController?: string };
+  client?: {
+    texture: string;
+    geometry: string;
+    material?: string;
+    renderController?: string;
+    /** Aliases to Bedrock animation or animation-controller identifiers. */
+    animations?: Record<string, string>;
+    /** Ordered animation aliases; optional Molang expressions control their weight. */
+    animate?: (string | Record<string, string>)[];
+  };
 }
 /** Each state replaces the entity's active goals; omitted values inherit the base definition. */
 export interface EntityState {

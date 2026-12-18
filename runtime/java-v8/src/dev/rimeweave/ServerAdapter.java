@@ -10,7 +10,11 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Loader integration uses the public event APIs and Fabric's mapping resolver. */
 public final class ServerAdapter {
@@ -18,6 +22,14 @@ public final class ServerAdapter {
     private final String id;
     private final Object resolver;
     private final Map<Object, Runtime> servers = new IdentityHashMap<>();
+    private record Mapping(String owner, String name, String descriptor) {}
+    private final Map<Mapping,String> mappedNames = new ConcurrentHashMap<>();
+    private final Map<String,Class<?>> mappedClasses = new ConcurrentHashMap<>();
+    private static final Predicate<Object> ALL_ENTITIES = entity -> true;
+    private record Invocation(String name, boolean isStatic, List<Class<?>> arguments) {}
+    private static final ClassValue<Map<Invocation,Method>> METHODS = new ClassValue<>() {
+        @Override protected Map<Invocation,Method> computeValue(Class<?> owner) { return new ConcurrentHashMap<>(); }
+    };
 
     private ServerAdapter(String target, String id) throws Exception {
         this.target = target;
@@ -39,6 +51,38 @@ public final class ServerAdapter {
                     "END_SERVER_TICK", server -> adapter.onTick(server));
                 adapter.fabric("net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents",
                     "SERVER_STOPPED", server -> adapter.stop(server));
+                String connections = "net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents";
+                adapter.fabricCallback(connections, "JOIN", "Join", args -> {
+                    adapter.connectionEvent(args[2], adapter.connectionPlayer(args[0]), "player.join");
+                    return null;
+                });
+                adapter.fabricCallback(connections, "DISCONNECT", "Disconnect", args -> {
+                    adapter.connectionEvent(args[1], adapter.connectionPlayer(args[0]), "player.leave");
+                    return null;
+                });
+                String blocks = "net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents";
+                adapter.fabricCallback(blocks, "BEFORE", "Before", args ->
+                    !adapter.blockEvent(args[1], args[0], args[2], args[3], "block.break.before"));
+                adapter.fabricCallback(blocks, "AFTER", "After", args -> {
+                    adapter.blockEvent(args[1], args[0], args[2], args[3], "block.break.after");
+                    return null;
+                });
+                adapter.fabricCallback("net.fabricmc.fabric.api.event.player.UseItemCallback","EVENT","", args -> {
+                    Object stack=adapter.heldItem(args[0],args[2]);
+                    boolean canceled=adapter.serverInteraction(args[0],args[1]) &&
+                        adapter.itemUse(args[0],stack);
+                    return call(adapter.type("net.minecraft.class_1271","net.minecraft.world.InteractionResultHolder"),
+                        adapter.map("net.minecraft.class_1271",canceled?"method_22431":"method_22430",
+                            "(Ljava/lang/Object;)Lnet/minecraft/class_1271;",canceled?"fail":"pass"),stack);
+                });
+                adapter.fabricCallback("net.fabricmc.fabric.api.event.player.UseBlockCallback","EVENT","", args -> {
+                    boolean canceled=false;
+                    if(adapter.serverInteraction(args[0],args[1])) {
+                        Object pos=call(args[3],adapter.map("net.minecraft.class_3965","method_17777","()Lnet/minecraft/class_2338;","getBlockPos"));
+                        canceled=adapter.blockInteraction(args[0],args[1],pos);
+                    }
+                    return adapter.interactionResult(canceled);
+                });
             } else {
                 Class<?> neo = Class.forName("net.neoforged.neoforge.common.NeoForge");
                 Object bus = neo.getField("EVENT_BUS").get(null);
@@ -50,6 +94,32 @@ public final class ServerAdapter {
                 Class<?> stopped = Class.forName("net.neoforged.neoforge.event.server.ServerStoppedEvent");
                 add.invoke(bus, stopped, (Consumer<Object>) event ->
                     adapter.stop(call(event, "getServer")));
+                String playerEvents = "net.neoforged.neoforge.event.entity.player.PlayerEvent$";
+                add.invoke(bus, Class.forName(playerEvents + "PlayerLoggedInEvent"), (Consumer<Object>) event -> {
+                    Object player = call(event, "getEntity");
+                    adapter.connectionEvent(adapter.playerServer(player), player, "player.join");
+                });
+                add.invoke(bus, Class.forName(playerEvents + "PlayerLoggedOutEvent"), (Consumer<Object>) event -> {
+                    Object player = call(event, "getEntity");
+                    adapter.connectionEvent(adapter.playerServer(player), player, "player.leave");
+                });
+                add.invoke(bus, Class.forName("net.neoforged.neoforge.event.level.BlockEvent$BreakEvent"), (Consumer<Object>) event -> {
+                    if (Boolean.TRUE.equals(call(event, "isCanceled"))) return;
+                    if (adapter.blockEvent(call(event, "getPlayer"), call(event, "getLevel"),
+                            call(event, "getPos"), call(event, "getState"), "block.break.before"))
+                        call(event, "setCanceled", true);
+                });
+                String interactions="net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$";
+                add.invoke(bus,Class.forName(interactions+"RightClickItem"),(Consumer<Object>)event->{
+                    if(Boolean.TRUE.equals(call(event,"isCanceled")))return;
+                    Object player=call(event,"getEntity"),level=call(event,"getLevel");
+                    if(adapter.serverInteraction(player,level)&&adapter.itemUse(player,call(event,"getItemStack")))adapter.cancelInteraction(event);
+                });
+                add.invoke(bus,Class.forName(interactions+"RightClickBlock"),(Consumer<Object>)event->{
+                    if(Boolean.TRUE.equals(call(event,"isCanceled")))return;
+                    Object player=call(event,"getEntity"),level=call(event,"getLevel");
+                    if(adapter.serverInteraction(player,level)&&adapter.blockInteraction(player,level,call(event,"getPos")))adapter.cancelInteraction(event);
+                });
             }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to register Rimeweave " + target + " adapter", e);
@@ -66,14 +136,18 @@ public final class ServerAdapter {
     }
 
     private void fabric(String owner, String name, Consumer<Object> action) throws Exception {
-        Object event = Class.forName(owner).getField(name).get(null);
-        Method register = Class.forName("net.fabricmc.fabric.api.event.Event")
-            .getMethod("register", Object.class);
-        Class<?> listener = Class.forName(owner + "$" + switch (name) {
+        String callback = switch (name) {
             case "END_SERVER_TICK" -> "EndTick";
             case "SERVER_STOPPED" -> "ServerStopped";
             default -> throw new IllegalArgumentException(name);
-        });
+        };
+        fabricCallback(owner, name, callback, args -> { action.accept(args[0]); return null; });
+    }
+
+    private void fabricCallback(String owner, String name, String callback, Function<Object[],Object> action) throws Exception {
+        Object event = Class.forName(owner).getField(name).get(null);
+        Method register = Class.forName("net.fabricmc.fabric.api.event.Event").getMethod("register", Object.class);
+        Class<?> listener = Class.forName(callback.isEmpty()?owner:owner + "$" + callback);
         Object proxy = Proxy.newProxyInstance(listener.getClassLoader(), new Class<?>[] { listener },
             (obj, method, args) -> {
                 if (method.getDeclaringClass() == Object.class) return switch (method.getName()) {
@@ -82,13 +156,12 @@ public final class ServerAdapter {
                     case "equals" -> obj == args[0];
                     default -> null;
                 };
-                action.accept(args[0]);
-                return null;
+                return action.apply(args);
             });
         register.invoke(event, proxy);
     }
 
-    private void onTick(Object server) {
+    private Runtime ensureRuntime(Object server) {
         Runtime runtime = servers.get(server);
         if (runtime == null) {
             String path = "data/" + id + "/rimeweave/main.js";
@@ -100,57 +173,157 @@ public final class ServerAdapter {
                 throw new IllegalStateException("Cannot start " + id, e);
             }
         }
-        runtime.tick();
+        return runtime;
+    }
+    private void onTick(Object server) { ensureRuntime(server).tick(); }
+
+    private Object playerServer(Object player) {
+        return call(player,map("net.minecraft.class_1297","method_5682","()Lnet/minecraft/server/MinecraftServer;","getServer"));
+    }
+    private Object field(Class<?> owner, String intermediaryOwner, String intermediary, String descriptor, String neo, Object receiver) {
+        try {
+            String name = resolver == null ? neo : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
+                .getMethod("mapFieldName",String.class,String.class,String.class,String.class)
+                .invoke(resolver,"intermediary",intermediaryOwner,intermediary,descriptor);
+            return owner.getField(name).get(receiver);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+    private Object connectionPlayer(Object handler) {
+        return field(handler.getClass(),"net.minecraft.class_3244","field_14140","Lnet/minecraft/class_3222;","player",handler);
+    }
+    private String playerSnapshot(Object player) {
+        Object profile = call(player,map("net.minecraft.class_1657","method_7334","()Lcom/mojang/authlib/GameProfile;","getGameProfile"));
+        return call(profile,"getId") + "\t" + call(profile,"getName");
+    }
+    private void connectionEvent(Object server, Object player, String name) {
+        if (server == null) return;
+        Runtime runtime = name.equals("player.join") ? ensureRuntime(server) : servers.get(server);
+        if (runtime != null && runtime.watches(name)) runtime.dispatch(name, playerSnapshot(player));
+    }
+    private boolean serverInteraction(Object player,Object level) {
+        return !Boolean.TRUE.equals(field(level.getClass(),"net.minecraft.class_1937","field_9236","Z","isClientSide",level))
+            && !Boolean.TRUE.equals(call(player,map("net.minecraft.class_1297","method_7325","()Z","isSpectator")))
+            && playerServer(player)!=null;
+    }
+    private Object heldItem(Object player,Object hand) {
+        return call(player,map("net.minecraft.class_1309","method_5998","(Lnet/minecraft/class_1268;)Lnet/minecraft/class_1799;","getItemInHand"),hand);
+    }
+    private Object interactionResult(boolean canceled) {
+        return field(type("net.minecraft.class_1269","net.minecraft.world.InteractionResult"),"net.minecraft.class_1269",
+            canceled?"field_5814":"field_5811","Lnet/minecraft/class_1269;",canceled?"FAIL":"PASS",null);
+    }
+    private void cancelInteraction(Object event) {
+        call(event,"setCancellationResult",interactionResult(true));
+        call(event,"setCanceled",true);
+    }
+    private boolean blockInteraction(Object player,Object level,Object pos) {
+        Object state=call(level,map("net.minecraft.class_1922","method_8320","(Lnet/minecraft/class_2338;)Lnet/minecraft/class_2680;","getBlockState"),pos);
+        return blockEvent(player,level,pos,state,"block.interact.before");
+    }
+    private boolean itemUse(Object player,Object stack) {
+        Runtime runtime=ensureRuntime(playerServer(player));
+        if(!runtime.watches("item.use.before"))return false;
+        Object item=call(stack,map("net.minecraft.class_1799","method_7909","()Lnet/minecraft/class_1792;","getItem"));
+        Object registry=field(type("net.minecraft.class_7923","net.minecraft.core.registries.BuiltInRegistries"),"net.minecraft.class_7923","field_41178","Lnet/minecraft/class_7922;","ITEM",null);
+        Object itemId=call(registry,map("net.minecraft.class_2378","method_10221","(Ljava/lang/Object;)Lnet/minecraft/class_2960;","getKey"),item);
+        Object count=call(stack,map("net.minecraft.class_1799","method_7947","()I","getCount"));
+        return runtime.dispatch("item.use.before",playerSnapshot(player)+"\t"+itemId+"\t"+count);
+    }
+    private boolean blockEvent(Object player, Object level, Object pos, Object state, String name) {
+        Object server = playerServer(player);
+        if (server == null) return false;
+        Runtime runtime = ensureRuntime(server);
+        if (!runtime.watches(name)) return false;
+        Object block = call(state,map("net.minecraft.class_4970$class_4971","method_26204","()Lnet/minecraft/class_2248;","getBlock"));
+        Object blockRegistry = field(type("net.minecraft.class_7923","net.minecraft.core.registries.BuiltInRegistries"),"net.minecraft.class_7923","field_41175","Lnet/minecraft/class_7922;","BLOCK",null);
+        Object blockId = call(blockRegistry,map("net.minecraft.class_2378","method_10221","(Ljava/lang/Object;)Lnet/minecraft/class_2960;","getKey"),block);
+        Object dimension = call(level,map("net.minecraft.class_1937","method_27983","()Lnet/minecraft/class_5321;","dimension"));
+        Object dimensionId = call(dimension,map("net.minecraft.class_5321","method_29177","()Lnet/minecraft/class_2960;","location"));
+        Object x = call(pos,map("net.minecraft.class_2382","method_10263","()I","getX"));
+        Object y = call(pos,map("net.minecraft.class_2382","method_10264","()I","getY"));
+        Object z = call(pos,map("net.minecraft.class_2382","method_10260","()I","getZ"));
+        return runtime.dispatch(name,playerSnapshot(player)+"\t"+blockId+"\t"+dimensionId+"\t"+x+"\t"+y+"\t"+z);
     }
 
     private String map(String owner, String intermediary, String descriptor, String neo) {
         if (resolver == null) return neo;
-        try {
-            return (String)Class.forName("net.fabricmc.loader.api.MappingResolver")
-                .getMethod("mapMethodName", String.class, String.class, String.class, String.class)
-                .invoke(resolver, "intermediary", owner, intermediary, descriptor);
-        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        return mappedNames.computeIfAbsent(new Mapping(owner, intermediary, descriptor), key -> {
+            try {
+                return (String)Class.forName("net.fabricmc.loader.api.MappingResolver")
+                    .getMethod("mapMethodName", String.class, String.class, String.class, String.class)
+                    .invoke(resolver, "intermediary", key.owner(), key.name(), key.descriptor());
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
     }
     private Class<?> type(String intermediary, String neo) {
-        try {
-            String name = resolver == null ? neo
-                : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
-                    .getMethod("mapClassName", String.class, String.class)
-                    .invoke(resolver, "intermediary", intermediary);
-            return Class.forName(name);
-        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        return mappedClasses.computeIfAbsent(resolver == null ? neo : intermediary, ignored -> {
+            try {
+                String name = resolver == null ? neo
+                    : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
+                        .getMethod("mapClassName", String.class, String.class)
+                        .invoke(resolver, "intermediary", intermediary);
+                return Class.forName(name);
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
     }
     private static Object call(Object target, String name, Object... args) {
-        Class<?> owner = target instanceof Class<?> ? (Class<?>)target : target.getClass();
+        boolean isStatic = target instanceof Class<?>;
+        Class<?> owner = isStatic ? (Class<?>)target : target.getClass();
+        Class<?>[] types = new Class<?>[args.length];
+        for (int i=0; i<args.length; i++) types[i]=args[i]==null?Void.class:args[i].getClass();
+        Method method=METHODS.get(owner).computeIfAbsent(new Invocation(name,isStatic,List.of(types)),
+            ignored -> resolveMethod(owner,name,isStatic,args));
+        try { return method.invoke(isStatic ? null : target,args); }
+        catch (InvocationTargetException e) { throw new IllegalStateException(owner.getName() + "." + name, e.getCause()); }
+        catch (ReflectiveOperationException e) { throw new IllegalStateException(owner.getName() + "." + name, e); }
+    }
+    private static Method resolveMethod(Class<?> owner, String name, boolean isStatic, Object[] args) {
         outer: for (Method method : owner.getMethods()) {
-            if (!method.getName().equals(name) || method.getParameterCount() != args.length) continue;
-            if (target instanceof Class<?> && !Modifier.isStatic(method.getModifiers())) continue;
-            Class<?>[] types = method.getParameterTypes();
-            for (int i = 0; i < args.length; i++) {
-                Class<?> boxed = types[i] == boolean.class ? Boolean.class : types[i] == double.class ? Double.class : types[i];
-                if (args[i] != null && !boxed.isInstance(args[i])) continue outer;
+            if (!method.getName().equals(name) || method.getParameterCount()!=args.length) continue;
+            if (isStatic && !Modifier.isStatic(method.getModifiers())) continue;
+            Class<?>[] types=method.getParameterTypes();
+            for (int i=0;i<args.length;i++) {
+                Class<?> boxed=types[i]==boolean.class?Boolean.class:types[i]==double.class?Double.class:types[i];
+                if(args[i]!=null&&!boxed.isInstance(args[i])) continue outer;
             }
-            try {
-                return method.invoke(target instanceof Class<?> ? null : target, args);
-            } catch (InvocationTargetException e) {
-                throw new IllegalStateException(owner.getName() + "." + name, e.getCause());
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(owner.getName() + "." + name, e);
-            }
+            return method;
         }
         throw new IllegalStateException("Missing method " + owner.getName() + "." + name);
     }
     private final class GameHost implements Runtime.Host {
         private final Object server;
+        private final Map<String,Object> entityTypes=new HashMap<>();
         GameHost(Object server) { this.server = server; }
-        public List<Runtime.Player> players() {
-            Object manager = call(server, map("net.minecraft.server.MinecraftServer", "method_3760",
+        private Object playerManager() {
+            return call(server, map("net.minecraft.server.MinecraftServer", "method_3760",
                 "()Lnet/minecraft/class_3324;", "getPlayerList"));
-            Object list = call(manager, map("net.minecraft.class_3324", "method_14571",
+        }
+        public Runtime.Player player(String id) {
+            Object player=call(playerManager(),map("net.minecraft.class_3324","method_14602",
+                "(Ljava/util/UUID;)Lnet/minecraft/class_3222;","getPlayer"),java.util.UUID.fromString(id));
+            if(player==null)throw new IllegalStateException("Player no longer online: "+id);
+            return new GamePlayer(player);
+        }
+        public List<Runtime.Player> players() {
+            Object list = call(playerManager(), map("net.minecraft.class_3324", "method_14571",
                 "()Ljava/util/List;", "getPlayers"));
             List<Runtime.Player> result = new ArrayList<>();
             for (Object player : (List<?>) list) result.add(new GamePlayer(player));
             return result;
+        }
+        public boolean supportsEvent(String name) {
+            return switch (name) {
+                case "system.tick", "player.join", "player.leave", "block.break.before", "block.interact.before", "item.use.before" -> true;
+                case "block.break.after" -> target.equals("fabric");
+                default -> false;
+            };
+        }
+        public void spawnParticle(String effect, Map<String,Object> location) {
+            try {
+                Class<?> effects = Class.forName("rimeweave.mod_" + id + ".ParticleEffects");
+                call(effects, "spawn", server, effect, String.valueOf(location.get("dimension")),
+                    ((Number)location.get("x")).doubleValue(), ((Number)location.get("y")).doubleValue(), ((Number)location.get("z")).doubleValue(), String.valueOf(location.get("variables")));
+            } catch (ClassNotFoundException e) { throw new IllegalArgumentException("No particle resources registered for " + id, e); }
         }
         public void sendMessage(String message) {
             for (Runtime.Player player : players()) player.sendMessage(message);
@@ -177,9 +350,7 @@ public final class ServerAdapter {
                 Object key = levelType.getField(fieldName).get(null);
                 Object level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
                 if (level == null) throw new IllegalStateException("Dimension not loaded: " + dim);
-                Object found = call(type("net.minecraft.class_1299", "net.minecraft.world.entity.EntityType"),
-                    map("net.minecraft.class_1299", "method_5898", "(Ljava/lang/String;)Ljava/util/Optional;", "byString"), entityType);
-                Object entityTypeObject = ((java.util.Optional<?>)found).orElseThrow(() -> new IllegalArgumentException("Unknown entity type: " + entityType));
+                Object entityTypeObject = entityType(entityType);
                 Object entity = call(entityTypeObject, map("net.minecraft.class_1299", "method_5883", "(Lnet/minecraft/class_1937;)Lnet/minecraft/class_1297;", "create"), level);
                 if (entity == null) throw new IllegalStateException("Could not create entity: " + entityType);
                 double x = ((Number)location.get("x")).doubleValue(), y = ((Number)location.get("y")).doubleValue(), z = ((Number)location.get("z")).doubleValue();
@@ -202,17 +373,21 @@ public final class ServerAdapter {
             }
             throw new IllegalStateException("Entity no longer loaded: "+id);
         }
+        private Object entityType(String id) {
+            if(!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))throw new IllegalArgumentException("Expected namespaced entity type");
+            return entityTypes.computeIfAbsent(id,name -> {
+                Object found=call(type("net.minecraft.class_1299","net.minecraft.world.entity.EntityType"),
+                    map("net.minecraft.class_1299","method_5898","(Ljava/lang/String;)Ljava/util/Optional;","byString"),name);
+                return ((java.util.Optional<?>)found).orElseThrow(()->new IllegalArgumentException("Unknown entity type: "+name));
+            });
+        }
         public List<String> entityIds(String entityType) {
-            if(!entityType.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))throw new IllegalArgumentException("Expected namespaced entity type");
-            Object found=call(type("net.minecraft.class_1299","net.minecraft.world.entity.EntityType"),
-                map("net.minecraft.class_1299","method_5898","(Ljava/lang/String;)Ljava/util/Optional;","byString"),entityType);
-            Object wanted=((java.util.Optional<?>)found).orElseThrow(()->new IllegalArgumentException("Unknown entity type: "+entityType));
+            Object wanted=entityType(entityType);
+            String query=map("net.minecraft.class_3218","method_18198","(Lnet/minecraft/class_5575;Ljava/util/function/Predicate;)Ljava/util/List;","getEntities");
+            String uuid=map("net.minecraft.class_1297","method_5845","()Ljava/lang/String;","getStringUUID");
             List<String> ids=new ArrayList<>();
-            for(Object level:levels()) for(Object entity:(Iterable<?>)call(level,
-                map("net.minecraft.class_3218","method_27909","()Ljava/lang/Iterable;","getAllEntities"))) {
-                Object actual=call(entity,map("net.minecraft.class_1297","method_5864","()Lnet/minecraft/class_1299;","getType"));
-                if(actual==wanted)ids.add((String)call(entity,map("net.minecraft.class_1297","method_5845","()Ljava/lang/String;","getStringUUID")));
-            }
+            for(Object level:levels()) for(Object entity:(Iterable<?>)call(level,query,wanted,ALL_ENTITIES))
+                ids.add((String)call(entity,uuid));
             return ids;
         }
         public String entityState(String id) {
@@ -221,6 +396,12 @@ public final class ServerAdapter {
             catch(NoSuchMethodException e){return null;}
             return (String)call(entity,"rimeweaveState");
         }
+        private Class<?> contentEventsType() {
+            try { return Class.forName("rimeweave.mod_" + id + ".ContentEvents"); }
+            catch (ClassNotFoundException e) {throw new IllegalStateException("No content registered for " + id,e);}
+        }
+        public List<String> contentEvents() {return ((List<?>)call(contentEventsType(),"drain",server)).stream().map(String::valueOf).toList();}
+        public void watchContentEvents(boolean enabled) {call(contentEventsType(),"watch",server,enabled);}
         private Class<?> entityEventsType(String typeId) {
             String namespace=typeId.split(":",2)[0];
             try {return Class.forName("rimeweave.mod_"+namespace+".EntityEvents");}
@@ -233,10 +414,12 @@ public final class ServerAdapter {
         public void triggerEntityEvent(String id,String event) {call(entity(id),"rimeweaveEvent",event);}
         private final class GamePlayer implements Runtime.Player {
             private final Object player;
+            private Object profile;
             GamePlayer(Object player) { this.player = player; }
             private Object profile() {
-                return call(player, map("net.minecraft.class_1657", "method_7334",
+                if(profile==null) profile=call(player, map("net.minecraft.class_1657", "method_7334",
                     "()Lcom/mojang/authlib/GameProfile;", "getGameProfile"));
+                return profile;
             }
             public String id() { return call(profile(), "getId").toString(); }
             public String name() { return (String)call(profile(), "getName"); }

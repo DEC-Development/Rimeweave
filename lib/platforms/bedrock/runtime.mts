@@ -4,13 +4,18 @@ import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
-import { entityRuntimePath } from "../../project/paths.mts";
+import { contentEntry } from "../../compiler/content-entry.mts";
+import { particleCaptures } from "../../compiler/particles/captures.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath } from "../../project/paths.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
 const adapter = `
-import { world as nativeWorld, system as nativeSystem } from "@minecraft/server";
+import { world as nativeWorld, system as nativeSystem, MolangVariableMap } from "@minecraft/server";
 import {createEntityBindings,nativeStateId} from ${JSON.stringify(entityRuntimePath.replaceAll("\\", "/"))};
+import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
+import {resolveParticle} from ${JSON.stringify(particleRuntimePath.replaceAll("\\", "/"))};
+import {createContentBindings} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
 function wrapEntity(value) {
   const namespace = value.typeId.split(":")[0];
@@ -23,6 +28,14 @@ function wrapEntity(value) {
 export const world = {
   __defineEntityStates(typeId,names) { entityStates.set(typeId,new Map(names.map(name=>[nativeStateId(name),name]))); },
   sendMessage(text) { nativeWorld.sendMessage(text); },
+  spawnParticle(effect, location, overrides) {
+    const {id, variables}=resolveParticle(effect, overrides);
+    const {dimension, x, y, z} = location;
+    if (!["overworld", "nether", "end"].includes(dimension) || ![x,y,z].every(Number.isFinite)) throw new Error("Invalid particle location");
+    const nativeVariables=new MolangVariableMap();
+    for (const [name,value] of Object.entries(variables)) nativeVariables.setFloat("variable."+name,value);
+    nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnParticle(id, {x,y,z},nativeVariables);
+  },
   spawnEntity(typeId, location) {
     const {dimension, x, y, z} = location;
     if (!["overworld", "nether", "end"].includes(dimension)) throw new Error("Unsupported dimension: " + dimension);
@@ -46,6 +59,63 @@ export const system = {
   runInterval(callback, ticks) { return nativeSystem.runInterval(callback, ticks); },
   clearRun(handle) { nativeSystem.clearRun(handle); }
 };
+export const particles = Object.freeze({spawn: world.spawnParticle});
+function playerSnapshot(id, name) { return Object.freeze({id,name}); }
+function blockSnapshot(event, typeId) {
+  const block=event.block, {x,y,z}=block.location;
+  return Object.freeze({typeId,dimensionId:block.dimension.id,x,y,z});
+}
+function itemSnapshot(stack,fallback) {return Object.freeze({typeId:stack?.typeId ?? fallback,count:stack?.amount ?? 0});}
+const sources = {
+  "player.join": [()=>nativeWorld.afterEvents?.playerJoin, e=>({player:playerSnapshot(e.playerId,e.playerName)})],
+  "player.leave": [()=>nativeWorld.afterEvents?.playerLeave, e=>({player:playerSnapshot(e.playerId,e.playerName)})],
+  "block.break.before": [()=>nativeWorld.beforeEvents?.playerBreakBlock, e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.block.typeId)})],
+  "block.break.after": [()=>nativeWorld.afterEvents?.playerBreakBlock, e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.brokenBlockPermutation.type.id)})],
+  "block.interact.before": [()=>nativeWorld.beforeEvents?.playerInteractWithBlock,e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.block.typeId)})],
+  "item.use.before": [()=>nativeWorld.beforeEvents?.itemUse,e=>({player:playerSnapshot(e.source.id,e.source.name),item:itemSnapshot(e.itemStack)})],
+  "item.use.after": [()=>nativeWorld.afterEvents?.itemUse,e=>({player:playerSnapshot(e.source.id,e.source.name),item:itemSnapshot(e.itemStack)})]
+};
+export const events = createGameEvents({
+  supports(name) { return name === "system.tick" || (Object.prototype.hasOwnProperty.call(sources,name) && !!sources[name][0]()); },
+  subscribe(name, dispatch) {
+    if (name === "system.tick") {
+      let tick=0; const handle=nativeSystem.runInterval(()=>dispatch({tick:++tick}),1);
+      return ()=>nativeSystem.clearRun(handle);
+    }
+    const [signalFor, snapshot]=sources[name], signal=signalFor();
+    const listener=e=>dispatch(snapshot(e), name.endsWith(".before") ? ()=>{e.cancel=true;} : undefined, e.cancel === true);
+    signal.subscribe(listener);
+    return ()=>signal.unsubscribe(listener);
+  }
+});
+let contentQueue=[], componentInit=false;
+const componentDefinitions=[];
+export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},events,system,{
+  register(kind,id,hooks) {
+    componentDefinitions.push({kind,id,hooks});
+    if(componentInit)return; componentInit=true;
+    nativeWorld.beforeEvents.worldInitialize.subscribe(init=>{
+      for(const {kind,id,hooks} of componentDefinitions) {
+        const [namespace,name]=id.split(":"), callbacks={};
+        const notify=(hook,data)=>contentQueue.push({kind,id,hook,data});
+        if(kind==="block") {
+          if(hooks.includes("onPlace"))callbacks.onPlace=e=>notify("onPlace",{block:blockSnapshot(e,id),previousTypeId:e.previousBlock.type.id});
+          if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
+          init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
+        } else {
+          const used=(hook,e,extra={},actor=e.source)=>{if(actor?.typeId==="minecraft:player")notify(hook,{player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra});};
+          if(hooks.includes("onUse"))callbacks.onUse=e=>used("onUse",e);
+          if(hooks.includes("onUseOnBlock"))callbacks.onUseOn=e=>used("onUseOnBlock",e,{block:blockSnapshot(e,e.usedOnBlockPermutation.type.id)});
+          if(hooks.includes("onHitEntity"))callbacks.onHitEntity=e=>{if(e.hadEffect)used("onHitEntity",e,{target:{id:e.hitEntity.id,typeId:e.hitEntity.typeId}},e.attackingEntity);};
+          if(hooks.includes("onMineBlock"))callbacks.onMineBlock=e=>used("onMineBlock",e,{block:blockSnapshot(e,e.minedBlockPermutation.type.id)});
+          init.itemComponentRegistry.registerCustomComponent(namespace+":rw_item_"+name,callbacks);
+        }
+      }
+    });
+  },
+  watch(enabled){if(!enabled)contentQueue=[];},
+  drain(){const result=contentQueue;contentQueue=[];return result;}
+});
 export const entities = createEntityBindings({world, system}, {watch(typeId) {
   const namespace = typeId.split(":")[0];
   let pending = [];
@@ -72,8 +142,8 @@ function uuid(key: string) {
 }
 
 /** Bundle a real JavaScript module executed by the Bedrock scripting engine. */
-export async function bedrockRuntime(c: Config): Promise<Files> {
-  const registry = entityEntry(c);
+export async function bedrockRuntime(c: Config, nativeEntityIds?: string[]): Promise<Files> {
+  const registry = entityEntry(c, nativeEntityIds);
   const result = await build({
     entryPoints: [c.entry],
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
@@ -87,7 +157,9 @@ export async function bedrockRuntime(c: Config): Promise<Files> {
     logLevel: "silent",
     inject: registry.inject,
     plugins: [
+      particleCaptures(c,"runtime"),
       ...registry.plugins,
+      contentEntry(c.root),
       {
         name: "rimeweave-bedrock-runtime",
         setup(builder) {
@@ -96,7 +168,7 @@ export async function bedrockRuntime(c: Config): Promise<Files> {
             namespace: "rimeweave-bedrock",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter,
+            contents: adapter.replace('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)),
             loader: "js",
             resolveDir: c.root,
           }));

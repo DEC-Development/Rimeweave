@@ -6,12 +6,18 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import type { EntityDefinition } from "../../../sdk/entity.mts";
 import type { Config } from "../../project/types.mts";
 import { validateEntityBehavior, validateEntityStateMachine } from "./validate.mts";
+import { discoverDeclarations, mergeLegacyDeclarations } from "../declarations.mts";
 const require = createRequire(import.meta.url);
 const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
 
-/** Evaluate an explicit entity registry at build time, separate from gameplay entry. */
-export async function loadEntities(c: Config): Promise<EntityDefinition[]> {
-  if (c.entities === undefined) return [];
+/** Validate auto-discovered declarations, including explicit registries from existing projects. */
+export async function loadEntities(c: Config, discovered?: EntityDefinition[]): Promise<EntityDefinition[]> {
+  const automatic = discovered ?? (await discoverDeclarations(c)).entities;
+  const definitions = c.entities === undefined ? automatic : mergeLegacyDeclarations(automatic, await loadLegacyEntities(c));
+  return validateEntities(c, definitions);
+}
+
+async function loadLegacyEntities(c: Config): Promise<EntityDefinition[]> {
   if (typeof c.entities !== "string" || !c.entities) throw Error("Invalid entities registry path");
   const entry = resolve(c.root, c.entities);
   const rel = relative(resolve(c.root, "src"), entry);
@@ -35,7 +41,7 @@ export async function loadEntities(c: Config): Promise<EntityDefinition[]> {
             namespace: "entity-build",
           }));
           builder.onLoad({ filter: /.*/, namespace: "entity-build" }, () => ({
-            contents: "export const world=undefined, system=undefined, entities=undefined;",
+            contents: "export const world=undefined, system=undefined, entities=undefined, events=undefined, particles=undefined;",
             loader: "js",
           }));
         },
@@ -50,6 +56,10 @@ export async function loadEntities(c: Config): Promise<EntityDefinition[]> {
     unlinkSync(output);
   }
   if (!Array.isArray(definitions)) throw Error("Entity registry must export an array as default");
+  return definitions;
+}
+
+function validateEntities(c: Config, definitions: EntityDefinition[]): EntityDefinition[] {
   const seen = new Set<string>();
   for (const d of definitions) {
     if (!d || typeof d.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(d.id))
@@ -79,6 +89,19 @@ export async function loadEntities(c: Config): Promise<EntityDefinition[]> {
             !/^controller\.render\.[a-z0-9_.-]+$/.test(d.client.renderController)))
       )
         throw Error("Invalid client asset references for " + d.id);
+      if (d.client.animations !== undefined) {
+        if (!d.client.animations || typeof d.client.animations !== "object" || Array.isArray(d.client.animations) ||
+          Object.entries(d.client.animations).some(([alias, id]) => !/^[a-z][a-z0-9_]*$/.test(alias) || typeof id !== "string" || !/^(animation|controller\.animation)\.[a-z0-9_.-]+$/.test(id)))
+          throw Error("Invalid client animations for " + d.id);
+      }
+      if (d.client.animate !== undefined) {
+        if (!Array.isArray(d.client.animate) || d.client.animate.some(item => {
+          if (typeof item === "string") return !Object.hasOwn(d.client!.animations ?? {}, item);
+          if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+          const entries = Object.entries(item);
+          return entries.length !== 1 || !Object.hasOwn(d.client!.animations ?? {}, entries[0][0]) || typeof entries[0][1] !== "string" || !entries[0][1].trim();
+        })) throw Error("Invalid client animation playback for " + d.id);
+      }
     }
     validateEntityBehavior(d.id, d.movement, d.behaviors);
     validateEntityStateMachine(d);

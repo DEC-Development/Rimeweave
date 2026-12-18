@@ -12,8 +12,20 @@ test("Bedrock executes actual bundled TypeScript and invokes native APIs at runt
     writeFileSync(
       entry,
       `
-import { world, system } from "@dec-development/rimeweave/runtime";
+import { world, system, events, particles } from "@dec-development/rimeweave/runtime";
 import { world as native } from "@minecraft/server";
+if (!events.block.break.before.supported) throw Error("Missing block event");
+events.player.join.subscribe(({player}) => world.sendMessage("join:" + player.id));
+events.on("player.leave", ({player}) => world.sendMessage("leave:" + player.id));
+const stop = events.block.break.before.subscribe(event => {
+  if (event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "minecraft:overworld") throw Error("Invalid block snapshot");
+  event.cancel();
+});
+events.on("block.break.after", ({block}) => world.sendMessage("broke:" + block.typeId));
+events.on("block.break.before", event => {
+  if (!event.canceled) throw Error("Cancellation was lost");
+  stop();
+});
 let count: number = 0;
 system.runInterval(() => {
   count++;
@@ -22,6 +34,7 @@ system.runInterval(() => {
   p.runCommand("say " + p.id);
   world.sendMessage("total=" + count);
   native.sendMessage("native=" + count);
+  particles.spawn("demo:snow", {dimension:"end",x:1,y:2,z:3}, {scale:2.5});
   const entity = world.spawnEntity("minecraft:pig", {dimension:"end",x:1,y:2,z:3});
   native.sendMessage(entity.id + ":" + entity.typeId);
 }, 5);
@@ -41,10 +54,30 @@ system.runInterval(() => {
     assert.equal(manifest.dependencies[0].version, "1.16.0");
     const calls: string[] = [];
     let callback: (() => void) | undefined;
+    function signal() {
+      const listeners = new Set<(event: object) => void>();
+      return {
+        listeners,
+        subscribe(listener: (event: object) => void) { listeners.add(listener); },
+        unsubscribe(listener: (event: object) => void) { listeners.delete(listener); },
+        emit(event: object) { for (const listener of listeners) listener(event); },
+      };
+    }
+    const joined = signal(), left = signal(), before = signal(), after = signal();
     const mock = {
+      MolangVariableMap: class {
+        values: Record<string,number> = {};
+        setFloat(name:string,value:number) { this.values[name] = value; }
+      },
       world: {
+        beforeEvents: { playerBreakBlock: before },
+        afterEvents: { playerJoin: joined, playerLeave: left, playerBreakBlock: after },
         sendMessage: (text: string) => calls.push(text),
         getDimension: (name: string) => ({
+          spawnParticle: (type: string, pos: {x:number;y:number;z:number}, variables: {values: Record<string,number>}) => {
+            assert.deepEqual(variables.values, {"variable.scale":2.5});
+            calls.push(name + ":particle:" + type + ":" + pos.x);
+          },
           spawnEntity: (type: string, pos: { x: number; y: number; z: number }) => {
             calls.push(name + ":" + type + ":" + pos.x + "," + pos.y + "," + pos.z);
             return { id: "e1", typeId: type };
@@ -82,20 +115,35 @@ system.runInterval(() => {
     (globalThis as Record<string, unknown>).__rimeweaveBedrockMock = mock;
     try {
       await import("data:text/javascript;base64," + Buffer.from(mocked).toString("base64"));
+      assert.equal(before.listeners.size, 1);
+      const player = {id: "id1", name: "Alex"};
+      const block = {typeId: "minecraft:stone", dimension: {id: "minecraft:overworld"}, location: {x: 1, y: 2, z: 3}};
+      const breaking = {player, block, cancel: false};
+      joined.emit({playerId: player.id, playerName: player.name});
+      before.emit(breaking);
+      assert.equal(breaking.cancel, true);
+      assert.equal(before.listeners.size, 1);
+      after.emit({player, block: {...block, typeId: "minecraft:air"}, brokenBlockPermutation: {type: {id: "minecraft:stone"}}});
+      left.emit({playerId: player.id, playerName: player.name});
       assert.ok(callback);
       callback();
       callback();
       assert.deepEqual(calls, [
+        "join:id1",
+        "broke:minecraft:stone",
+        "leave:id1",
         "Alex:1",
         "say id1",
         "total=1",
         "native=1",
+        "the_end:particle:demo:snow:1",
         "the_end:minecraft:pig:1,2,3",
         "e1:minecraft:pig",
         "Alex:2",
         "say id1",
         "total=2",
         "native=2",
+        "the_end:particle:demo:snow:1",
         "the_end:minecraft:pig:1,2,3",
         "e1:minecraft:pig",
       ]);

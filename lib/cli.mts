@@ -43,7 +43,7 @@ async function dev(root: string, target?: string) {
     busy = false;
   }
   const watcher = watch(
-    ["src", "native", "rimeweave.json", "tsconfig.json"].map((p) => join(root, p)),
+    ["src", "assets", "native", "rimeweave.json", "tsconfig.json"].map((p) => join(root, p)),
     { ignoreInitial: true },
   );
   watcher.on("all", () => {

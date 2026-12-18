@@ -40,7 +40,7 @@ test("entity definitions register behavior for Bedrock and Java renderer choices
     writeFileSync(
       join(dir, "src/entities.mts"),
       `import {defineEntities,defineEntity} from '@dec-development/rimeweave/entity';
-export default defineEntities(defineEntity({id:'fox',health:12,size:{width:0.7,height:0.8},movement:0.25,client:{texture:'textures/entity/fox',geometry:'geometry.fox'},behaviors:[{kind:'wander',priority:4,speedMultiplier:0.8},{kind:'lookAtPlayer',priority:5}]}));`,
+export default defineEntities(defineEntity({id:'fox',health:12,size:{width:0.7,height:0.8},movement:0.25,client:{texture:'textures/entity/fox',geometry:'geometry.fox',animations:{walk:'animation.fox.walk',controller:'controller.animation.fox'},animate:[{walk:'query.modified_move_speed'},'controller']},behaviors:[{kind:'wander',priority:4,speedMultiplier:0.8},{kind:'lookAtPlayer',priority:5}]}));`,
     );
     const [file] = await build(dir, "bedrock", false);
     const files = unzipSync(readFileSync(file));
@@ -52,13 +52,15 @@ export default defineEntities(defineEntity({id:'fox',health:12,size:{width:0.7,h
     assert.equal(client.identifier, "arctic:fox");
     assert.equal(client.textures.default, "textures/entity/fox");
     assert.equal(client.geometry.default, "geometry.fox");
+    assert.equal(client.animations.walk, "animation.fox.walk");
+    assert.deepEqual(client.scripts.animate, [{walk:"query.modified_move_speed"},"controller"]);
     assert.equal(entity.components["minecraft:health"].max, 12);
     assert.equal(entity.components["minecraft:behavior.random_stroll"].speed_multiplier, 0.8);
     assert.equal(entity.components["minecraft:behavior.look_at_player"].priority, 5);
-    await assert.rejects(build(dir, "fabric", false), /needs java: \{ model: 'pig' \}/);
+    await assert.rejects(build(dir, "fabric", false), /animation playback is not implemented/);
     const neoConfig = projectConfig(dir, "neoforge");
     const neoEntities = await loadEntities(neoConfig);
-    assert.throws(() => applyNeoForgeEntities(neoConfig, neoEntities, {}, true), /needs java: \{ model: 'pig' \}/);
+    assert.throws(() => applyNeoForgeEntities(neoConfig, neoEntities, {}, true), /animation playback is not implemented/);
     config.mode = "rules";
     config.targets = ["netease"];
     writeFileSync(join(dir, "rimeweave.json"), JSON.stringify(config));

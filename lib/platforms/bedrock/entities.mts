@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { projectAssets } from "../../project/assets.mts";
 import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -134,8 +133,8 @@ export function bedrockEntities(
       2,
     );
     if (d.client) {
-      if (!existsSync(resolve(c.root, "native", "resource", "manifest.json")))
-        throw Error("Client entity requires native/resource/manifest.json: " + d.id);
+      if (!projectAssets(c))
+        throw Error("Client entity requires shared assets/: " + d.id);
       const clientPath =
         (target === "netease" ? "resource_pack/" : c.id + "_RP/") +
         "entity/" +
@@ -152,6 +151,8 @@ export function bedrockEntities(
               materials: { default: d.client.material ?? "entity_alphatest" },
               textures: { default: d.client.texture },
               geometry: { default: d.client.geometry },
+              ...(d.client.animations ? { animations: d.client.animations } : {}),
+              ...(d.client.animate ? { scripts: { animate: d.client.animate } } : {}),
               render_controllers: [d.client.renderController ?? "controller.render.default"],
             },
           },

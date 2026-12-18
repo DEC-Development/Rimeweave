@@ -208,7 +208,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
   const native =
     "data:text/javascript;base64," +
     Buffer.from(
-      `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;`,
+      `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;export class MolangVariableMap { setFloat() {} }`,
     ).toString("base64");
   const source = strFromU8(files["trigger_demo_BP/scripts/main.js"]).replaceAll(
     'from "@minecraft/server"',

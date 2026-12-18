@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title">
+  <title id="title">Rimeweave — Minecraft Mod Framework</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".35">
+      <stop stop-color="#0a132f"/><stop offset=".55" stop-color="#162955"/><stop offset="1" stop-color="#4278a3"/>
+    </linearGradient>
+    <linearGradient id="light" x2=".2" y2="1">
+      <stop stop-color="#33f7c0" stop-opacity="0"/><stop offset="1" stop-color="#7bfddd" stop-opacity=".65"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#b0fffa" stop-opacity=".65"/><stop offset="1" stop-color="#b0fffa" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="stars" width="317" height="173" patternUnits="userSpaceOnUse">
+      <path fill="#b0e8ff" d="M30 45h3v3h-3zM114 17h2v2h-2zM210 60h2v2h-2zM286 129h3v3h-3zM166 145h2v2h-2zM79 98h2v2h-2z"/>
+    </pattern>
+    <g id="pine">
+      <path fill="#101e39" d="M-5 0v-18h-26v-11h9v-11h8v-5h-10v-10h9v-12h6v-6h-6v-10h7v-12h5v-9h6v9h5v12h7v10H9v6h6v12h9v10H14v5h8v11h9v11H5V0z"/>
+      <path fill="#407a9a" d="M0-18h31v-11h-9v-11h-8v-5h10v-10h-9v-12H9v-6h6v-10H8v-12H0z"/>
+      <path fill="#bceafa" d="M-3-106h6v10h5v11H-8v-11h5zM-15-70h9v6H8v-6h7v11h-30zM-22-43h10v6h19v-6h15v10h-44z"/>
+    </g>
+    <path id="star" fill="#ddfffd" d="M-2-8h4v6h6v4H2v6h-4V2h-6v-4h6z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v320H0z"/>
+  <path fill="url(#light)" d="M485 0h715v32C935-34 819 210 485 0"/>
+  <path fill="url(#light)" opacity=".65" d="M640 0h560v55C992-2 908 219 640 0"/>
+  <path fill="url(#stars)" d="M0 0h1200v320H0z"/>
+  <use xlink:href="#star" x="641" y="129"/><use xlink:href="#star" x="925" y="48"/>
+  <circle cx="1052" cy="85" r="106" fill="url(#glow)"/>
+  <path fill="#edffff" d="M1024 57h56v56h-56z"/>
+  <path fill="#cef2fa" d="M1032 69h12v12h-12zM1056 97h16v8h-16z"/>
+  <g shape-rendering="crispEdges">
+    <path fill="#426392" d="M484 294v-33h64v-14h50v-20h44v-21h32v-25h29v-18h32v22h33v16h55v-46h54v-24h30v27h39v27h94v-40h48v-25h35v-19h27v200z"/>
+    <path fill="#98cfed" d="M642 206h32v-25h29v-18h32v22h33v16h-39v-12h-20v13h-17v12h-50zM1088 145h50v-25h35v-19h27v30h-28v14h-18v17h-66z"/>
+    <path fill="#263e69" d="M390 320v-40h145v-16h98v-23h63v-22h46v-33h30v-30h26v-23h23v-23h32v27h23v31h29v23h33v22h112v-19h72v-14h78v140z"/>
+    <path fill="#d1f6ff" d="M742 186h30v-30h26v-23h23v-23h32v27h23v31h29v23h-44v-19h-24v-19h-15v23h-19v23h-31v17h-30z"/>
+    <path fill="#71add6" d="M841 110h12v27h23v31h29v23h-44v-19h-12v-26h-8z"/>
+    <use xlink:href="#pine" transform="translate(754 270) scale(.65)"/>
+    <use xlink:href="#pine" transform="translate(813 268) scale(.88)"/>
+    <use xlink:href="#pine" transform="translate(856 253) scale(.56)"/>
+    <path fill="#162745" d="M891 250v-61h38v-24h52v19h56v66z"/>
+    <path fill="#704447" d="M897 244v-48h12v-13h14v-14h18v14h13v13h13v48z"/>
+    <path fill="#ffb965" d="M907 207h11v14h-11zM922 207h11v14h-11zM944 208h13v36h-13zM986 208h13v14h-13zM1004 208h13v14h-13z"/>
+    <path fill="#80b3d6" d="M925 151h77v13h13v13h14v13h14v8h-80z"/>
+    <path fill="#ecffff" d="M885 198v-21h14v-13h13v-13h90v10h-64v13h13v13h14v11h-14v-10h-14v-12h-13v12h-15v10z"/>
+    <path fill="#a6d6f0" d="M0 309h482v-15h132v-14h100v-14h68v-12h80v-13h181v-15h157v94H0z"/>
+    <path fill="#e2fbff" d="M782 254h80v-13h181v-15h157v16h-101v12H902v9H782z"/>
+    <path fill="#6695be" d="M934 249h34v9h23v9h-45v10h-50v-12h38zM1001 283h65v9h-65z"/>
+    <use xlink:href="#pine" transform="translate(1074 250) scale(1.1)"/>
+    <use xlink:href="#pine" transform="translate(1153 275) scale(1.8)"/>
+    <path fill="#0c1936" d="M0 271h160v8h155v11h89v10h125v7h185v-10h84v-10h48v15h159v-14h90v-19h105v51H0z"/>
+    <use xlink:href="#pine" transform="translate(688 309) scale(1.12)"/>
+    <use xlink:href="#pine" transform="translate(626 312) scale(.65)"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" font-weight="bold">
+    <text x="65" y="171" font-size="98" letter-spacing="-4" fill="#f3fcff">Rimeweave</text>
+    <text x="72" y="219" font-size="20" letter-spacing="5" fill="#85f4e1">MINECRAFT MOD FRAMEWORK</text>
+  </g>
+</svg>

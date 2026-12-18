@@ -5,23 +5,46 @@ import { entityRuntimePath } from "../../project/paths.mts";
 
 const path = (value: string) => JSON.stringify(value.replaceAll("\\", "/"));
 
-export function entityEntry(c: Config): { inject: string[]; plugins: Plugin[] } {
-  if (!c.entities) return { inject: [], plugins: [] };
+export function entityEntry(c: Config, nativeEntityIds?: string[]): { inject: string[]; plugins: Plugin[] } {
   return {
-    inject: ["rimeweave:entity-bindings"],
+    inject: c.entities ? ["rimeweave:entity-bindings"] : [],
     plugins: [
       {
         name: "rimeweave-entity-bindings",
         setup(build) {
+          build.onResolve({ filter: /^@dec-development\/rimeweave\/entity$/ }, () => ({
+            path: "entity", namespace: "rimeweave-entity-api",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "rimeweave-entity-api" }, () => ({
+            contents: `import {bindEntityDefinitions} from ${path(entityRuntimePath)};
+import {entities} from "@dec-development/rimeweave/runtime";
+const registered=new Map();
+const nativeIds=${nativeEntityIds ? `new Set(${JSON.stringify(nativeEntityIds)})` : "undefined"};
+export function registerEntityDefinitions(definitions) {
+  for(const definition of definitions) {
+    if(nativeIds && !nativeIds.has(definition.id)) {
+      ${c.entities ? "continue;" : 'throw Error("Entity is not registered in this build: " + definition.id);'}
+    }
+    const previous=registered.get(definition.id);
+    if(previous===definition) continue;
+    if(previous) throw Error("Duplicate entity id: " + definition.id);
+    bindEntityDefinitions(${JSON.stringify(c.id)},[definition],entities);
+    registered.set(definition.id,definition);
+  }
+}
+export function defineEntity(definition) { registerEntityDefinitions([definition]); return definition; }
+export function defineEntities(...definitions) { registerEntityDefinitions(definitions); return definitions; }`,
+            resolveDir: c.root,
+            loader: "js",
+          }));
           build.onResolve({ filter: /^rimeweave:entity-bindings$/ }, () => ({
             path: "entities",
             namespace: "rimeweave-registry",
           }));
           build.onLoad({ filter: /.*/, namespace: "rimeweave-registry" }, () => ({
             contents: `import definitions from ${path(resolve(c.root, c.entities!))};
-import {bindEntityDefinitions} from ${path(entityRuntimePath)};
-import {entities} from "@dec-development/rimeweave/runtime";
-bindEntityDefinitions(${JSON.stringify(c.id)}, definitions, entities);`,
+import {registerEntityDefinitions} from "@dec-development/rimeweave/entity";
+registerEntityDefinitions(definitions);`,
             resolveDir: c.root,
             loader: "js",
           }));

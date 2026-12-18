@@ -43,7 +43,14 @@
     "entities": {
       "type": "string",
       "pattern": "^src/.+[.]m?ts$",
-      "description": "可选实体注册入口，默认导出实体定义数组。"
+      "deprecated": true,
+      "description": "兼容旧版实体注册入口。新项目直接在入口导入的模块中调用 defineEntity。"
+    },
+    "particles": {
+      "type": "string",
+      "pattern": "^src/.+[.]m?ts$",
+      "deprecated": true,
+      "description": "兼容旧版粒子注册入口。新项目直接在入口导入的模块中调用 defineParticle。"
     }
   }
 }

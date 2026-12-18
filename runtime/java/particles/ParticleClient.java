@@ -1,0 +1,240 @@
+package dev.rimeweave.particles;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.*;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/** Shared Java 1.21.1 client simulation for compiled Bedrock particle resources. */
+public final class ParticleClient {
+    @FunctionalInterface public interface Expr { double eval(Context p); }
+    public static final class Context {
+        final RandomSource rng;
+        final Map<String,Double> variables;
+        final double[] randoms = new double[4];
+        double age, lifetime, frame;
+        Context(RandomSource rng, Map<String,Double> variables) {
+            this.rng = rng;
+            this.variables = variables;
+            for (int i = 0; i < randoms.length; i++) randoms[i] = rng.nextDouble();
+        }
+        double random(double min, double max) { return min + rng.nextDouble() * (max - min); }
+        double variable(String name, double fallback) { return variables.getOrDefault(name, fallback); }
+    }
+
+    public record Flipbook(Expr[] step, Expr fps, Expr frames, boolean stretch, boolean loop) {}
+    public record Tint(Expr[] color, Expr interpolant, double[] stops, Expr[][] colors) {}
+    public record Plan(boolean steady, Expr count, Expr rate, Expr limit, Expr duration,
+                       String shape, Expr[] dimensions, Expr[] offset, boolean surface,
+                       String direction, Expr[] directionVector, Expr life, Expr speed,
+                       Expr[] acceleration, Expr drag, Expr[] size, String facing,
+                       Expr[] uv, Expr[] uvSize, double width, double height, Flipbook flipbook, Tint tint,
+                       boolean blend, boolean lit, boolean collision, Expr collisionEnabled,
+                       Expr collisionRadius, Expr collisionDrag, Expr restitution, boolean expireOnContact) {}
+
+    public static ParticleProvider<ParticleEffectType.Options> provider(Plan plan, SpriteSet sprites) {
+        return (options, level, x, y, z, vx, vy, vz) -> new Emitter(level, x, y, z, plan, sprites, options.variables());
+    }
+
+    private static double value(Expr expression, Context context) {
+        double result = expression.eval(context);
+        return Double.isFinite(result) ? result : 0;
+    }
+    private static Vec3 vec(Expr[] values, Context context) {
+        return new Vec3(value(values[0], context), value(values[1], context), value(values[2], context));
+    }
+    private static int count(double value) { return (int)Math.max(0, Math.min(4096, value)); }
+    private static int ticks(double seconds) { return (int)Math.max(1, Math.min(Integer.MAX_VALUE, Math.ceil(seconds * 20))); }
+    private static Vec3 unit(RandomSource random) {
+        double y = random.nextDouble() * 2 - 1;
+        double angle = random.nextDouble() * Math.PI * 2;
+        double radius = Math.sqrt(1 - y * y);
+        return new Vec3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+    }
+
+    private static final class Emitter extends NoRenderParticle {
+        private final Plan plan;
+        private final SpriteSet sprites;
+        private final Context context;
+        private final List<Visual> live = new ArrayList<>();
+        private double remainder;
+
+        Emitter(ClientLevel level, double x, double y, double z, Plan plan, SpriteSet sprites, Map<String,Double> variables) {
+            super(level, x, y, z);
+            this.plan = plan;
+            this.sprites = sprites;
+            this.context = new Context(random, variables);
+            this.lifetime = ticks(value(plan.duration, context));
+            this.context.lifetime = lifetime / 20.0;
+        }
+
+        @Override public void tick() {
+            if (age >= lifetime) { remove(); return; }
+            context.age = age / 20.0;
+            if (plan.steady) {
+                live.removeIf(particle -> !particle.isAlive());
+                remainder += Math.max(0, value(plan.rate, context)) / 20;
+                int requested = count(remainder);
+                remainder -= Math.floor(remainder);
+                int available = Math.max(0, count(value(plan.limit, context)) - live.size());
+                for (int i = 0; i < Math.min(requested, available); i++) emit();
+            } else {
+                int amount = count(value(plan.count, context));
+                for (int i = 0; i < amount; i++) emit();
+                remove();
+            }
+            age++;
+        }
+
+        private void emit() {
+            Context particle = new Context(random, context.variables);
+            Vec3 extent = vec(plan.dimensions, particle), outward = unit(random), relative = Vec3.ZERO;
+            if (plan.shape.equals("sphere")) {
+                double radius = Math.max(0, extent.x) * (plan.surface ? 1 : Math.cbrt(random.nextDouble()));
+                relative = outward.scale(radius);
+            } else if (plan.shape.equals("box")) {
+                double a = Math.abs(extent.x), b = Math.abs(extent.y), c = Math.abs(extent.z);
+                double px = particle.random(-a, a), py = particle.random(-b, b), pz = particle.random(-c, c);
+                if (plan.surface) {
+                    double total = a*b + b*c + a*c, face = random.nextDouble() * total;
+                    double sign = random.nextBoolean() ? 1 : -1;
+                    if (face < b*c) px = sign*a;
+                    else if (face < b*c + a*c) py = sign*b;
+                    else pz = sign*c;
+                }
+                relative = new Vec3(px, py, pz);
+                if (relative.lengthSqr() > 1e-12) outward = relative.normalize();
+            }
+            Vec3 direction = switch (plan.direction) {
+                case "inwards" -> outward.reverse();
+                case "vector" -> vec(plan.directionVector, particle).normalize();
+                default -> outward;
+            };
+            Vec3 position = new Vec3(x, y, z).add(vec(plan.offset, particle)).add(relative);
+            Visual visual = new Visual(level, position, direction, plan, particle, sprites);
+            Minecraft.getInstance().particleEngine.add(visual);
+            if (plan.steady) live.add(visual);
+        }
+    }
+
+    private static final class Visual extends TextureSheetParticle {
+        private final Plan plan;
+        private final Context context;
+        private final float[] rgba = new float[4];
+
+        Visual(ClientLevel level, Vec3 position, Vec3 direction, Plan plan, Context context, SpriteSet sprites) {
+            super(level, position.x, position.y, position.z);
+            this.plan = plan;
+            this.context = context;
+            context.lifetime = Math.max(0.05, value(plan.life, context));
+            this.lifetime = ticks(context.lifetime);
+            Vec3 velocity = direction.scale(value(plan.speed, context) / 20);
+            setParticleSpeed(velocity.x, velocity.y, velocity.z);
+            setSprite(sprites.get(0, 1));
+            float radius = (float)Math.max(0.001, value(plan.collisionRadius, context));
+            setSize(radius * 2, radius * 2);
+            setPos(x, y, z);
+        }
+
+        @Override public float getQuadSize(float partialTick) {
+            context.frame = partialTick;
+            context.age = Math.min(context.lifetime, (age + partialTick) / 20.0);
+            return (float)Math.max(0, Math.max(value(plan.size[0], context), value(plan.size[1], context)));
+        }
+
+        @Override public ParticleRenderType getRenderType() {
+            return plan.blend ? ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT : ParticleRenderType.PARTICLE_SHEET_OPAQUE;
+        }
+
+        @Override public void tick() {
+            xo = x; yo = y; zo = z;
+            if (age++ >= lifetime) { remove(); return; }
+            context.age = age / 20.0;
+            context.frame = 0;
+            Vec3 acceleration = vec(plan.acceleration, context).scale(1.0 / 400);
+            double drag = Math.max(0, 1 - value(plan.drag, context) / 20);
+            Vec3 velocity = new Vec3(xd, yd, zd).add(acceleration).scale(drag);
+            Vec3 movement = velocity;
+            if (plan.collision && value(plan.collisionEnabled, context) != 0) {
+                movement = Entity.collideBoundingBox(null, velocity, getBoundingBox(), level, List.of());
+                if (!movement.equals(velocity)) {
+                    if (plan.expireOnContact) { remove(); return; }
+                    double bounce = Math.max(0, value(plan.restitution, context));
+                    double friction = Math.max(0, 1 - value(plan.collisionDrag, context) / 20);
+                    velocity = new Vec3(movement.x == velocity.x ? velocity.x * friction : -velocity.x * bounce,
+                            movement.y == velocity.y ? velocity.y * friction : -velocity.y * bounce,
+                            movement.z == velocity.z ? velocity.z * friction : -velocity.z * bounce);
+                }
+            }
+            setBoundingBox(getBoundingBox().move(movement));
+            setLocationFromBoundingbox();
+            setParticleSpeed(velocity.x, velocity.y, velocity.z);
+        }
+
+        @Override public void render(VertexConsumer vertices, Camera camera, float partialTick) {
+            context.frame = partialTick;
+            context.age = Math.min(context.lifetime, (age + partialTick) / 20.0);
+            float halfWidth = (float)Math.max(0, value(plan.size[0], context));
+            float halfHeight = (float)Math.max(0, value(plan.size[1], context));
+            double u = value(plan.uv[0], context), v = value(plan.uv[1], context);
+            if (plan.flipbook != null) {
+                Flipbook book = plan.flipbook;
+                int frames = Math.max(1, count(value(book.frames, context)));
+                double progress = book.stretch ? context.age / context.lifetime * frames : context.age * value(book.fps, context);
+                int frame = (int)Math.max(0, Math.floor(progress));
+                frame = book.loop ? frame % frames : Math.min(frame, frames - 1);
+                u += frame * value(book.step[0], context);
+                v += frame * value(book.step[1], context);
+            }
+            float u0 = (float)(u / plan.width);
+            float v0 = (float)(v / plan.height);
+            float u1 = u0 + (float)(value(plan.uvSize[0], context) / plan.width);
+            float v1 = v0 + (float)(value(plan.uvSize[1], context) / plan.height);
+            Quaternionf rotation = new Quaternionf(camera.rotation());
+            if (plan.facing.endsWith("_y")) rotation.rotationY((float)Math.toRadians(-camera.getYRot()));
+            Vec3 eye = camera.getPosition();
+            float px = (float)(xo + (x-xo)*partialTick-eye.x), py = (float)(yo + (y-yo)*partialTick-eye.y), pz = (float)(zo + (z-zo)*partialTick-eye.z);
+            updateColor();
+            float r = rgba[0], g = rgba[1], b = rgba[2], a = rgba[3];
+            int light = plan.lit ? getLightColor(partialTick) : 0xF000F0;
+            vertex(vertices, rotation, px, py, pz, halfWidth, -halfHeight, u1, v1, r,g,b,a,light);
+            vertex(vertices, rotation, px, py, pz, halfWidth, halfHeight, u1, v0, r,g,b,a,light);
+            vertex(vertices, rotation, px, py, pz, -halfWidth, halfHeight, u0, v0, r,g,b,a,light);
+            vertex(vertices, rotation, px, py, pz, -halfWidth, -halfHeight, u0, v1, r,g,b,a,light);
+        }
+
+        private void updateColor() {
+            Tint tint = plan.tint;
+            if (tint.color != null) {
+                for (int i = 0; i < 4; i++) rgba[i] = clampColor(value(tint.color[i], context));
+                return;
+            }
+            double position = value(tint.interpolant, context);
+            int upper = 0;
+            while (upper < tint.stops.length - 1 && position > tint.stops[upper]) upper++;
+            int lower = Math.max(0, upper - 1);
+            double mix = lower == upper ? 0 : Math.max(0, Math.min(1, (position-tint.stops[lower])/(tint.stops[upper]-tint.stops[lower])));
+            for (int i = 0; i < 4; i++) {
+                double a = value(tint.colors[lower][i], context), b = value(tint.colors[upper][i], context);
+                rgba[i] = clampColor(a + (b-a)*mix);
+            }
+        }
+        private static float clampColor(double value) { return (float)Math.max(0, Math.min(1, value)); }
+        private void vertex(VertexConsumer consumer, Quaternionf rotation, float x, float y, float z, float dx, float dy,
+                            float u, float v, float r, float g, float b, float a, int light) {
+            Vector3f position = new Vector3f(dx, dy, 0).rotate(rotation).add(x, y, z);
+            consumer.addVertex(position.x(), position.y(), position.z())
+                .setUv(sprite.getU0() + (sprite.getU1()-sprite.getU0())*u, sprite.getV0() + (sprite.getV1()-sprite.getV0())*v)
+                .setColor(r, g, b, a).setLight(light);
+        }
+    }
+}

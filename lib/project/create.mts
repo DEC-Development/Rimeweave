@@ -15,7 +15,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
     throw Error("Supply --id my_mod (2–64 lowercase letters, digits, underscores)");
   mkdirSync(dir);
   mkdirSync(join(dir, "src"));
-  mkdirSync(join(dir, "native"));
+  mkdirSync(join(dir, "assets"));
   mkdirSync(join(dir, ".vscode"));
   const json = (file: string, data: object) =>
     writeFileSync(join(dir, file), JSON.stringify(data, null, 2) + "\n");

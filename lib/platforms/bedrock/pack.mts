@@ -4,7 +4,7 @@ import type { Program } from "../../../sdk/index.mts";
 import { createHash } from "node:crypto";
 import { lower } from "../../compiler/rules/commands.mts";
 
-function uuid(key: string) {
+export function uuid(key: string) {
   const bytes = createHash("sha1")
     .update(Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex"))
     .update(key)

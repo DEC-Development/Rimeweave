@@ -2,9 +2,10 @@ import { build as bundle } from "esbuild";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { debugBundlePath } from "../../project/paths.mts";
+import { debugBundlePath, eventRuntimePath } from "../../project/paths.mts";
 import type { Config } from "../../project/types.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
+import { particleCaptures } from "../../compiler/particles/captures.mts";
 
 /** Executes project logic against one simulated player on a deterministic tick clock. */
 export async function previewRuntime(c: Config, ticks: number, profile = false) {
@@ -37,6 +38,7 @@ export async function previewRuntime(c: Config, ticks: number, profile = false) 
       spawnEntity() {
         throw new Error("Entity spawning is not available in the Node preview");
       },
+      spawnParticle() { throw new Error("Particles require a game runtime"); },
       getEntities() {
         throw new Error("Entity queries require a game runtime");
       },
@@ -140,6 +142,7 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
     logLevel: "silent",
     inject: registry.inject,
     plugins: [
+      particleCaptures(c,"runtime"),
       ...registry.plugins,
       {
         name: "rimeweave-preview",
@@ -150,7 +153,10 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
           }));
           b.onLoad({ filter: /.*/, namespace: "preview" }, () => ({
             contents: `export const world = globalThis.__rimeweavePreview.world;
+export const particles = Object.freeze({spawn: world.spawnParticle});
 export const system = globalThis.__rimeweavePreview.system;
+import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
+export const events = createGameEvents({supports(){return false;},subscribe(){throw new Error("Game events require a game runtime");}});
 export const entities = {defineStates(){},bind(){throw new Error("Entity code bindings require a game runtime");},dispose(){}};`,
             loader: "js",
             resolveDir: c.root,

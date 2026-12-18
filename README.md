@@ -1,14 +1,55 @@
-# Rimeweave · 霜织
+<p align="center">
+  <img src="docs/images/rimeweave.svg" width="100%" alt="Rimeweave · Minecraft Mod Framework">
+</p>
 
-Rimeweave 是 Minecraft 跨平台 TypeScript SDK。新项目使用运行时模式，TypeScript 在构建时编译为 JavaScript，逻辑在游戏或模拟器中执行。
+<h1 align="center">一次编写，多地运行。</h1>
 
-国际版基岩、Fabric 和 NeoForge 的运行时包含玩家列表、消息、命令和定时任务桥接，基岩端支持直接导入原生 Script API。网易的脚本运行时仍在开发，运行时模式选择网易目标会明确报错。原有四端命令函数编译器仍可通过 `--rules` 创建项目使用，它只执行生成的游戏命令。
+<p align="center">
+  用一份 <strong>TypeScript</strong> 源码，构建 <strong>Fabric</strong>、<strong>NeoForge</strong> 模组和<strong>基岩版</strong>附加包。
+</p>
 
-## 创建项目
+<p align="center">
+  <a href="#快速开始"><strong>快速开始</strong></a>　·　
+  <a href="examples/README.md">浏览示例</a>　·　
+  <a href="#平台与版本">平台与版本</a>　·　
+  <a href="docs/architecture.md">架构设计</a>　·　
+  <a href="#一起完善-rimeweave"><strong>参与开发</strong></a>
+</p>
 
-需要 Node.js 22.18+、npm。构建 Java 目标还需要 JDK 21 和 curl。
+如果你给 Minecraft 写了一只会在雪地里巡游的小狐狸，朋友却在玩另一个版本，你愿意为它重写几次 AI？
 
-```powershell
+**我们想让 Rimeweave 成为第一个同时跨越 Java 版与基岩版、模组加载器和游戏版本的 Minecraft Mod 框架。** 这是一次还在进行的尝试。今天，你已经可以把玩法写在一个项目里，运行一次构建，给三个目标分别打包。下一步，我们希望让同一份代码也能跟着玩家跨越更多游戏版本。
+
+## 一份代码，三个世界
+
+比如，给你的服务器加一条规则：玩家进服时向全服打招呼，任何人都不能挖掉钻石块。
+
+```ts
+import { events, world } from "@dec-development/rimeweave/runtime";
+
+events.player.join.subscribe(({ player }) => {
+  world.sendMessage(`欢迎 ${player.name} 来到雪原！`);
+});
+
+events.block.break.before.subscribe((event) => {
+  if (event.block.typeId === "minecraft:diamond_block") event.cancel();
+});
+```
+
+这段代码放在 `src/main.mts`。你只需要订阅一次事件，Rimeweave 负责接入各端的玩家和方块事件。想看看它还能做什么？从下面任选一个例子，打开就是源码。
+
+| 想做的玩法 | 从这里开始 | 继续阅读 |
+| --- | --- | --- |
+| 保护方块、监听进服和离服 | [游戏事件](examples/events/src/main.mts) | [事件与平台差异](docs/events.md) |
+| 让生物在受伤或被互动时切换状态 | [自定义实体](examples/custom-entity/src/entities.mts) | [只绑定触发器](examples/entity-triggers/src/entities.mts) |
+| 注册方块、物品和代码回调 | [方块与物品](examples/blocks-items/src/main.mts) | [事件与注册](docs/blocks-items.md) |
+| 让雪花像喷泉一样涌出 | [粒子定义](examples/particles/src/particles.mts) | [粒子系统与 Snowstorm](docs/particles.md) |
+
+## 快速开始
+
+准备好 **Node.js 22.18+** 和 **npm**。构建 Java 模组还需要 **JDK 21** 和 **curl**。
+
+```sh
 git clone https://github.com/DEC-Development/Rimeweave.git
 cd Rimeweave
 npm ci
@@ -16,18 +57,53 @@ node lib/cli.mts create ../SkyGarden
 cd ../SkyGarden
 npm install
 npm run check
-npm run preview
-npm run build
-npm run dev
+npm run preview -- 300
 ```
 
-脚手架根据目录名生成 ID。中文目录可以使用 `create ../浮岛 --id sky_garden`。生成项目通过本地 file 依赖连接 SDK，移动目录时需要更新项目 package.json。当前尚未发布 npm 包。
+不用启动 Minecraft。默认示例每 100 tick 给模拟玩家 Alex 发一条消息，看到下面三行，就说明脚本已经跑起来了。
 
-[多个示例](examples/README.md) 覆盖规则编译、TS 运行时、自定义实体与触发器绑定。目录职责和依赖方向见 [架构说明](docs/architecture.md)。
+```text
+[100] Alex: Tick 1
+[200] Alex: Tick 2
+[300] Alex: Tick 3
+```
+
+现在把 `src/main.mts` 换成上面的事件示例，执行 **`npm run build`**。打开 `dist/`，你会看到两个 Java 模组和一个基岩版附加包。只想构建基岩版可以运行 `npm run build -- bedrock`。开发时用 `npm run dev` 监听保存并重新构建，游戏内重载方式取决于平台。
+
+> SDK 暂未发布到 npm。脚手架通过本地 `file:` 依赖连接仓库，移动目录后请更新项目的 `package.json`。中文目录名可以显式指定 ID，例如 `node lib/cli.mts create ../浮岛 --id sky_garden`。
+
+## 平台与版本
+
+默认项目使用 `runtime` 模式。构建器将 TypeScript 编译成 JavaScript，交给各端的游戏运行时执行。下表列出当前适配的版本，**同一平台的更多游戏版本仍待适配**。
+
+| 目标 | 游戏与依赖 | 产物 | 验证进度 |
+| --- | --- | --- | --- |
+| Fabric | Java 1.21.1 · Fabric API 0.116.0+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点 |
+| NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体代码已用官方开发依赖编译，待实机验证 |
+| 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 已通过模拟 Script API 测试，待实机验证 |
+| 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | 命令函数 | TypeScript 运行时尚未接入 |
+
+> **分发前请注意**　新项目默认使用实验性的 V8。Java 包只包含构建机器对应的操作系统和 CPU 架构的原生库，文件名会标明平台。跨系统或架构分发时需要分别构建。Linux 和 macOS 仍待实机验证。
+
+## 一起完善 Rimeweave
+
+我们想知道，你最想把哪个 Mod 带到另一个版本？欢迎[开一个 Issue](https://github.com/DEC-Development/Rimeweave/issues/new)，告诉我们它现在跑在哪里、想去哪个版本，以及移植时最费力的那一步。
+
+| 你手边有… | 可以从这里开始 |
+| --- | --- |
+| 一个能进游戏的客户端 | 跑一次[事件示例](examples/events)，试试钻石块能否被挖掉。反馈时附上系统、游戏版本、加载器和实际结果。 |
+| 一个正在做的 Mod | 挑一段最想复用的玩法写成[小示例](examples/README.md)，把必须为某个平台单独写的部分标出来。 |
+| 一个想适配的版本 | 从[架构设计](docs/architecture.md)找到对应的平台实现，先接通一个事件，带上测试提交 [Pull Request](https://github.com/DEC-Development/Rimeweave/pulls)。 |
+
+在仓库根目录运行 `npm test` 执行自动化测试。提交时请写明测过哪些环境，尤其欢迎来自 NeoForge、基岩版和不同操作系统的实机反馈。
+
+## 开发参考
+
+<details>
+<summary><strong>运行时 API、定时任务与规则模式</strong></summary>
+
 
 `rimeweave.json` 的 `mode` 为 `runtime` 时执行 TypeScript 逻辑，默认目标是 `fabric`、`neoforge` 和 `bedrock`。旧项目不设置 `mode` 时继续使用 `rules`，新建规则项目可以运行 `rimeweave create ../项目名 --rules`。
-
-## 运行时接口
 
 ```ts
 import { system, world } from "@dec-development/rimeweave/runtime";
@@ -44,42 +120,33 @@ system.runInterval(() => {
 
 公共接口提供 `world.sendMessage`、`world.getPlayers`、玩家 `id`、`name`、`sendMessage`、`runCommand`，以及 `system.runInterval`、`system.clearRun`。基岩项目还可以直接 `import { world } from "@minecraft/server"` 使用原生 Script API。脚手架提供相应版本的类型声明。不要在游戏脚本初始化阶段访问尚未就绪的 world，可以放在定时回调中。
 
+通过 `defineParticle(id, variables, definition)` 在任意由入口导入的 TypeScript 模块中声明粒子，并使用 `particles.spawn(effect, position, variables)` 播放。构建器自动发现声明，把类型化数值回调转换成公共表达式树，基岩后端生成 Molang，Java 后端直接生成原生客户端代码。变量映射仅传递数值。Snowstorm 导出的 JSON 仍可放入 `assets/particles/` 并使用标识符播放。支持范围与完整用法见 [粒子系统](docs/particles.md) 和 [类型化粒子示例](examples/particles/src/particles.mts)。网易 TS 运行时仍未接入。
+
+全局游戏事件按领域分组，例如 `events.player.join.subscribe(listener)`、`events.block.break.before.subscribe(listener)`。事件参数自动推导，返回函数可取消订阅；也可通过 `events.on(name, listener)` 按名称订阅。Fabric、NeoForge 和国际基岩已接线玩家进入与离开、方块破坏前及 tick；Fabric 和基岩还提供方块破坏后事件。方块破坏前事件可同步调用 `event.cancel()`。参见 [事件 API](docs/events.md) 和 [事件示例](examples/events/src/main.mts)。
+
+规则模式只生成游戏命令，四端产物仍待实机验证。选择网易目标构建运行时项目会报错。
+
+</details>
+
+<details>
+<summary><strong>Java 引擎与基岩版资源布局</strong></summary>
+
 Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。新建运行时项目在 `rimeweave.json` 中配置 `"javaEngine": "v8"`，由内嵌 V8 执行编译后的脚本，普通构建与游戏调试共用 V8 宿主。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
 
 V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。已有项目可以添加 `"javaEngine": "v8"` 启用。未指定该选项的旧项目和显式配置 `"javaEngine": "quickjs"` 的项目继续通过 Chicory 在 JVM 上运行 QuickJS WebAssembly。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
 
-基岩目标使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。将行为包文件放进 `native/behavior/` 或 `native/bedrock/`。可在 `native/resource/` 放完整资源包及 `manifest.json`，打包时会自动在行为包中加入资源包依赖。已有文件不能覆盖生成的 manifest 或脚本。
+基岩目标使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。模型、贴图、材质、动画与粒子等公共资产统一放入 `assets/`，构建器自动生成基岩资源包 manifest 和行为包依赖，并将共享贴图打入 Java 模组。平台专属行为包文件仍可放进 `native/behavior/` 或 `native/bedrock/`。旧项目的 `native/resource/` 布局兼容，已有文件不能覆盖生成的 manifest 或脚本。
 
-## 开发工具
+</details>
 
-`npm run dev` 保存后重新构建。`npm run check` 检查 TypeScript。`npm run preview -- 300` 以单名模拟玩家运行 300 tick，模拟消息和命令。基岩的直接原生导入需要游戏环境，不能用这个模拟器执行。
+<details>
+<summary><strong>自定义实体、状态机与控制器（实验性）</strong></summary>
 
-在 SDK 根目录运行 `npm run extension`，通过 VS Code 的“从 VSIX 安装”安装 `dist/rimeweave.vsix`。插件依赖 Mojang 的 Minecraft Bedrock Debugger。新建运行时项目包含“Rimeweave: 基岩版游戏调试”配置：首次运行选择官方 Bedrock Dedicated Server 可执行文件，之后使用保存的 `rimeweave.bedrockServer` 路径。F5 或侧边栏调试会构建基岩包，启动项目目录下的独立开发服务器，然后使用 Mojang 调试器连接脚本调试端口。结束调试时通过项目专属本地控制通道请求服务器退出。此流程目前尚未在真实 BDS 中验证。已有项目需要重新生成或手动添加对应的任务和启动配置。
-
-新项目还包含 Fabric 和 NeoForge 游戏调试配置。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；框架在项目目录下启动独立客户端，请在客户端中创建或进入独立世界，以便游戏加载脚本并连接 V8 调试协议。启动配置为连接预留五分钟。Fabric 已在真实游戏中验证 V8 协议断点，但 VS Code 中的 TypeScript 源码断点和 NeoForge 真实游戏仍待验证。停止调试会断开调试桥；请自行关闭客户端以正常保存世界。网易游戏内调试尚未接入。项目中的预览命令用于离线查看逻辑，不是游戏调试。热编译更新构建产物，游戏内重新加载取决于目标平台。
-
-## 开发状态
-
-- 基岩运行时已经过模拟 Script API 的自动化测试，真实游戏内加载尚未验证。
-- Java QuickJS 和 V8 运行时已在 Windows 的 Fabric 1.21.1 客户端中运行；V8 协议断点和两种运行时自定义实体创建已在真实世界验证。NeoForge、Linux 和 macOS 的真实游戏尚未验证。Fabric 运行时包需要安装 Fabric API。
-- 网易 TypeScript 运行时尚未接入主构建。
-- [原规则模式示例](examples/rules/src/main.mts) 保留了四端命令函数生成，实际加载环境尚未验证。
-
-运行 `npm test` 执行自动化测试。运行时和原生桥接还需在对应版本的真实客户端或服务器中验证。
-
-## 性能测试
-
-`rimeweave profile 10000` 在 Node 中运行当前项目的模拟逻辑，统计回调次数、平均值、P95、最大耗时和桥接调用次数。`rimeweave benchmark 200` 使用固定的 Java QuickJS 工作负载，分别测试 0、1、20 名模拟玩家，每组预热 20 tick 后采样 200 tick，并输出启动耗时和每 tick 统计。这些测试不执行真实游戏服务器逻辑，不能代表游戏内的帧率或实际负载。侧边栏的“引擎基准”运行下面的引擎对比。
-
-`rimeweave benchmark-engines 200` 使用相同脚本和模拟玩家对比 JVM 中的 QuickJS 与 V8，分别启动三个独立进程、每个场景预热 100 tick，输出启动耗时、tick 耗时、桥接消息数和进程驻留内存采样。该内存值不是峰值，结果也不包含真实游戏及网络负载。
-
-## 自定义实体（实验性）
-
-在 `rimeweave.json` 中配置 `"entities": "src/entities.mts"`，该模块默认导出实体定义数组。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
+在应用入口或入口导入的任意 TS 模块中调用 `defineEntity` 声明实体，构建器自动收集资源定义并接入运行时回调。原有 `entities` 配置仍兼容。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
 
 ```ts
-import { defineEntities, defineEntity } from "@dec-development/rimeweave/entity";
-export default defineEntities(defineEntity({
+import { defineEntity } from "@dec-development/rimeweave/entity";
+export const snowFox = defineEntity({
   id: "snow_fox",
   health: 12,
   size: { width: 0.7, height: 0.8 },
@@ -90,13 +157,37 @@ export default defineEntities(defineEntity({
     { kind: "wander", priority: 4 },
     { kind: "lookAtPlayer", priority: 5 }
   ]
-}));
+});
 ```
 
-框架生成服务端实体定义、生命值、碰撞和行为组件。基岩版如果配置 `client`，会生成客户端实体声明，并引用 `native/resource` 提供的资源。该目录必须包含资源包 `manifest.json`，并准备对应模型、贴图及需要的渲染资源；也可以自行提供客户端实体声明。Fabric 和 NeoForge 目前需要显式指定 `java: { model: "pig" }`，可以通过 `texture` 指定 Java 资源位置；首次构建会使用 Gradle 下载依赖。NeoForge 实体生成代码已通过官方开发依赖编译，尚未在游戏中验证；基岩与网易实体文件也尚未在真实游戏内验证。
+框架生成服务端实体定义、生命值、碰撞和行为组件。基岩版如果配置 `client`，会生成客户端实体声明，并引用 `assets/models`、`assets/textures` 等公共资源，资源包 manifest 自动生成。Fabric 和 NeoForge 目前需要显式指定 `java: { model: "pig" }`，默认复用 `client.texture` 指向的共享贴图，亦可通过 `texture` 指定其他资源位置。首次构建会使用 Gradle 下载依赖。NeoForge 实体生成代码已通过官方开发依赖编译，尚未在游戏中验证；基岩与网易实体文件也尚未在真实游戏内验证。
+
+基岩客户端声明支持 `client.animations` 绑定动画或动画控制器的名称，并用 `client.animate` 按顺序指定播放及可选 Molang 权重。动画 JSON、控制器、材质和贴图放入 `assets/` 的相应目录。Java 的通用模型、动画与材质渲染器仍待实现，选择 Java 目标时遇到不支持的基岩动画声明会明确报错。
 
 在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。Fabric 的 QuickJS、V8 桥接和实体注册已在真实游戏中验证；基岩桥接尚待真实游戏验证。
 
-实体定义还可声明 `stateMachine`、`events` 和 `triggers`。事件的 `to` 和 `from` 定义原生转换，`run(entity)` 直接绑定 TS 代码；状态的 `after` 使用游戏计时器，`onEnter`、`onExit`、`onTick` 则执行脚本逻辑。构建器会自动装配 `rimeweave.json` 中实体入口的代码，不需要在主脚本再注册。完整用法见 [自定义实体](examples/custom-entity/src/entities.mts) 和 [仅触发器绑定](examples/entity-triggers/src/entities.mts)。
+实体定义还可声明 `stateMachine`、`events` 和 `triggers`。事件的 `to` 和 `from` 定义原生转换，`run(entity)` 直接绑定 TS 代码；状态的 `after` 使用游戏计时器，`onEnter`、`onExit`、`onTick` 则执行脚本逻辑。实体声明所属模块被游戏脚本导入时会自动绑定回调。完整用法见 [自定义实体](examples/custom-entity/src/entities.mts) 和 [仅触发器绑定](examples/entity-triggers/src/entities.mts)。
 
 需要实例私有数据时，可提供 `controller(entity)`，返回加载、tick、状态观察、原生事件和卸载的处理函数。也可通过 `entities.bind` 手动管理绑定；同一类型只允许一个绑定。`world.getEntities(typeId)` 查询已加载实例，实体的 `state` 读取原生状态，`triggerEvent(name)` 请求原生事件。状态应用时机由游戏决定，回调观察已应用的结果。新状态与触发器功能仍需在对应游戏中验证；网易统一状态机和代码绑定尚未实现。
+
+</details>
+
+<details>
+<summary><strong>VS Code 调试与离线预览</strong></summary>
+
+`npm run dev` 保存后重新构建。`npm run check` 检查 TypeScript。`npm run preview -- 300` 以单名模拟玩家运行 300 tick，模拟消息和命令。基岩的直接原生导入需要游戏环境，不能用这个模拟器执行。
+
+在 SDK 根目录运行 `npm run extension`，通过 VS Code 的“从 VSIX 安装”安装 `dist/rimeweave.vsix`。插件依赖 Mojang 的 Minecraft Bedrock Debugger。新建运行时项目包含“Rimeweave: 基岩版游戏调试”配置：首次运行选择官方 Bedrock Dedicated Server 可执行文件，之后使用保存的 `rimeweave.bedrockServer` 路径。F5 或侧边栏调试会构建基岩包，启动项目目录下的独立开发服务器，然后使用 Mojang 调试器连接脚本调试端口。结束调试时通过项目专属本地控制通道请求服务器退出。此流程目前尚未在真实 BDS 中验证。已有项目需要重新生成或手动添加对应的任务和启动配置。
+
+新项目还包含 Fabric 和 NeoForge 游戏调试配置。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；框架在项目目录下启动独立客户端，请在客户端中创建或进入独立世界，以便游戏加载脚本并连接 V8 调试协议。启动配置为连接预留五分钟。Fabric 已在真实游戏中验证 V8 协议断点，但 VS Code 中的 TypeScript 源码断点和 NeoForge 真实游戏仍待验证。停止调试会断开调试桥；请自行关闭客户端以正常保存世界。网易游戏内调试尚未接入。项目中的预览命令用于离线查看逻辑，不是游戏调试。热编译更新构建产物，游戏内重新加载取决于目标平台。
+
+</details>
+
+<details>
+<summary><strong>性能分析与引擎基准</strong></summary>
+
+`rimeweave profile 10000` 在 Node 中运行当前项目的模拟逻辑，统计回调次数、平均值、P95、最大耗时和桥接调用次数。`rimeweave benchmark 200` 使用固定的 Java QuickJS 工作负载，分别测试 0、1、20 名模拟玩家，每组预热 20 tick 后采样 200 tick，并输出启动耗时和每 tick 统计。这些测试不执行真实游戏服务器逻辑，不能代表游戏内的帧率或实际负载。侧边栏的“引擎基准”运行下面的引擎对比。
+
+`rimeweave benchmark-engines 200` 使用相同脚本和模拟玩家对比 JVM 中的 QuickJS 与 V8，分别启动三个独立进程、每个场景预热 100 tick，输出启动耗时、tick 耗时、桥接消息数和进程驻留内存采样。该内存值不是峰值，结果也不包含真实游戏及网络负载。
+
+</details>

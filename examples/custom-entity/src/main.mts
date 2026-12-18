@@ -1,4 +1,5 @@
 import { system, world } from "@dec-development/rimeweave/runtime";
+import "./entities.mts";
 
 const greeted = new Set<string>();
 system.runInterval(() => {

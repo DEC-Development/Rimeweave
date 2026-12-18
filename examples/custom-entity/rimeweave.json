@@ -6,6 +6,5 @@
   "mode": "runtime",
   "javaEngine": "v8",
   "entry": "src/main.mts",
-  "entities": "src/entities.mts",
   "targets": ["fabric", "neoforge", "bedrock"]
 }

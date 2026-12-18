@@ -10,13 +10,17 @@
     "./runtime": {
       "types": "./sdk/runtime.d.mts"
     },
-    "./entity": "./sdk/entity.mts"
+    "./entity": "./sdk/entity.mts",
+    "./particles": "./sdk/particles.mts",
+    "./block": "./sdk/block.mts",
+    "./item": "./sdk/item.mts"
   },
   "files": [
     "sdk",
     "lib",
     "examples/*/src/**",
     "examples/*/native/**",
+    "examples/*/assets/**",
     "examples/*/rimeweave.json",
     "examples/*/rimeweave.schema.json",
     "examples/*/tsconfig.json",
@@ -25,6 +29,7 @@
     "runtime/java/src",
     "runtime/java/licenses",
     "runtime/java/gradle",
+    "runtime/java/particles",
     "runtime/java-v8/src"
   ],
   "engines": {
@@ -33,7 +38,7 @@
   "scripts": {
     "build": "node lib/cli.mts build --project examples/rules",
     "dev": "node lib/cli.mts watch --project examples/rules",
-    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers",
+    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items",
     "test": "npm run check && node --test test/*.test.mts",
     "preview": "node lib/cli.mts preview --project examples/rules",
     "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && cd tools/vscode && vsce package --no-dependencies --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"

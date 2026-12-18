@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { Config } from "../project/types.mts";
 import type { Files } from "./artifacts.mts";
 import type { Target } from "../../sdk/index.mts";
+import { projectAssets } from "../project/assets.mts";
+import { uuid as packUuid } from "../platforms/bedrock/pack.mts";
 
 // Resource paths are relative to the mod JAR or the behavior pack root.
 export function resources(c: Config, target: Target, files: Files) {
@@ -20,17 +22,46 @@ export function resources(c: Config, target: Target, files: Files) {
         continue;
       }
       if (!entry.isFile()) throw Error("Unsupported resource " + src);
-      if (used.has(dest.toLowerCase())) throw Error("Duplicate resource: " + dest);
+      if (used.has(dest.toLowerCase())) {
+        if (!mergeContentResource(dest, src, files)) throw Error("Duplicate resource: " + dest);
+        continue;
+      }
       used.add(dest.toLowerCase());
       Object.defineProperty(files, dest, { value: readFileSync(src), enumerable: true });
     }
   }
+  const assets = projectAssets(c);
+  if (java && assets && !assets.legacy) {
+    const textures = join(assets.root, "textures");
+    if (existsSync(textures)) visit(textures, `assets/${c.id}/textures/`);
+  }
   if (!java) {
-    const dir = join(c.root, "native", "resource");
-    if (existsSync(dir)) {
-      const rp = JSON.parse(
-        readFileSync(join(dir, "manifest.json"), "utf8").replace(/^\uFEFF/, ""),
-      );
+    const resourcePrefix = target === "bedrock" ? c.id + "_RP/" : "resource_pack/";
+    if (assets || Object.keys(files).some((path) => path.startsWith(resourcePrefix))) {
+      const manifestPath = assets ? join(assets.root, "manifest.json") : undefined;
+      const existingManifest = manifestPath && existsSync(manifestPath);
+      if (assets?.legacy && !existingManifest)
+        throw Error("Legacy resource pack requires native/resource/manifest.json");
+      const versionParts = c.version.split(".").map(Number);
+      const rp = existingManifest
+        ? JSON.parse(readFileSync(manifestPath!, "utf8").replace(/^\uFEFF/, ""))
+        : {
+            format_version: 2,
+            header: {
+              name: c.name,
+              description: c.name,
+              uuid: packUuid(`rimeweave:${target}:${c.id}:resource-header`),
+              version: versionParts,
+              min_engine_version: target === "netease" ? [1, 19, 50] : [1, 21, 50],
+            },
+            modules: [
+              {
+                type: "resources",
+                uuid: packUuid(`rimeweave:${target}:${c.id}:resource-data`),
+                version: versionParts,
+              },
+            ],
+          };
       const uuid = rp.header?.uuid;
       const version = rp.header?.version;
       if (
@@ -52,11 +83,51 @@ export function resources(c: Config, target: Target, files: Files) {
         throw Error("Duplicate resource pack dependency");
       manifest.dependencies.push({ uuid, version });
       files[manifestKey] = JSON.stringify(manifest, null, 2);
-      visit(dir, target === "bedrock" ? c.id + "_RP/" : "resource_pack/");
+      if (assets) visit(assets.root, resourcePrefix);
+      if (!existingManifest) files[resourcePrefix + "manifest.json"] = JSON.stringify(rp, null, 2);
     }
   }
   for (const group of java ? ["java", target] : ["behavior", target]) {
     const dir = join(c.root, "native", group);
     if (existsSync(dir)) visit(dir, prefix);
   }
+}
+
+/** Merge the shared atlas/localization tables generated from declarations with authored assets. */
+function mergeContentResource(dest: string, src: string, files: Files): boolean {
+  if (typeof files[dest] !== "string") return false;
+  const atlas =
+    dest.endsWith("/textures/terrain_texture.json") || dest.endsWith("/textures/item_texture.json");
+  const blockTable = dest === "resource_pack/blocks.json";
+  const langJson = /^assets\/[^/]+\/lang\/en_us\.json$/.test(dest);
+  const langText = /^resource_pack\/texts\/(zh_CN|en_US)\.lang$/.test(dest);
+  if (!atlas && !blockTable && !langJson && !langText) return false;
+  const authored = readFileSync(src, "utf8").replace(/^\uFEFF/, "");
+  if (langText) {
+    const keys = new Set(authored.split(/\r?\n/).map((line) => line.split("=")[0]));
+    for (const line of String(files[dest]).trim().split("\n"))
+      if (keys.has(line.split("=")[0]))
+        throw Error("Duplicate localized name: " + line.split("=")[0]);
+    files[dest] = authored.trimEnd() + "\n" + files[dest];
+    return true;
+  }
+  const generated = JSON.parse(String(files[dest])),
+    existing = JSON.parse(authored);
+  const g = atlas ? generated.texture_data : generated,
+    e = atlas ? existing.texture_data : existing;
+  if (!g || !e || typeof g !== "object" || typeof e !== "object")
+    throw Error("Invalid resource table: " + dest);
+  for (const key of Object.keys(g)) {
+    if (blockTable && key === "format_version") continue;
+    if (Object.prototype.hasOwnProperty.call(e, key))
+      throw Error("Duplicate resource key: " + key + " in " + dest);
+  }
+  files[dest] = JSON.stringify(
+    atlas
+      ? { ...generated, ...existing, texture_data: { ...g, ...e } }
+      : { ...generated, ...existing },
+    null,
+    2,
+  );
+  return true;
 }

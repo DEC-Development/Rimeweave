@@ -13,10 +13,15 @@ import type { EntityDefinition } from "../../../sdk/entity.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
+import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
+import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
+import type { ContentDefinitions } from "../../compiler/content.mts";
+import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
   javaEntitySource,
   javaEntityImports,
   javaEntityEventsSource,
+  javaEntityTexture,
 } from "../java/entity-source.mts";
 
 /** Compile native NeoForge entity implementations using official mappings. */
@@ -25,9 +30,13 @@ export function applyNeoForgeEntities(
   entities: EntityDefinition[],
   files: Files,
   runtime: boolean,
+  particles: ParticleAsset[] = [],
+  content: ContentDefinitions = emptyContent,
 ): void {
-  if (!entities.length) return;
+  if (!entities.length && !particles.length && !hasContent(content)) return;
   for (const e of entities) {
+    if (e.client?.animations || e.client?.animate)
+      throw Error("Bedrock animation playback is not implemented for NeoForge: " + e.id);
     if (e.java?.model !== "pig")
       throw Error("NeoForge entity " + e.id + " needs java: { model: 'pig' }");
     if (
@@ -39,18 +48,23 @@ export function applyNeoForgeEntities(
       throw Error("Invalid Java texture resource location for " + e.id);
   }
   const pkg = "rimeweave.mod_" + c.id;
+  const contentSources = hasContent(content) ? javaContentSources(c,content,"neoforge") : undefined;
+  const particleSources = particles.length ? javaParticleSources(c.id, particles, "neoforge") : undefined;
   const path = pkg.replaceAll(".", "/");
   const key = createHash("sha256")
     .update(
       JSON.stringify({
         id: c.id,
         entities,
+        ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         runtime,
         sources: entities.map((entity, index) =>
           javaEntitySource(entity, "Entity" + index, c.id, true),
         ),
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
+        ...(particleSources ? { particleSources } : {}),
+        ...(contentSources ? { contentSources } : {}),
       }),
     )
     .digest("hex")
@@ -79,7 +93,14 @@ export function applyNeoForgeEntities(
       join(dir, "gradle.properties"),
       "org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=false\n",
     );
-    writeFileSync(join(src, "EntityEvents.java"), javaEntityEventsSource(c.id));
+    if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(src,name),source);
+    if (entities.length) writeFileSync(join(src, "EntityEvents.java"), javaEntityEventsSource(c.id));
+    if (particleSources) {
+      writeFileSync(join(src, "ParticleEffects.java"), particleSources.common);
+      writeFileSync(join(src, "ParticleEffectType.java"), particleSources.typeSource);
+      writeFileSync(join(src, "ClientParticles.java"), particleSources.client);
+      writeFileSync(join(src, "ParticleClient.java"), particleSources.runtime);
+    }
     const defs: string[] = [],
       attrs: string[] = [],
       renders: string[] = [],
@@ -93,12 +114,12 @@ export function applyNeoForgeEntities(
       attrs.push(`event.put(${field}.get(),${cl}.attributes().build());`);
       mobs.push(javaEntitySource(e, cl, c.id, true));
       renders.push(
-        `event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${e.java!.texture ?? "minecraft:textures/entity/pig/pig.png"}");}});`,
+        `event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${javaEntityTexture(c,e)}");}});`,
       );
     }
     writeFileSync(
       join(src, "Entry.java"),
-      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){Entities.register(bus);if(FMLEnvironment.dist==Dist.CLIENT) ClientEntities.register(bus);${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
+      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
     );
     writeFileSync(
       join(src, "Entities.java"),
@@ -133,6 +154,8 @@ export function applyNeoForgeEntities(
       throw Error("Duplicate generated class: " + key);
     files[key] = readFileSync(join(classes, name));
   }
+  javaParticleResources(particles, files);
+  javaContentResources(c,content,files);
 }
 
 function listClasses(dir: string): string[] {

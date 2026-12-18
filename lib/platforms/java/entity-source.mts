@@ -1,5 +1,20 @@
 import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { projectAssets } from "../../project/assets.mts";
+import type { Config } from "../../project/types.mts";
+
+/** Reuse the common entity texture when using a native Java renderer. */
+export function javaEntityTexture(c: Config, entity: EntityDefinition) {
+  if (entity.java?.texture) return entity.java.texture;
+  const assets=projectAssets(c), texture=entity.client?.texture;
+  if (assets && !assets.legacy && texture) {
+    const path=texture.endsWith(".png")?texture:texture+".png";
+    if (existsSync(join(assets.root,path))) return c.id+":"+path;
+  }
+  return "minecraft:textures/entity/pig/pig.png";
+}
 
 export const javaEntityImports = `
 import net.minecraft.world.entity.*;

@@ -7,16 +7,23 @@ import type { EntityDefinition } from "../../../sdk/entity.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
+import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
+import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
+import type { ContentDefinitions } from "../../compiler/content.mts";
+import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
   javaEntitySource,
   javaEntityImports,
   javaEntityEventsSource,
+  javaEntityTexture,
 } from "../java/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
-export function fabricEntities(c: Config, entities: EntityDefinition[]): Files {
-  if (!entities.length) return {};
+export function fabricEntities(c: Config, entities: EntityDefinition[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent): Files {
+  if (!entities.length && !particles.length && !hasContent(content)) return {};
   for (const entity of entities) {
+    if (entity.client?.animations || entity.client?.animate)
+      throw Error("Bedrock animation playback is not implemented for Fabric: " + entity.id);
     if (!entity.java || entity.java.model !== "pig")
       throw Error("Fabric entity " + entity.id + " needs java: { model: 'pig' } for its renderer");
     if (
@@ -28,15 +35,20 @@ export function fabricEntities(c: Config, entities: EntityDefinition[]): Files {
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
+  const contentSources = hasContent(content) ? javaContentSources(c,content,"fabric") : undefined;
+  const particleSources = particles.length ? javaParticleSources(c.id, particles, "fabric") : undefined;
   const packagePath = pkg.replaceAll(".", "/");
   const digest = createHash("sha256")
     .update(
       JSON.stringify({
         id: c.id,
         entities,
+        ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         sources: entities.map((entity, index) => javaEntitySource(entity, "Entity" + index, c.id)),
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
+        ...(particleSources ? { particleSources } : {}),
+        ...(contentSources ? { contentSources } : {}),
       }),
     )
     .digest("hex")
@@ -89,7 +101,16 @@ export function fabricEntities(c: Config, entities: EntityDefinition[]): Files {
     const renderers: string[] = [];
     const bridge = join(dir, "src", "main", "java", "rimeweave", "mod_" + c.id);
     mkdirSync(bridge, { recursive: true });
-    writeFileSync(join(bridge, "EntityEvents.java"), javaEntityEventsSource(c.id));
+    if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(bridge,name),source);
+    if (entities.length) writeFileSync(join(bridge, "EntityEvents.java"), javaEntityEventsSource(c.id));
+    if (particleSources) {
+      const clientBridge = join(dir, "src", "client", "java", "rimeweave", "mod_" + c.id);
+      mkdirSync(clientBridge, { recursive: true });
+      writeFileSync(join(bridge, "ParticleEffects.java"), particleSources.common);
+      writeFileSync(join(bridge, "ParticleEffectType.java"), particleSources.typeSource);
+      writeFileSync(join(clientBridge, "ClientParticles.java"), particleSources.client);
+      writeFileSync(join(clientBridge, "ParticleClient.java"), particleSources.runtime);
+    }
     for (const [index, e] of entities.entries()) {
       const clazz = "Entity" + index,
         constant = "TYPE_" + index;
@@ -103,18 +124,18 @@ export function fabricEntities(c: Config, entities: EntityDefinition[]): Files {
       attributes.push(
         `FabricDefaultAttributeRegistry.register(${constant},${clazz}.attributes());`,
       );
-      const texture = e.java!.texture ?? "minecraft:textures/entity/pig/pig.png";
+      const texture = javaEntityTexture(c,e);
       renderers.push(
         `EntityRendererRegistry.register(EntityInit.${constant}, context -> new MobRenderer<${clazz},PigModel<${clazz}>>(context,new PigModel<>(context.bakeLayer(ModelLayers.PIG)),.5f) { @Override public ResourceLocation getTextureLocation(${clazz} entity){return ResourceLocation.parse("${texture}");} });`,
       );
     }
     writeFileSync(
       join(main, "EntityInit.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${attributes.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
     );
     writeFileSync(
       join(client, "EntityClient.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${renderers.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
     );
     const args = [
       "-classpath",
@@ -135,7 +156,10 @@ export function fabricEntities(c: Config, entities: EntityDefinition[]): Files {
   for (const [name, bytes] of Object.entries(unzipSync(readFileSync(artifact))))
     if (
       (name.startsWith(packagePath + "/") ||
-        name.startsWith("rimeweave/mod_" + c.id + "/EntityEvents")) &&
+        name.startsWith("rimeweave/mod_" + c.id + "/EntityEvents") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/Content") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/Particle") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/ClientParticles")) &&
       name.endsWith(".class")
     )
       out[name] = bytes;
@@ -150,9 +174,11 @@ export function applyFabricEntities(
   entities: EntityDefinition[],
   files: Files,
   generated?: Files,
+  particles: ParticleAsset[] = [],
+  content: ContentDefinitions = emptyContent,
 ): void {
-  if (!entities.length) return;
-  const artifacts = generated ?? fabricEntities(c, entities);
+  if (!entities.length && !particles.length && !hasContent(content)) return;
+  const artifacts = generated ?? fabricEntities(c, entities, particles,content);
   for (const [path, bytes] of Object.entries(artifacts)) {
     if (Object.keys(files).some((key) => key.toLowerCase() === path.toLowerCase()))
       throw Error("Duplicate generated class: " + path);
@@ -164,4 +190,6 @@ export function applyFabricEntities(
   metadata.entrypoints.client.push(`rimeweave.generated_${c.id}.EntityClient`);
   metadata.depends["fabric-api"] = ">=0.116.12+1.21.1";
   files["fabric.mod.json"] = JSON.stringify(metadata, null, 2);
+  javaParticleResources(particles, files);
+  javaContentResources(c,content,files);
 }

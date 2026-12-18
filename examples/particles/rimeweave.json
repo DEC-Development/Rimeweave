@@ -1,0 +1,10 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "particles_demo",
+  "name": "Snowstorm 粒子示例",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "javaEngine": "v8",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

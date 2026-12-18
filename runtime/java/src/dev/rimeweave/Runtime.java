@@ -5,6 +5,8 @@ import io.github.stefanrichterhuber.quickjswasmjava.QuickJSRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -22,29 +24,43 @@ public final class Runtime implements AutoCloseable {
     public interface Host {
         List<? extends Player> players();
         void sendMessage(String message);
+        default Player player(String id) {
+            for (Player player : players()) if (player.id().equals(id)) return player;
+            throw new IllegalStateException("Player no longer online: " + id);
+        }
         default Map<String,String> spawnEntity(String type, Map<String,Object> location) {
             throw new UnsupportedOperationException("Entity spawn is unavailable in this host");
         }
+        default boolean supportsEvent(String name) { return name.equals("system.tick"); }
+        default void spawnParticle(String effect, Map<String,Object> location) { throw new UnsupportedOperationException("Particle spawning unavailable in this host"); }
         default List<String> entityIds(String type) { throw new UnsupportedOperationException("Entity query unavailable"); }
         default String entityState(String id) { throw new UnsupportedOperationException("Entity state unavailable"); }
         default List<String> entityEvents(String id) { throw new UnsupportedOperationException("Entity events unavailable"); }
         default void watchEntityEvents(String type, boolean enabled) { throw new UnsupportedOperationException("Entity events unavailable"); }
+        default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
+        default void watchContentEvents(boolean enabled) {throw new UnsupportedOperationException("Content events unavailable");}
         default void triggerEntityEvent(String id, String event) { throw new UnsupportedOperationException("Entity events unavailable"); }
     }
     private final QuickJSRuntime engine;
     private final QuickJSContext context;
     private final Host host;
+    private final Set<String> watchedEvents = new HashSet<>();
 
     public Runtime(Host host, String source) {
         this.host = host;
         engine = new QuickJSRuntime();
         context = engine.createContext();
+        context.setGlobal("__rwSupportsEvent", (Function<String,Boolean>) host::supportsEvent);
+        context.setGlobal("__rwWatchEvent", (BiConsumer<String,Boolean>) (name,enabled) -> { if(enabled) watchedEvents.add(name); else watchedEvents.remove(name); });
         context.setGlobal("__rwSend", (Consumer<String>) host::sendMessage);
         context.setGlobal("__rwSpawn", (BiFunction<String, Map<String,Object>, Map<String,String>>) host::spawnEntity);
+        context.setGlobal("__rwParticle", (BiConsumer<String,Map<String,Object>>) host::spawnParticle);
         context.setGlobal("__rwEntities", (Function<String,List<String>>) host::entityIds);
         context.setGlobal("__rwEntityState", (Function<String,String>) host::entityState);
         context.setGlobal("__rwEntityEvents", (Function<String,List<String>>) host::entityEvents);
         context.setGlobal("__rwWatchEntityEvents", (BiConsumer<String,Boolean>) host::watchEntityEvents);
+        context.setGlobal("__rwContentEvents", (Supplier<List<String>>) host::contentEvents);
+        context.setGlobal("__rwWatchContentEvents", (Consumer<Boolean>) host::watchContentEvents);
         context.setGlobal("__rwEntityEvent", (BiConsumer<String,String>) host::triggerEntityEvent);
         context.setGlobal("__rwPlayers", (Supplier<List<Map<String, String>>>) () -> {
             List<Map<String, String>> result = new ArrayList<>();
@@ -65,10 +81,14 @@ public final class Runtime implements AutoCloseable {
                     triggerEvent(event) { __rwEntityEvent(id,event.includes(':')?event:typeId.split(':')[0]+':'+event); }
                   }; }
                   globalThis.__rimeweaveNative = {
+                    events: {supports: name => __rwSupportsEvent(name), watch: (name,enabled) => __rwWatchEvent(name,enabled)},
                     world: {
                       sendMessage(message) { __rwSend(message); },
+                      spawnParticle(effect, location, variables) { __rwParticle(effect, {...location,variables:JSON.stringify(variables)}); },
                       spawnEntity(type, location) { const value=__rwSpawn(type, location); return entity(value.id,value.typeId); },
                       getEntities(type) { return __rwEntities(type).map(id=>entity(id,type)); },
+                      __contentEvents(){return __rwContentEvents();},
+                      __watchContentEvents(enabled){__rwWatchContentEvents(enabled);},
                       __entityEvents(id) { return __rwEntityEvents(id); },
                       __watchEntityEvents(type,enabled) { __rwWatchEntityEvents(type,enabled); },
                       getPlayers() {
@@ -109,10 +129,16 @@ public final class Runtime implements AutoCloseable {
         }
     }
     private Player player(String id) {
-        return host.players().stream().filter(p -> p.id().equals(id)).findFirst()
-            .orElseThrow(() -> new IllegalStateException("Player no longer online: " + id));
+        return host.player(id);
+    }
+    public boolean watches(String name) { return watchedEvents.contains(name); }
+    public boolean dispatch(String name, String payload) {
+        if (!watchedEvents.contains(name)) return false;
+        try { return Boolean.TRUE.equals(context.invoke("__rimeweaveDispatch", name, payload)); }
+        catch (NoSuchMethodException e) { throw new IllegalStateException(e); }
     }
     public void tick() {
+        dispatch("system.tick", "");
         try {
             context.invoke("__rimeweaveTick");
             while (context.poll()) {}

@@ -21,7 +21,35 @@ test("Java runtime executes compiled TypeScript through loader events and native
     const entry = join(root, "src", "main.mts");
     writeFileSync(
       entry,
-      `import {world, system, entities} from "@dec-development/rimeweave/runtime";
+      `import {world, system, entities, events, particles, __content} from "@dec-development/rimeweave/runtime";
+events.player.join.subscribe(({player}) => world.getPlayers()[0].runCommand("say joined " + player.id));
+events.on("player.leave", ({player}) => world.getPlayers()[0].runCommand("say left " + player.id));
+events.item.use.before.subscribe(event=>{
+  if(event.item.typeId!=="minecraft:stick"||event.item.count!==2)throw Error("item snapshot");
+  event.cancel();
+});
+events.block.interact.before.subscribe(event=>{
+  if(event.block.typeId!=="minecraft:stone")throw Error("interact snapshot");
+  event.cancel();
+});
+events.block.break.before.subscribe(event => {
+  if(event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "minecraft:overworld" || event.block.x !== 3 || event.block.y !== 64 || event.block.z !== -5) throw Error("block snapshot: " + JSON.stringify(event));
+  event.cancel();
+});
+if(events.block.break.after.supported) events.block.break.after.subscribe(() => world.getPlayers()[0].runCommand("say broken"));
+__content.block({id:"frost",texture:"textures/block/frost",events:{onPlace({block,previousTypeId}){
+  if (block.typeId !== "mock:frost" || previousTypeId !== "minecraft:air")throw Error("content block snapshot");
+  world.getPlayers()[0].runCommand("say frost placed");
+}}});
+__content.item({id:"wand",texture:"textures/item/wand",events:{onUse({item,player}){
+  if(item.count!==1 || player.name!=="Alex")throw Error("content item snapshot");
+  world.getPlayers()[0].runCommand("say wand used");
+}}});
+let ticks = 0;
+const stopTick = events.system.tick.subscribe(({tick}) => {
+  if(tick !== ++ticks) throw Error("event tick");
+  if(tick === 2) stopTick();
+});
 entities.bind("mock:probe", () => ({ onEvent(event) {
   if(event!=="mock:go")throw Error("event routing");
   world.getPlayers()[0].runCommand("say entity event");
@@ -31,7 +59,7 @@ const handle = system.runInterval(() => {
   count++;
   for (const player of world.getPlayers()) {
     player.sendMessage(player.name + ":" + count);
-    if (count === 2) { const spawned=world.spawnEntity("mock:probe", {dimension:"end",x:1,y:2,z:3});
+    if (count === 2) { particles.spawn("mock:snow", {dimension:"end",x:1,y:2,z:3}, {scale:2.5}); const spawned=world.spawnEntity("mock:probe", {dimension:"end",x:1,y:2,z:3});
       if(spawned.id!=="00000000-0000-0000-0000-000000000001" || spawned.typeId!=="mock:probe") throw Error("spawn response");
       const queried=world.getEntities("mock:probe");
       if(queried.length!==1||queried[0].id!==spawned.id||spawned.state!=="idle")throw Error("entity query");

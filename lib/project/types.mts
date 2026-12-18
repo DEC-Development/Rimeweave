@@ -3,6 +3,7 @@ export interface Config {
   mode?: "runtime" | "rules";
   javaEngine?: "quickjs" | "v8";
   entities?: string;
+  particles?: string;
   root: string;
   entry: string;
   name: string;
