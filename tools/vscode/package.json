@@ -2,7 +2,7 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Minecraft 模组规则预览、调试与跨平台构建",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -18,8 +18,9 @@
     "views": {
       "rimeweave-explorer": [
         {
-          "id": "rimeweave",
-          "name": "开发工具"
+          "type": "webview",
+          "id": "rimeweave.sidebar",
+          "name": "开发与调试"
         }
       ]
     },
@@ -110,6 +111,22 @@
             }
           }
         ]
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "rimeweave",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        }
       }
     ]
   },

@@ -74,6 +74,20 @@ export const welcome = defineFeature(({ firstSeen }) => {
 });
 `,
     );
+  json(".vscode/tasks.json", {
+    version: "2.0.0",
+    tasks: [
+      {
+        label: "Rimeweave: 构建项目",
+        type: "process",
+        command: "node",
+        args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "build"],
+        options: { cwd: "${workspaceFolder}" },
+        group: { kind: "build", isDefault: true },
+        problemMatcher: "$tsc",
+      },
+    ],
+  });
   json(".vscode/launch.json", {
     version: "0.2.0",
     configurations: [
@@ -82,6 +96,7 @@ export const welcome = defineFeature(({ firstSeen }) => {
         type: "node",
         request: "launch",
         rimeweave: true,
+        preLaunchTask: "Rimeweave: 构建项目",
         cwd: "${workspaceFolder}",
         program: "${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts",
         args: ["preview"],

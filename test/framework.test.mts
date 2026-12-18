@@ -176,6 +176,10 @@ test("scaffolding generates an independent module and refuses to overwrite it", 
     const launch = JSON.parse(readFileSync(join(dir, ".vscode", "launch.json"), "utf8"));
     assert.equal(launch.configurations[0].rimeweave, true);
     assert.equal(launch.configurations[0].cwd, "${workspaceFolder}");
+    const tasks = JSON.parse(readFileSync(join(dir, ".vscode", "tasks.json"), "utf8"));
+    assert.equal(launch.configurations[0].preLaunchTask, tasks.tasks[0].label);
+    assert.equal(tasks.tasks[0].type, "process");
+    assert.deepEqual(tasks.tasks[0].args.slice(-1), ["build"]);
     execFileSync(
       process.execPath,
       [process.env.npm_execpath!, "install", "--offline", "--no-audit", "--no-fund"],

@@ -1,5 +1,6 @@
-import { openDashboard } from "./dashboard.mts";
+import { Sidebar } from "./sidebar.mts";
 import { createProject } from "./create.mts";
+import { buildBeforeDebug } from "./build-before-debug.mts";
 import * as vscode from "vscode";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -101,29 +102,19 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.debug.registerDebugConfigurationProvider("pwa-node", debugProvider),
   );
-  const provider: vscode.TreeDataProvider<vscode.TreeItem> = {
-    getTreeItem: (item) => item,
-    getChildren: () =>
-      commands.map(([id, title, icon]) => {
-        const item = new vscode.TreeItem(title);
-        item.iconPath = new vscode.ThemeIcon(icon);
-        item.command = { command: "rimeweave." + id, title };
-        return item;
-      }),
-  };
-  context.subscriptions.push(vscode.window.registerTreeDataProvider("rimeweave", provider));
-  void vscode.workspace
-    .findFiles("**/rimeweave.json", "**/{node_modules,dist,.rimeweave}/**", 1)
-    .then((files) => {
-      if (files.length && vscode.workspace.isTrusted) openDashboard(context);
-    });
+  const sidebar = new Sidebar(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider("rimeweave.sidebar", sidebar, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+  );
   for (const [id] of commands)
     context.subscriptions.push(
       vscode.commands.registerCommand(
         "rimeweave." + id,
-        async (selectedFile?: vscode.Uri, selectedTarget?: string) => {
+        async (selectedFile?: vscode.Uri, selectedTarget?: string, selectedLaunchName?: string) => {
           if (!vscode.workspace.isTrusted) return;
-          if (id === "dashboard") return openDashboard(context);
+          if (id === "dashboard") return vscode.commands.executeCommand("rimeweave.sidebar.focus");
           if (id === "create") return createProject();
           const configs = await vscode.workspace.findFiles(
             "**/rimeweave.json",
@@ -160,6 +151,34 @@ export function activate(context: vscode.ExtensionContext) {
             return vscode.window.showErrorMessage("请先在项目中运行 npm install");
           const program = realpathSync(cli);
           if (id === "debug") {
+            if (folder && join(folder.uri.fsPath, ".") === join(cwd, ".")) {
+              const configurations = vscode.workspace
+                .getConfiguration("launch", folder.uri)
+                .get<vscode.DebugConfiguration[]>("configurations", []);
+              const configured = configurations.find(
+                (item) =>
+                  typeof item.name === "string" &&
+                  (selectedLaunchName ? item.name === selectedLaunchName : item.rimeweave === true),
+              );
+              if (configured) {
+                if (
+                  configured.preLaunchTask !== "Rimeweave: 构建项目" &&
+                  !(await buildBeforeDebug(folder, cwd, program))
+                )
+                  return;
+                await vscode.debug.startDebugging(folder, configured.name);
+                return;
+              }
+              if (selectedLaunchName) {
+                void vscode.window.showErrorMessage("找不到启动配置：" + selectedLaunchName);
+                return;
+              }
+            }
+            if (selectedLaunchName) {
+              void vscode.window.showErrorMessage("请将该项目目录加入工作区后选择启动配置。");
+              return;
+            }
+            if (!(await buildBeforeDebug(folder, cwd, program))) return;
             await vscode.debug.startDebugging(folder, {
               name: "Rimeweave · 断点调试",
               type: "node",
