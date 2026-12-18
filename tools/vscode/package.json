@@ -1,0 +1,60 @@
+{
+  "name": "rimeweave",
+  "displayName": "Rimeweave · 霜织",
+  "description": "Minecraft 模组规则预览、调试与跨平台构建",
+  "version": "0.1.0",
+  "publisher": "dec-development",
+  "repository": "https://github.com/DEC-Development/Rimeweave",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./dist/extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "rimeweave",
+          "name": "Rimeweave · 霜织",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "rimeweave.debug",
+        "category": "Rimeweave",
+        "title": "断点调试规则"
+      },
+      {
+        "command": "rimeweave.preview",
+        "category": "Rimeweave",
+        "title": "预览玩家动作"
+      },
+      {
+        "command": "rimeweave.watch",
+        "category": "Rimeweave",
+        "title": "启动热编译"
+      },
+      {
+        "command": "rimeweave.build",
+        "category": "Rimeweave",
+        "title": "构建安装包"
+      },
+      {
+        "command": "rimeweave.config",
+        "category": "Rimeweave",
+        "title": "编辑项目配置"
+      },
+      {
+        "command": "rimeweave.check",
+        "category": "Rimeweave",
+        "title": "检查项目"
+      }
+    ]
+  }
+}

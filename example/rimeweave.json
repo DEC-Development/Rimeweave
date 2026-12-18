@@ -1,0 +1,8 @@
+{
+  "$schema": "./rimeweave.schema.json",
+  "id": "winter_demo",
+  "name": "冬之纪行诗 · 示例",
+  "version": "1.0.0",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock", "netease"]
+}

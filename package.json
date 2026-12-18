@@ -1,0 +1,42 @@
+{
+  "name": "@dec-development/rimeweave",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "rimeweave": "./lib/cli.mts"
+  },
+  "exports": {
+    ".": "./sdk/index.mts"
+  },
+  "files": [
+    "sdk",
+    "lib",
+    "example/src",
+    "example/rimeweave.json",
+    "example/rimeweave.schema.json",
+    "example/tsconfig.json"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "node lib/cli.mts build --project example",
+    "dev": "node lib/cli.mts watch --project example",
+    "check": "tsc && tsc -p example",
+    "test": "npm run check && node --test test/*.test.mts",
+    "preview": "node lib/cli.mts preview --project example",
+    "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && cd tools/vscode && vsce package --no-dependencies --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
+  },
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "esbuild": "^0.25.12",
+    "fflate": "^0.8.2",
+    "typescript": "~5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^3.9.2",
+    "prettier": "^3.6.2"
+  }
+}
