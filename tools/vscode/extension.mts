@@ -19,14 +19,88 @@ const commands = [
 ] as const;
 
 export function activate(context: vscode.ExtensionContext) {
-  function cleanDebugBundle(cwd:string, token:string) {
+  const activeTokens = new Set<string>();
+  context.subscriptions.push(
+    vscode.debug.onDidStartDebugSession((session) => {
+      const token = session.configuration.env?.RIMEWEAVE_DEBUG_SESSION;
+      if (typeof token === "string") activeTokens.add(token);
+    }),
+  );
+  function cleanDebugBundle(cwd: string, token: string) {
     if (!/^[a-f0-9]{32}$/.test(token)) return;
-    for (const prefix of ["entry", "preview"]) rmSync(join(cwd,".rimeweave",prefix+"-"+token+".cjs"),{force:true});
+    for (const prefix of ["entry", "preview"])
+      rmSync(join(cwd, ".rimeweave", prefix + "-" + token + ".cjs"), { force: true });
   }
-  context.subscriptions.push(vscode.debug.onDidTerminateDebugSession(session => {
-    const cwd=session.configuration.cwd, token=session.configuration.env?.RIMEWEAVE_DEBUG_SESSION;
-    if(typeof cwd==="string" && typeof token==="string")cleanDebugBundle(cwd,token);
-  }));
+  context.subscriptions.push(
+    vscode.debug.onDidTerminateDebugSession((session) => {
+      const cwd = session.configuration.cwd,
+        token = session.configuration.env?.RIMEWEAVE_DEBUG_SESSION;
+      if (typeof cwd === "string" && typeof token === "string") {
+        activeTokens.delete(token);
+        cleanDebugBundle(cwd, token);
+      }
+    }),
+  );
+  const debugProvider: vscode.DebugConfigurationProvider = {
+    resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
+      if (config.rimeweave !== true || config.__rimeweavePrepared === true) return config;
+      if (!vscode.workspace.isTrusted) return undefined;
+      const cwd = typeof config.cwd === "string" ? config.cwd : folder?.uri.fsPath;
+      if (!cwd || !existsSync(join(cwd, "rimeweave.json"))) {
+        void vscode.window.showErrorMessage("Rimeweave 调试需要有效的项目 cwd 和 rimeweave.json");
+        return undefined;
+      }
+      const local = join(cwd, "node_modules", "@dec-development", "rimeweave", "lib", "cli.mts");
+      const example = join(cwd, "..", "lib", "cli.mts");
+      const cli = existsSync(local)
+        ? local
+        : folder && join(folder.uri.fsPath, "example") === cwd && existsSync(example)
+          ? example
+          : undefined;
+      if (!cli) {
+        void vscode.window.showErrorMessage("请先在项目中运行 npm install");
+        return undefined;
+      }
+      const program = realpathSync(cli);
+      const token = randomBytes(16).toString("hex");
+      const env = { ...process.env, ...(config.env ?? {}), RIMEWEAVE_DEBUG_SESSION: token };
+      const prep = spawnSync("node", [program, "prepare-debug"], { cwd, env, encoding: "utf8" });
+      if (prep.status !== 0) {
+        cleanDebugBundle(cwd, token);
+        void vscode.window.showErrorMessage(
+          "调试准备失败：" + (prep.stderr || prep.error?.message || "未知错误"),
+        );
+        return undefined;
+      }
+      // A cancelled launch has no termination event, so remove its bundle if no session starts.
+      const timeout = setTimeout(() => {
+        if (!activeTokens.has(token)) cleanDebugBundle(cwd, token);
+      }, 30000);
+      timeout.unref();
+      return {
+        ...config,
+        __rimeweavePrepared: true,
+        request: "launch",
+        program,
+        cwd,
+        args: Array.isArray(config.args) ? config.args : ["preview"],
+        env: { ...(config.env ?? {}), RIMEWEAVE_DEBUG_SESSION: token },
+        sourceMaps: true,
+        pauseForSourceMap: true,
+        runtimeSourcemapPausePatterns: [join(cwd, ".rimeweave", "*.cjs").replaceAll("\\", "/")],
+        outFiles: [join(cwd, ".rimeweave", "**", "*.cjs").replaceAll("\\", "/")],
+        resolveSourceMapLocations: [cwd.replaceAll("\\", "/") + "/**"],
+        skipFiles: config.skipFiles ?? ["<node_internals>/**"],
+        console: config.console ?? "internalConsole",
+      };
+    },
+  };
+  context.subscriptions.push(
+    vscode.debug.registerDebugConfigurationProvider("node", debugProvider),
+  );
+  context.subscriptions.push(
+    vscode.debug.registerDebugConfigurationProvider("pwa-node", debugProvider),
+  );
   const provider: vscode.TreeDataProvider<vscode.TreeItem> = {
     getTreeItem: (item) => item,
     getChildren: () =>
@@ -38,79 +112,87 @@ export function activate(context: vscode.ExtensionContext) {
       }),
   };
   context.subscriptions.push(vscode.window.registerTreeDataProvider("rimeweave", provider));
-  void vscode.workspace.findFiles("**/rimeweave.json", "**/{node_modules,dist,.rimeweave}/**", 1).then(files => { if(files.length && vscode.workspace.isTrusted) openDashboard(context); });
+  void vscode.workspace
+    .findFiles("**/rimeweave.json", "**/{node_modules,dist,.rimeweave}/**", 1)
+    .then((files) => {
+      if (files.length && vscode.workspace.isTrusted) openDashboard(context);
+    });
   for (const [id] of commands)
     context.subscriptions.push(
-      vscode.commands.registerCommand("rimeweave." + id, async (selectedFile?: vscode.Uri, selectedTarget?: string) => {
-        if (!vscode.workspace.isTrusted) return;
-        if (id === "dashboard") return openDashboard(context);
-        if (id === "create") return createProject();
-        const configs = await vscode.workspace.findFiles(
-          "**/rimeweave.json",
-          "**/{node_modules,dist,.rimeweave}/**",
-        );
-        if (!configs.length) return vscode.window.showWarningMessage("未找到 rimeweave.json");
-        const file =
-          selectedFile ?? (configs.length === 1
-            ? configs[0]
-            : (
-                await vscode.window.showQuickPick(
-                  configs.map((uri) => ({ label: vscode.workspace.asRelativePath(uri), uri })),
-                )
-              )?.uri);
-        if (!file) return;
-        if (id === "config") return vscode.window.showTextDocument(file);
-        const folder = vscode.workspace.getWorkspaceFolder(file);
-        const cwd = join(file.fsPath, "..");
-        const local = join(cwd, "node_modules", "@dec-development", "rimeweave", "lib", "cli.mts");
-        const sdk = join(cwd, "..", "lib", "cli.mts");
-        const cli =
-          existsSync(local) || !folder || join(folder.uri.fsPath, "example") !== cwd ? local : sdk;
-        if (!existsSync(cli)) return vscode.window.showErrorMessage("请先在项目中运行 npm install");
-        const program = realpathSync(cli);
-        if (id === "debug") {
-          const session = randomBytes(16).toString("hex");
-          const env = {...process.env,RIMEWEAVE_DEBUG_SESSION:session};
-          const prep=spawnSync("node",[program,"prepare-debug"],{cwd,env,encoding:"utf8"});
-          if(prep.status!==0) {cleanDebugBundle(cwd,session);return vscode.window.showErrorMessage("调试准备失败："+(prep.stderr||prep.error?.message||"未知错误"));}
-          const started=await vscode.debug.startDebugging(folder, {
-            name: "Rimeweave · 断点调试",
-            type: "node",
-            request: "launch",
-            program,
-            cwd,
-            args: ["preview"],
-            env: {RIMEWEAVE_DEBUG_SESSION:session},
-            sourceMaps: true,
-            pauseForSourceMap: true,
-            runtimeSourcemapPausePatterns: [join(cwd, ".rimeweave", "*.cjs").replaceAll("\\", "/")],
-            outFiles: [join(cwd, ".rimeweave", "**", "*.cjs").replaceAll("\\", "/")],
-            resolveSourceMapLocations: [cwd.replaceAll("\\", "/") + "/**"],
-            skipFiles: ["<node_internals>/**"],
-            console: "internalConsole",
-          });
-          if(!started)cleanDebugBundle(cwd,session);
-          return;
-        }
-        const args = [program, id];
-        if (id === "watch" || id === "build") {
-          const target = selectedTarget ?? await vscode.window.showQuickPick(
-            ["按项目配置", "fabric", "neoforge", "bedrock", "netease"],
-            { title: "选择构建目标" },
+      vscode.commands.registerCommand(
+        "rimeweave." + id,
+        async (selectedFile?: vscode.Uri, selectedTarget?: string) => {
+          if (!vscode.workspace.isTrusted) return;
+          if (id === "dashboard") return openDashboard(context);
+          if (id === "create") return createProject();
+          const configs = await vscode.workspace.findFiles(
+            "**/rimeweave.json",
+            "**/{node_modules,dist,.rimeweave}/**",
           );
-          if (!target) return;
-          if (target !== "按项目配置") args.push(target);
-        }
-        const task = new vscode.Task(
-          { type: "rimeweave", id },
-          folder ?? vscode.TaskScope.Workspace,
-          id,
-          "Rimeweave",
-          new vscode.ProcessExecution("node", args, { cwd }),
-          ["$tsc"],
-        );
-        task.isBackground = id === "watch";
-        await vscode.tasks.executeTask(task);
-      }),
+          if (!configs.length) return vscode.window.showWarningMessage("未找到 rimeweave.json");
+          const file =
+            selectedFile ??
+            (configs.length === 1
+              ? configs[0]
+              : (
+                  await vscode.window.showQuickPick(
+                    configs.map((uri) => ({ label: vscode.workspace.asRelativePath(uri), uri })),
+                  )
+                )?.uri);
+          if (!file) return;
+          if (id === "config") return vscode.window.showTextDocument(file);
+          const folder = vscode.workspace.getWorkspaceFolder(file);
+          const cwd = join(file.fsPath, "..");
+          const local = join(
+            cwd,
+            "node_modules",
+            "@dec-development",
+            "rimeweave",
+            "lib",
+            "cli.mts",
+          );
+          const sdk = join(cwd, "..", "lib", "cli.mts");
+          const cli =
+            existsSync(local) || !folder || join(folder.uri.fsPath, "example") !== cwd
+              ? local
+              : sdk;
+          if (!existsSync(cli))
+            return vscode.window.showErrorMessage("请先在项目中运行 npm install");
+          const program = realpathSync(cli);
+          if (id === "debug") {
+            await vscode.debug.startDebugging(folder, {
+              name: "Rimeweave · 断点调试",
+              type: "node",
+              request: "launch",
+              rimeweave: true,
+              cwd,
+              program,
+              args: ["preview"],
+            });
+            return;
+          }
+          const args = [program, id];
+          if (id === "watch" || id === "build") {
+            const target =
+              selectedTarget ??
+              (await vscode.window.showQuickPick(
+                ["按项目配置", "fabric", "neoforge", "bedrock", "netease"],
+                { title: "选择构建目标" },
+              ));
+            if (!target) return;
+            if (target !== "按项目配置") args.push(target);
+          }
+          const task = new vscode.Task(
+            { type: "rimeweave", id },
+            folder ?? vscode.TaskScope.Workspace,
+            id,
+            "Rimeweave",
+            new vscode.ProcessExecution("node", args, { cwd }),
+            ["$tsc"],
+          );
+          task.isBackground = id === "watch";
+          await vscode.tasks.executeTask(task);
+        },
+      ),
     );
 }

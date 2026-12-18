@@ -173,6 +173,9 @@ test("scaffolding generates an independent module and refuses to overwrite it", 
     const dir = join(root, "SkyGarden");
     create(dir, undefined, true);
     assert.equal(config(dir).id, "sky_garden");
+    const launch = JSON.parse(readFileSync(join(dir, ".vscode", "launch.json"), "utf8"));
+    assert.equal(launch.configurations[0].rimeweave, true);
+    assert.equal(launch.configurations[0].cwd, "${workspaceFolder}");
     execFileSync(
       process.execPath,
       [process.env.npm_execpath!, "install", "--offline", "--no-audit", "--no-fund"],

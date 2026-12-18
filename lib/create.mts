@@ -16,6 +16,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
   mkdirSync(dir);
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "native"));
+  mkdirSync(join(dir, ".vscode"));
   const json = (file: string, data: object) =>
     writeFileSync(join(dir, file), JSON.stringify(data, null, 2) + "\n");
   for (const file of ["tsconfig.json", "rimeweave.schema.json"])
@@ -73,6 +74,20 @@ export const welcome = defineFeature(({ firstSeen }) => {
 });
 `,
     );
+  json(".vscode/launch.json", {
+    version: "0.2.0",
+    configurations: [
+      {
+        name: "Rimeweave: 模拟调试",
+        type: "node",
+        request: "launch",
+        rimeweave: true,
+        cwd: "${workspaceFolder}",
+        program: "${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts",
+        args: ["preview"],
+      },
+    ],
+  });
   writeFileSync(join(dir, ".gitignore"), "node_modules/\ndist/\n.rimeweave/\n");
   console.log("Created " + dir + "\nRun npm install, then npm run dev in that directory.");
 }

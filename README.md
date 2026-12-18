@@ -50,7 +50,7 @@ Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1
 
 `npm run dev` 保存后重新构建。`npm run check` 检查 TypeScript。`npm run preview -- 300` 以单名模拟玩家运行 300 tick，模拟消息和命令。基岩的直接原生导入需要游戏环境，不能用这个模拟器执行。`npm run debug` 使用 Node Inspector 调试模拟器和项目源码。
 
-在 SDK 根目录运行 `npm run extension`，然后在 VS Code 中选择“从 VSIX 安装”并安装 `dist/rimeweave.vsix`。活动栏中的 Rimeweave 工作台提供创建项目、构建、热编译、模拟运行、调试和编辑配置。模拟器断点并非游戏进程断点。热编译更新构建产物，游戏内重新加载取决于目标平台。
+在 SDK 根目录运行 `npm run extension`，然后在 VS Code 中选择“从 VSIX 安装”并安装 `dist/rimeweave.vsix`。活动栏中的 Rimeweave 工作台提供创建项目、构建、热编译、模拟运行、调试和编辑配置。脚手架生成的 `.vscode/launch.json` 包含“Rimeweave: 模拟调试”，安装扩展并打开项目后可在“运行和调试”中选择它，按 F5 启动，工作台按钮使用相同配置。模拟器断点并非游戏进程断点。热编译更新构建产物，游戏内重新加载取决于目标平台。
 
 ## 开发状态
 

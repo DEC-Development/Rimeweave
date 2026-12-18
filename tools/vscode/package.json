@@ -2,7 +2,7 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Minecraft 模组规则预览、调试与跨平台构建",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -78,9 +78,44 @@
           "icon": "icon.svg"
         }
       ]
-    }
+    },
+    "debuggers": [
+      {
+        "type": "node",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "rimeweave": {
+                "type": "boolean",
+                "description": "使用 Rimeweave 模拟器调试项目",
+                "default": false
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Rimeweave: 模拟调试",
+            "description": "在 Node 模拟器中调试 Rimeweave 项目",
+            "body": {
+              "name": "Rimeweave: 模拟调试",
+              "type": "node",
+              "request": "launch",
+              "rimeweave": true,
+              "cwd": "${workspaceFolder}",
+              "program": "${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts",
+              "args": [
+                "preview"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onDebugResolve:node",
+    "onDebugResolve:pwa-node"
   ]
 }
