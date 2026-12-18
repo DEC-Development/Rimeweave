@@ -1,0 +1,13 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_workshop",
+  "name": "Winter Workshop",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/main.mts",
+  "targets": [
+    "fabric",
+    "neoforge",
+    "bedrock"
+  ]
+}

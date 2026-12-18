@@ -1,0 +1,289 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type {
+  AnimationEffect,
+  AnimationPose,
+  AnimationPredicate,
+  EntityMaterial,
+  EntityRenderLayer,
+  ModelLocator,
+  VisualVector,
+} from "../../../sdk/entity-visuals.mts";
+import type { Config } from "../../project/types.mts";
+import { projectAssets } from "../../project/assets.mts";
+import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+import { visualCondition } from "./visual-condition.mts";
+
+export type FaceName = "north" | "south" | "east" | "west" | "up" | "down";
+export type FaceUv = {
+  uv: readonly [number, number];
+  uv_size?: readonly [number, number];
+  material_instance?: string;
+};
+export type ModelCube = {
+  origin: VisualVector;
+  size: VisualVector;
+  uv: readonly [number, number] | Partial<Record<FaceName, FaceUv>>;
+  inflate?: number;
+  mirror?: boolean;
+  pivot?: VisualVector;
+  rotation?: VisualVector;
+};
+export type ModelBone = {
+  name: string;
+  parent?: string;
+  pivot?: VisualVector;
+  rotation?: VisualVector;
+  mirror?: boolean;
+  cubes?: ModelCube[];
+  locators?: Record<
+    string,
+    | VisualVector
+    | { offset: VisualVector; rotation?: VisualVector; ignore_inherited_scale?: boolean }
+  >;
+};
+export type ModelGeometry = {
+  description: {
+    identifier: string;
+    texture_width: number;
+    texture_height: number;
+    [key: string]: unknown;
+  };
+  bones: ModelBone[];
+};
+export type AnimationAsset = {
+  animation_length?: number;
+  loop?: boolean | string;
+  bones?: Record<string, Record<string, unknown>>;
+  timeline?: unknown;
+  particle_effects?: unknown;
+  sound_effects?: unknown;
+  [key: string]: unknown;
+};
+export type VisualTransition = { to: string; when?: AnimationPredicate; behavior?: string };
+export type VisualState = AnimationPose & { transitions: readonly VisualTransition[] };
+export type VisualController = {
+  name: string;
+  initial: string;
+  states: Record<string, VisualState>;
+  behavior?: boolean;
+};
+
+export const zero: VisualVector = [0, 0, 0];
+export const vector = (value: unknown, length: number): value is number[] =>
+  Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+export function readVisualJson(directory: string): unknown[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? readVisualJson(join(directory, entry.name))
+      : entry.name.endsWith(".json")
+        ? [JSON.parse(readFileSync(join(directory, entry.name), "utf8").replace(/^\uFEFF/, ""))]
+        : [],
+  );
+}
+const identifier = (value: string) => /^[a-z][a-z0-9_]*$/.test(value);
+const texturePath = (value: string) =>
+  /^textures\/[a-z0-9_./-]+$/.test(value) && !value.split("/").includes("..");
+const fileTexture = (value: string) => (value.endsWith(".png") ? value : value + ".png");
+export function hasTypedVisuals(entity: EntityDefinition) {
+  return !!(
+    entity.client?.controller ||
+    entity.client?.locators ||
+    entity.client?.render ||
+    Object.values(entity.stateMachine?.states ?? {}).some((state) => state.animation)
+  );
+}
+
+export function getVisualControllers(entity: EntityDefinition): VisualController[] {
+  const result: VisualController[] = [];
+  const authored = entity.client?.controller;
+  if (authored) {
+    if (!Object.hasOwn(authored.states, authored.initial))
+      throw Error("Invalid initial animation state: " + entity.id);
+    const states = Object.fromEntries(
+      Object.entries(authored.states).map(([name, state]) => {
+        if (!identifier(name)) throw Error("Invalid animation state: " + name);
+        for (const t of state.transitions ?? [])
+          if (!Object.hasOwn(authored.states, t.to) || typeof t.when !== "function")
+            throw Error("Invalid animation transition: " + name + " -> " + t.to);
+        return [name, { ...state, transitions: state.transitions ?? [] }];
+      }),
+    );
+    result.push({ name: "visual", initial: authored.initial, states });
+  }
+  const machine = entity.stateMachine;
+  if (machine && Object.values(machine.states).some((state) => state.animation)) {
+    const names = Object.keys(machine.states);
+    const stateName = (name: string) => "behavior_" + name;
+    const routes: VisualTransition[] = names.map((name) => ({
+      to: stateName(name),
+      behavior: name,
+    }));
+    const states: Record<string, VisualState> = { entry: { transitions: routes } };
+    for (const name of names)
+      states[stateName(name)] = {
+        ...machine.states[name].animation,
+        transitions: routes.filter((t) => t.behavior !== name),
+      };
+    result.push({ name: "behavior", initial: "entry", states, behavior: true });
+  }
+  return result;
+}
+
+export function transitionCondition(
+  t: VisualTransition,
+  entity: EntityDefinition,
+  namespace: string,
+  target: "java" | "bedrock",
+) {
+  if (t.behavior !== undefined)
+    return target === "java"
+      ? `java.util.Objects.equals(behaviorState,${JSON.stringify(t.behavior)})`
+      : `query.property('${namespace}:state') == ${nativeStateId(t.behavior)}`;
+  return visualCondition(t.when, entity, namespace, target);
+}
+
+export function material(value: EntityMaterial | undefined): Required<EntityMaterial> {
+  const data = {
+    blend: "cutout" as const,
+    cull: false,
+    emissive: false,
+    tint: [1, 1, 1, 1] as const,
+    ...value,
+  };
+  if (
+    !["opaque", "cutout", "translucent"].includes(data.blend) ||
+    typeof data.cull !== "boolean" ||
+    typeof data.emissive !== "boolean" ||
+    !vector(data.tint, 4) ||
+    data.tint.some((n) => n < 0 || n > 1)
+  )
+    throw Error("Invalid entity render material");
+  return data;
+}
+export function layers(entity: EntityDefinition): readonly EntityRenderLayer[] {
+  return entity.client?.render?.layers ?? [];
+}
+
+export function loadVisuals(c: Config, entity: EntityDefinition) {
+  const client = entity.client,
+    assets = projectAssets(c);
+  if (!client || !assets || assets.legacy)
+    throw Error("Shared model assets required for entity: " + entity.id);
+  const geometry = readVisualJson(join(assets.root, "models"))
+    .flatMap(
+      (value) => (value as { "minecraft:geometry"?: ModelGeometry[] })["minecraft:geometry"] ?? [],
+    )
+    .find((value) => value.description?.identifier === client.geometry);
+  if (!geometry?.bones?.length) throw Error("Missing model geometry: " + client.geometry);
+  const bones = new Map(geometry.bones.map((bone) => [bone.name, bone]));
+  if (bones.size !== geometry.bones.length) throw Error("Duplicate model bones: " + entity.id);
+  const locators = new Map<string, Required<ModelLocator>>();
+  for (const bone of geometry.bones) {
+    const pivot = bone.pivot ?? zero;
+    if (!vector(pivot, 3) || (bone.parent && !bones.has(bone.parent)))
+      throw Error("Invalid bone: " + bone.name);
+    for (const [name, value] of Object.entries(bone.locators ?? {})) {
+      const data = Array.isArray(value)
+        ? { offset: value, rotation: zero }
+        : (value as {
+            offset: VisualVector;
+            rotation?: VisualVector;
+            ignore_inherited_scale?: boolean;
+          });
+      if (locators.has(name) || !vector(data.offset, 3) || !vector(data.rotation ?? zero, 3))
+        throw Error("Invalid model locator: " + name);
+      if ("ignore_inherited_scale" in data && data.ignore_inherited_scale)
+        throw Error(
+          "Locator ignores inherited scale, which is not supported across editions: " + name,
+        );
+      locators.set(name, {
+        bone: bone.name,
+        offset: data.offset.map((n, i) => n - pivot[i]) as unknown as VisualVector,
+        rotation: data.rotation ?? zero,
+      });
+    }
+  }
+  for (const [name, locator] of Object.entries(client.locators ?? {})) {
+    if (
+      !identifier(name) ||
+      !bones.has(locator.bone) ||
+      !vector(locator.offset ?? zero, 3) ||
+      !vector(locator.rotation ?? zero, 3) ||
+      locators.has(name)
+    )
+      throw Error("Invalid or duplicate entity locator: " + name);
+    locators.set(name, {
+      bone: locator.bone,
+      offset: locator.offset ?? zero,
+      rotation: locator.rotation ?? zero,
+    });
+  }
+  const animations = Object.assign(
+    {},
+    ...readVisualJson(join(assets.root, "animations")).map(
+      (value) => (value as { animations?: Record<string, AnimationAsset> }).animations ?? {},
+    ),
+  ) as Record<string, AnimationAsset>;
+  const controllers = getVisualControllers(entity);
+  const checkEffect = (effect: AnimationEffect) => {
+    if (
+      !effect ||
+      typeof effect !== "object" ||
+      ("particle" in effect
+        ? !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(effect.particle)
+        : !("sound" in effect) || !/^[a-z0-9_.:/-]+$/.test(effect.sound))
+    )
+      throw Error("Invalid state animation effect: " + entity.id);
+    if (effect.locator && !locators.has(effect.locator))
+      throw Error("Unknown animation locator: " + effect.locator);
+  };
+  for (const controller of controllers)
+    for (const [name, state] of Object.entries(controller.states)) {
+      if (
+        state.blendTicks !== undefined &&
+        (!Number.isFinite(state.blendTicks) || state.blendTicks < 0)
+      )
+        throw Error("Invalid animation blend time: " + name);
+      for (const value of state.play ?? []) {
+        const playback = typeof value === "string" ? { clip: value } : value;
+        const id = client.animations?.[playback.clip] ?? playback.clip;
+        if (!animations[id]) throw Error("Unknown animation clip: " + playback.clip);
+        if (
+          playback.weight !== undefined &&
+          (!Number.isFinite(playback.weight) || playback.weight < 0 || playback.weight > 1)
+        )
+          throw Error("Invalid animation weight: " + playback.clip);
+        visualCondition(playback.when, entity, c.id, "bedrock");
+      }
+      for (const t of state.transitions) transitionCondition(t, entity, c.id, "bedrock");
+      for (const effect of state.effects ?? []) checkEffect(effect);
+      for (const cue of state.cues ?? []) {
+        if (!Number.isInteger(cue.tick) || cue.tick < 0)
+          throw Error("Invalid animation cue tick: " + name);
+        checkEffect(cue.effect);
+      }
+    }
+  if (client.render) {
+    if (client.renderController || client.material)
+      throw Error(
+        "Use either typed rendering or imported native render controller/material: " + entity.id,
+      );
+    material(client.render.material);
+    for (const [name, when] of Object.entries(client.render.visibility ?? {})) {
+      if (!bones.has(name)) throw Error("Unknown visible bone: " + name);
+      visualCondition(when, entity, c.id, "bedrock", false);
+    }
+    for (const layer of layers(entity)) {
+      if (!texturePath(layer.texture) || !existsSync(join(assets.root, fileTexture(layer.texture))))
+        throw Error("Missing entity layer texture: " + layer.texture);
+      material(layer.material);
+      for (const name of layer.bones ?? [])
+        if (!bones.has(name)) throw Error("Unknown render layer bone: " + name);
+      visualCondition(layer.when, entity, c.id, "bedrock", false);
+    }
+  }
+  return { geometry, bones, locators, animations, controllers };
+}

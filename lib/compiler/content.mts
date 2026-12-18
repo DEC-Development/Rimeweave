@@ -1,14 +1,21 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { BlockDefinition } from "../../sdk/block.mts";
-import type { ItemDefinition } from "../../sdk/item.mts";
+import { validateBlockStates } from "./blocks/states.mts";
+import { validateRecipes } from "./recipes/validate.mts";
+import type { RecipeDefinition } from "../../sdk/recipe.mts";
+import type { ItemDefinition, ProjectileDefinition } from "../../sdk/item.mts";
 import type { Config } from "../project/types.mts";
 import { loadItemGeometry, javaItemElements, javaArmorMesh } from "./models/item-geometry.mts";
+import { maxDurability, toolProfile, repairIngredients } from "./tools/tool-profile.mts";
+import { chargeTicks } from "./items/projectiles.mts";
 import { projectAssets } from "../project/assets.mts";
 
 export interface ContentDefinitions {
   blocks: BlockDefinition[];
   items: ItemDefinition[];
+  projectiles?: ProjectileDefinition[];
+  recipes?: RecipeDefinition[];
 }
 
 export function validateContent(c: Config, definitions: ContentDefinitions): ContentDefinitions {
@@ -50,9 +57,31 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (c.mode !== "runtime" && definition.events && Object.keys(definition.events).length)
       throw Error("Content code hooks require runtime mode: " + definition.id);
   }
+  const projectiles = definitions.projectiles ?? [];
+  const projectileIds = new Set<string>();
+  for (const projectile of projectiles) {
+    if (!projectile || typeof projectile.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(projectile.id) || projectileIds.has(projectile.id))
+      throw Error("Invalid or duplicate projectile id: " + projectile?.id);
+    projectileIds.add(projectile.id);
+    const texture = projectile.texture;
+    if(typeof texture !== "string" || !/^textures\/[a-z0-9_./-]+$/.test(texture) || texture.split("/").includes("..") || !assets || assets.legacy || !existsSync(join(assets.root,texture.endsWith(".png")?texture:texture+".png")))
+      throw Error("Missing or invalid projectile texture: " + projectile.id);
+    if (!Number.isInteger(projectile.damage) || projectile.damage < 0 || projectile.damage > 32767 || (projectile.speed !== undefined && (!Number.isFinite(projectile.speed) || projectile.speed <= 0 || projectile.speed > 10)) || (projectile.gravity !== undefined && (!Number.isFinite(projectile.gravity) || projectile.gravity < 0 || projectile.gravity > 1)))
+      throw Error("Invalid projectile physics: " + projectile.id);
+    for (const [hook,callback] of Object.entries(projectile.events ?? {})) {
+      if (!["onLaunch","onHitEntity","onHitBlock"].includes(hook) || typeof callback !== "function") throw Error("Invalid projectile hook: " + hook);
+      if (c.mode !== "runtime") throw Error("Projectile callbacks require runtime mode: " + projectile.id);
+    }
+    if (ids.has("rw_projectile_" + projectile.id)) throw Error("Reserved projectile render item identifier: " + projectile.id);
+  }
   for (const block of definitions.blocks) {
+    if(block.container&&(!Number.isInteger(block.container.rows)||block.container.rows<1||block.container.rows>6||(block.container.title!==undefined&&(typeof block.container.title!=="string"||!block.container.title.trim()))))throw Error("Invalid container definition: "+block.id);
+    validateBlockStates(block);
+    for(const variant of block.variants??[]){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
+    if(c.targets.includes("netease")&&(block.states||block.variants||block.collision!==undefined||block.selection||block.redstone||block.events?.onRandomTick))throw Error("Advanced block definitions require a newer NetEase backend: "+block.id);
+    if(c.targets.includes("bedrock")&&block.redstone)throw Error("Redstone output requires a newer Bedrock engine target: "+block.id);
     for (const hook of Object.keys(block.events ?? {}))
-      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak"].includes(hook))
+      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick"].includes(hook))
         throw Error("Unknown block hook: " + hook);
     for (const value of [block.destroyTime, block.explosionResistance])
       if (value !== undefined && (!Number.isFinite(value) || value < 0))
@@ -68,6 +97,7 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       throw Error("afterBreak is unavailable on NeoForge: " + block.id);
   }
   for (const item of definitions.items) {
+    const tool=toolProfile(item), durability=maxDurability(item);
     for (const hook of Object.keys(item.events ?? {}))
       if (
         ![
@@ -75,11 +105,17 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
           "onUse",
           "onUseOnBlock",
           "onHitEntity",
+          "beforeMine",
           "onMineBlock",
           "onUseComplete",
           "onConsume",
           "onEquip",
           "onUnequip",
+          "onDurabilityChange",
+          "onBreak",
+          "onRepair",
+          "onChargeStart",
+          "onChargeRelease",
         ].includes(hook)
       )
         throw Error("Unknown item hook: " + hook);
@@ -89,15 +125,50 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     )
       throw Error("Invalid item stack size: " + item.id);
     if (
-      item.durability !== undefined &&
-      (!Number.isInteger(item.durability) ||
-        item.durability < 1 ||
-        item.durability > 32767 ||
+      durability !== undefined &&
+      (!Number.isInteger(durability) ||
+        durability < 1 ||
+        durability > 32767 ||
         (item.maxStackSize ?? 1) !== 1)
     )
       throw Error("Durable items require stack size one: " + item.id);
     if (item.handEquipped !== undefined && typeof item.handEquipped !== "boolean")
       throw Error("Invalid hand equipped property: " + item.id);
+    if(item.allowOffhand!==undefined&&typeof item.allowOffhand!=="boolean")throw Error("Invalid offhand property: "+item.id);
+    if(item.repair&&(!durability||!Array.isArray(item.repair.items)))throw Error("Repair requires a durable item and repair material list: "+item.id);
+    const materials=repairIngredients(item);
+    if(materials.some(id=>typeof id!=="string"||!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id))||new Set(materials).size!==materials.length)throw Error("Invalid repair materials: "+item.id);
+    if((item.events?.onDurabilityChange||item.events?.onBreak||item.events?.onRepair)&&!durability)throw Error("Durability callbacks require a durable item: "+item.id);
+    if(item.projectile&&!projectileIds.has(item.projectile))throw Error("Unknown projectile: " + item.projectile);
+    if(item.ranged||item.throwable){
+      if(tool||item.food||item.equipment||item.use?.durationTicks||item.use?.animation||item.ranged&&item.throwable)throw Error("Conflicting ranged item behavior: "+item.id);
+      const ticks=chargeTicks(item);
+      if(!Number.isInteger(ticks)||ticks<(item.ranged?1:0)||ticks>1200)throw Error("Invalid charge duration: "+item.id);
+      if(item.ranged){
+        if(!["bow","crossbow"].includes(item.ranged.kind)||item.projectile)throw Error("Invalid ranged weapon: "+item.id);
+        const ammunition=definitions.items.find(ammo=>ammo.id===item.ranged!.ammunition);
+        if(!ammunition?.projectile||!projectileIds.has(ammunition.projectile)||ammunition.ranged)throw Error("Ranged weapons require a registered projectile ammunition item: "+item.id);
+      }else if(!item.projectile||durability)throw Error("Throwable requires a projectile and a consumable item stack: "+item.id);
+      if(item.events?.onUseComplete)throw Error("Use onChargeRelease for charged ranged items: "+item.id);
+    }
+    if((item.events?.onChargeStart||item.events?.onChargeRelease)&&!chargeTicks(item))throw Error("Charge callbacks require a charged item: "+item.id);
+    if(item.wear&&!tool)throw Error("Tool wear settings require a tool or weapon: "+item.id);
+    if(item.weapon&&!Number.isInteger(item.weapon.attackDamage))throw Error("Invalid weapon attack damage: "+item.id);
+    if(tool) {
+      if(item.food||item.equipment)throw Error("Tools and weapons cannot also be food or wearable equipment: "+item.id);
+      if(!Number.isInteger(tool.miningSpeed)||tool.miningSpeed<1||tool.miningSpeed>32767)throw Error("Invalid mining speed: "+item.id);
+      if(!Number.isInteger(tool.attackDamage)||tool.attackDamage<1||tool.attackDamage>32767)throw Error("Invalid attack damage: "+item.id);
+      if(!Number.isInteger(tool.enchantability)||tool.enchantability<0||tool.enchantability>255)throw Error("Invalid tool enchantability: "+item.id);
+      for(const cost of [tool.onHit,tool.onMine])if(!Number.isInteger(cost)||cost<0||cost>32767)throw Error("Invalid durability wear cost: "+item.id);
+      if(c.targets.includes("netease")){
+        if(tool.onHit!==tool.nativeHit||tool.onMine!==tool.nativeMine)throw Error("NetEase only supports native tool wear costs: "+item.id);
+        // Legacy NetEase ties material repairs to mining level and speed.
+        if(tool.tier==="netherite"&&materials.length)throw Error("NetEase tier four does not support material repair; set repair.items to [] or select a lower tier: "+item.id);
+        if(tool.tier!=="netherite"&&(materials.length!==tool.nativeRepair.length||materials.some(id=>!tool.nativeRepair.includes(id))))throw Error("NetEase repair materials are fixed by tool tier: "+item.id);
+        if((tool.tier==="wood"&&tool.miningSpeed!==2)||(tool.tier==="gold"&&tool.miningSpeed===2))throw Error("NetEase distinguishes wood and gold repair materials by mining speed: "+item.id);
+      }
+    }else if(item.repair&&c.targets.includes("netease")&&materials.length)throw Error("NetEase legacy item format cannot declare custom material repair for non-tools: "+item.id);
+
     const requireTexture = (path: string) => {
       if (
         typeof path !== "string" ||
@@ -193,5 +264,6 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         javaItemElements(geometry);
     }
   }
-  return { blocks: definitions.blocks, items: definitions.items };
+  validateRecipes(c,definitions);
+  return { blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[] };
 }

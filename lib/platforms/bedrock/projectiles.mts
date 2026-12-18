@@ -1,0 +1,202 @@
+import type { Config } from "../../project/types.mts";
+import type { ContentDefinitions } from "../../compiler/content.mts";
+import type { ItemDefinition } from "../../../sdk/item.mts";
+import type { Files } from "../../build/artifacts.mts";
+import { chargeTicks, maxUseTicks, projectileProfile } from "../../compiler/items/projectiles.mts";
+
+/** Shared native projectile entities and billboard rendering for both Bedrock editions. */
+export function bedrockProjectileEntities(
+  c: Config,
+  content: ContentDefinitions,
+  files: Files,
+  netease = false,
+) {
+  const bp = netease ? "behavior_pack" : c.id + "_BP",
+    rp = netease ? "resource_pack" : c.id + "_RP";
+  const plans = content.projectiles ?? [];
+  if (!plans.length) return;
+  const json = (path: string, value: object) => {
+    files[path] = JSON.stringify(value, null, 2);
+  };
+  const controller = "controller.render." + c.id + "_projectile",
+    animation = "animation." + c.id + ".projectile_billboard";
+  json(`${rp}/render_controllers/rw_projectiles.json`, {
+    format_version: "1.10.0",
+    render_controllers: {
+      [controller]: {
+        geometry: "Geometry.default",
+        materials: [{ "*": "Material.default" }],
+        textures: ["Texture.default"],
+      },
+    },
+  });
+  json(`${rp}/animations/rw_projectiles.animation.json`, {
+    format_version: "1.10.0",
+    animations: {
+      [animation]: {
+        loop: true,
+        bones: {
+          body: {
+            rotation: [
+              "query.camera_rotation(0)",
+              "query.camera_rotation(1) - query.body_y_rotation",
+              0,
+            ],
+          },
+        },
+      },
+    },
+  });
+  for (const definition of plans) {
+    const p = projectileProfile(definition),
+      identifier = c.id + ":" + p.id;
+    json(`${bp}/entities/${p.id}.json`, {
+      format_version: netease ? "1.16.0" : "1.21.50",
+      "minecraft:entity": {
+        description: {
+          identifier,
+          is_spawnable: false,
+          is_summonable: true,
+          is_experimental: false,
+        },
+        components: {
+          "minecraft:collision_box": { width: 0.25, height: 0.25 },
+          "minecraft:physics": {},
+          "minecraft:projectile": {
+            power: p.speed,
+            gravity: p.gravity,
+            uncertainty_base: 0,
+            uncertainty_multiplier: 0,
+            on_hit: {
+              impact_damage: {
+                damage: p.damage,
+                knockback: true,
+                semi_random_diff_damage: false,
+                destroy_on_hit: false,
+              },
+              remove_on_hit: {},
+            },
+          },
+          "minecraft:timer": {
+            looping: false,
+            time: 60,
+            time_down_event: { event: "rw_expire", target: "self" },
+          },
+        },
+        events: { rw_expire: { add: { component_groups: ["rw_expired"] } } },
+        component_groups: { rw_expired: { "minecraft:instant_despawn": {} } },
+      },
+    });
+    json(`${rp}/entity/${p.id}.entity.json`, {
+      format_version: "1.10.0",
+      "minecraft:client_entity": {
+        description: {
+          identifier,
+          materials: { default: "entity_alphatest" },
+          textures: { default: p.texture.replace(/\.png$/, "") },
+          geometry: { default: "geometry.item_sprite" },
+          render_controllers: [controller],
+          animations: { billboard: animation },
+          scripts: { animate: ["billboard"] },
+        },
+      },
+    });
+  }
+}
+
+export function bedrockRangedComponents(
+  c: Config,
+  item: ItemDefinition,
+  components: Record<string, unknown>,
+) {
+  if (item.projectile)
+    components["minecraft:projectile"] = { projectile_entity: c.id + ":" + item.projectile };
+  const ticks = chargeTicks(item);
+  if (item.ranged) {
+    components["minecraft:shooter"] = {
+      ammunition: [
+        {
+          item: c.id + ":" + item.ranged.ammunition,
+          use_offhand: true,
+          search_inventory: true,
+          use_in_creative: true,
+        },
+      ],
+      max_draw_duration: ticks / 20,
+      scale_power_by_draw_duration: item.ranged.kind === "bow",
+      charge_on_draw: item.ranged.kind === "crossbow",
+    };
+    components["minecraft:enchantable"] = { slot: item.ranged.kind, value: 1 };
+  }
+  if (item.throwable)
+    components["minecraft:throwable"] = {
+      do_swing_animation: true,
+      ...(ticks
+        ? {
+            min_draw_duration: 0.05,
+            max_draw_duration: ticks / 20,
+            scale_power_by_draw_duration: true,
+          }
+        : {}),
+    };
+  if (ticks) {
+    components["minecraft:use_modifiers"] = {
+      use_duration: maxUseTicks / 20,
+      movement_modifier: 0.2,
+    };
+    components["minecraft:use_animation"] = item.ranged?.kind === "crossbow" ? "crossbow" : "bow";
+  }
+}
+
+export function bedrockProjectilePlans(c: Config, content: ContentDefinitions) {
+  return {
+    projectiles: (content.projectiles ?? []).map((p) => c.id + ":" + p.id),
+    charged: content.items
+      .filter((i) => chargeTicks(i) > 0)
+      .map((i) => [c.id + ":" + i.id, chargeTicks(i)]),
+  };
+}
+
+/** Uses native Script API notifications; no collision polling or simulated hit tests. */
+export const bedrockProjectileRuntime = `
+function installProjectileEvents(world,system,plans,notify){
+  const charged=new Map(plans.charged),projectiles=new Set(plans.projectiles),charging=new Map();
+  const snapshot=entity=>({id:entity.id,typeId:entity.typeId});
+  const location=(dimension,position)=>({dimensionId:dimension.id,x:position.x,y:position.y,z:position.z});
+  const projectileEvent=(projectile,source,dimension,position)=>({projectile:snapshot(projectile),...(source?{source:snapshot(source)}:{}),location:location(dimension,position)});
+  const chargeEvent=(source,stack,ticks,charge)=>({player:{id:source.id,name:source.name},item:toolItemSnapshot(stack),chargedTicks:ticks,charge});
+  if(charged.size){
+    world.afterEvents.itemStartUse.subscribe(e=>{
+      const id=e.itemStack?.typeId;if(!charged.has(id))return;
+      charging.set(e.source.id,{id,tick:system.currentTick});notify("item",id,"onChargeStart",chargeEvent(e.source,e.itemStack,0,0));
+    });
+    const release=e=>{
+      const start=charging.get(e.source.id),id=e.itemStack?.typeId;
+      if(!start||start.id!==id)return;
+      charging.delete(e.source.id);const ticks=Math.max(0,system.currentTick-start.tick);
+      notify("item",id,"onChargeRelease",chargeEvent(e.source,e.itemStack,ticks,Math.min(1,ticks/charged.get(id))));
+    };
+    world.afterEvents.itemReleaseUse.subscribe(release);
+    world.afterEvents.itemCompleteUse.subscribe(release);
+    world.afterEvents.itemStopUse.subscribe(e=>{const start=charging.get(e.source.id);system.run(()=>{if(charging.get(e.source.id)===start)charging.delete(e.source.id);});});
+    world.afterEvents.playerLeave.subscribe(e=>charging.delete(e.playerId));
+  }
+  if(projectiles.size){
+    world.afterEvents.entitySpawn.subscribe(e=>{
+      const projectile=e.entity;if(!projectiles.has(projectile.typeId))return;
+      const data=projectileEvent(projectile,projectile.getComponent("minecraft:projectile")?.owner,projectile.dimension,projectile.location);
+      notify("projectile",projectile.typeId,"onLaunch",data);
+    });
+    world.afterEvents.projectileHitEntity.subscribe(e=>{
+      const id=e.projectile.typeId;if(!projectiles.has(id))return;
+      const target=e.getEntityHit().entity;
+      notify("projectile",id,"onHitEntity",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),target:snapshot(target)});
+    });
+    world.afterEvents.projectileHitBlock.subscribe(e=>{
+      const id=e.projectile.typeId;if(!projectiles.has(id))return;
+      const block=e.getBlockHit().block;
+      notify("projectile",id,"onHitBlock",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),block:{typeId:block.typeId,...location(block.dimension,block.location)}});
+    });
+  }
+}
+`;

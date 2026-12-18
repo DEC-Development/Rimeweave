@@ -10,6 +10,8 @@ export function preview(ir: Program, ticks: number) {
     for (const action of actions) {
       const log = (line: string) => lines.push("[" + tick + "] " + line);
       switch (action.op) {
+        case "hud":log("HUD "+action.definition.id+" "+JSON.stringify(action.state));break;
+        case "hideHud":log("hide HUD");break;
         case "message":
           log(action.text);
           break;

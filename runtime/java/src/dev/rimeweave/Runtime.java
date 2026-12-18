@@ -32,11 +32,14 @@ public final class Runtime implements AutoCloseable {
             throw new UnsupportedOperationException("Entity spawn is unavailable in this host");
         }
         default boolean supportsEvent(String name) { return name.equals("system.tick"); }
+        default String game(String operation,String args) {throw new UnsupportedOperationException("Game access unavailable: "+operation);}
         default void spawnParticle(String effect, Map<String,Object> location) { throw new UnsupportedOperationException("Particle spawning unavailable in this host"); }
         default List<String> entityIds(String type) { throw new UnsupportedOperationException("Entity query unavailable"); }
         default String entityState(String id) { throw new UnsupportedOperationException("Entity state unavailable"); }
         default List<String> entityEvents(String id) { throw new UnsupportedOperationException("Entity events unavailable"); }
         default void watchEntityEvents(String type, boolean enabled) { throw new UnsupportedOperationException("Entity events unavailable"); }
+        default String held(String player,String hand) {throw new UnsupportedOperationException("Held item unavailable");}
+        default int changeHeld(String player,String hand,int amount,boolean repair) {throw new UnsupportedOperationException("Held item durability unavailable");}
         default List<String> equipment(String slots) {throw new UnsupportedOperationException("Equipment snapshots unavailable");}
         default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
         default void watchContentEvents(boolean enabled) {throw new UnsupportedOperationException("Content events unavailable");}
@@ -52,6 +55,7 @@ public final class Runtime implements AutoCloseable {
         engine = new QuickJSRuntime();
         context = engine.createContext();
         context.setGlobal("__rwSupportsEvent", (Function<String,Boolean>) host::supportsEvent);
+        context.setGlobal("__rwGame", (BiFunction<String,String,String>)host::game);
         context.setGlobal("__rwWatchEvent", (BiConsumer<String,Boolean>) (name,enabled) -> { if(enabled) watchedEvents.add(name); else watchedEvents.remove(name); });
         context.setGlobal("__rwSend", (Consumer<String>) host::sendMessage);
         context.setGlobal("__rwSpawn", (BiFunction<String, Map<String,Object>, Map<String,String>>) host::spawnEntity);
@@ -60,6 +64,8 @@ public final class Runtime implements AutoCloseable {
         context.setGlobal("__rwEntityState", (Function<String,String>) host::entityState);
         context.setGlobal("__rwEntityEvents", (Function<String,List<String>>) host::entityEvents);
         context.setGlobal("__rwWatchEntityEvents", (BiConsumer<String,Boolean>) host::watchEntityEvents);
+        context.setGlobal("__rwHeld",(BiFunction<String,String,String>)host::held);
+        context.setGlobal("__rwChangeHeld",(Function<String,Integer>)input->{String[] args=input.split("\\t");return host.changeHeld(args[0],args[1],Integer.parseInt(args[2]),Boolean.parseBoolean(args[3]));});
         context.setGlobal("__rwEquipment", (Function<String,List<String>>) host::equipment);
         context.setGlobal("__rwContentEvents", (Supplier<List<String>>) host::contentEvents);
         context.setGlobal("__rwWatchContentEvents", (Consumer<Boolean>) host::watchContentEvents);
@@ -85,10 +91,14 @@ public final class Runtime implements AutoCloseable {
                   globalThis.__rimeweaveNative = {
                     events: {supports: name => __rwSupportsEvent(name), watch: (name,enabled) => __rwWatchEvent(name,enabled)},
                     world: {
+                      __game(operation,args){return __rwGame(operation,args);},
+                      __entityHandle(id,type,name){return Object.assign(entity(id,type),name===undefined?{}:{name,sendMessage:s=>__rwPlayerSend(id,s),runCommand:s=>__rwPlayerCommand(id,s)});},
                       sendMessage(message) { __rwSend(message); },
                       spawnParticle(effect, location, variables) { __rwParticle(effect, {...location,variables:JSON.stringify(variables)}); },
                       spawnEntity(type, location) { const value=__rwSpawn(type, location); return entity(value.id,value.typeId); },
                       getEntities(type) { return __rwEntities(type).map(id=>entity(id,type)); },
+                      __held(player,hand){return __rwHeld(player,hand);},
+                      __changeHeld(player,hand,amount,repair){return __rwChangeHeld([player,hand,amount,repair].join('\\t'));},
                       __equipment(slots){return __rwEquipment(slots);},
                       __contentEvents(){return __rwContentEvents();},
                       __watchContentEvents(enabled){__rwWatchContentEvents(enabled);},

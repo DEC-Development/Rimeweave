@@ -64,7 +64,9 @@ system.runInterval(() => {
       };
     }
     const joined = signal(), left = signal(), before = signal(), after = signal();
+    const nativePlayer = { id: "id1", typeId: "minecraft:player", name: "Alex", sendMessage: (s: string) => calls.push(s), runCommand: (s: string) => calls.push(s) };
     const mock = {
+      ItemStack: class {},
       MolangVariableMap: class {
         values: Record<string,number> = {};
         setFloat(name:string,value:number) { this.values[name] = value; }
@@ -83,14 +85,8 @@ system.runInterval(() => {
             return { id: "e1", typeId: type };
           },
         }),
-        getAllPlayers: () => [
-          {
-            id: "id1",
-            name: "Alex",
-            sendMessage: (s: string) => calls.push(s),
-            runCommand: (s: string) => calls.push(s),
-          },
-        ],
+        getAllPlayers: () => [nativePlayer],
+        getEntity: (id: string) => id === nativePlayer.id ? nativePlayer : undefined,
       },
       system: {
         runInterval: (fn: () => void, ticks: number) => {

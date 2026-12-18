@@ -1,0 +1,14 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_ranged_data",
+  "name": "Winter Ranged Weapons",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": [
+    "fabric",
+    "neoforge",
+    "bedrock",
+    "netease"
+  ]
+}

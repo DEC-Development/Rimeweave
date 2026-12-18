@@ -5,6 +5,7 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { debugBundlePath } from "../../project/paths.mts";
+import { projectSources } from "../source.mts";
 const require = createRequire(import.meta.url);
 
 export async function prepareRules(c: Config): Promise<string> {
@@ -16,8 +17,10 @@ export async function prepareRules(c: Config): Promise<string> {
     bundle: true,
     platform: "node",
     format: "cjs",
+    target: "es2022",
     sourcemap: "inline",
     logLevel: "silent",
+    plugins: [projectSources(c)],
   });
   return filename;
 }

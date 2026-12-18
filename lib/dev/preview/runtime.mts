@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { debugBundlePath, eventRuntimePath } from "../../project/paths.mts";
 import type { Config } from "../../project/types.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
-import { particleCaptures } from "../../compiler/particles/captures.mts";
+import { projectSources } from "../../compiler/source.mts";
 
 /** Executes project logic against one simulated player on a deterministic tick clock. */
 export async function previewRuntime(c: Config, ticks: number, profile = false) {
@@ -138,11 +138,12 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
     bundle: true,
     platform: "node",
     format: "cjs",
+    target: "es2022",
     sourcemap: "inline",
     logLevel: "silent",
     inject: registry.inject,
     plugins: [
-      particleCaptures(c,"runtime"),
+      projectSources(c,"runtime"),
       ...registry.plugins,
       {
         name: "rimeweave-preview",
@@ -153,6 +154,7 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
           }));
           b.onLoad({ filter: /.*/, namespace: "preview" }, () => ({
             contents: `export const world = globalThis.__rimeweavePreview.world;
+export const hud={show(){},update(){},hide(){}};
 export const particles = Object.freeze({spawn: world.spawnParticle});
 export const system = globalThis.__rimeweavePreview.system;
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};

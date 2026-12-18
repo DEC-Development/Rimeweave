@@ -1,0 +1,9 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "entity_ai",
+  "name": "Native Entity AI",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock", "netease"]
+}

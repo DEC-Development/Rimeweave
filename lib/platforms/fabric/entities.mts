@@ -8,7 +8,11 @@ import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
 import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
+import { javaHudSources } from "../java/hud-source.mts";
+import { javaProjectileSources } from "../java/projectile-source.mts";
 import { javaArmorClient } from "../java/armor-source.mts";
+import {javaEntityModel} from "../java/entity-model.mts";
+import { javaGameSource,javaGameEventsSource } from "../java/game-source.mts";
 import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
@@ -20,15 +24,14 @@ import {
 } from "../java/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
-export function fabricEntities(c: Config, entities: EntityDefinition[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent): Files {
-  if (!entities.length && !particles.length && !hasContent(content)) return {};
+export function fabricEntities(c: Config, entities: EntityDefinition[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
+  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
+  const gameSource=c.mode==="runtime"?javaGameSource(c.id):undefined;
+  const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
+  const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
-    if (entity.client?.animations || entity.client?.animate)
-      throw Error("Bedrock animation playback is not implemented for Fabric: " + entity.id);
-    if (!entity.java || entity.java.model !== "pig")
-      throw Error("Fabric entity " + entity.id + " needs java: { model: 'pig' } for its renderer");
     if (
-      entity.java.texture !== undefined &&
+      entity.java?.texture !== undefined &&
       (typeof entity.java.texture !== "string" ||
         !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(entity.java.texture) ||
         entity.java.texture.split("/").includes(".."))
@@ -36,6 +39,8 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
+  const hudSources=hud?javaHudSources(c,"fabric"):undefined;
+  const projectileClient=javaProjectileSources(c,content,false).client;
   const armorClient=javaArmorClient(c,content,"fabric");
   const contentSources = hasContent(content) ? javaContentSources(c,content,"fabric") : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "fabric") : undefined;
@@ -49,9 +54,14 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
         sources: entities.map((entity, index) => javaEntitySource(entity, "Entity" + index, c.id)),
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
+        gameSource,
+        gameEvents,
+        models,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
+        ...(projectileClient?{projectileClient}:{}),
+        ...(hudSources ? {hudSources}:{}),
       }),
     )
     .digest("hex")
@@ -104,6 +114,10 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
     const renderers: string[] = [];
     const bridge = join(dir, "src", "main", "java", "rimeweave", "mod_" + c.id);
     mkdirSync(bridge, { recursive: true });
+    if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
+    if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
+    if(hudSources){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(bridge,"HudPackets.java"),hudSources.common);writeFileSync(join(clientBridge,"HudClient.java"),hudSources.client);}
+    if(projectileClient){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(clientBridge,"ProjectileClient.java"),projectileClient);}
     if(armorClient){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(clientBridge,"ContentArmorClient.java"),armorClient);}
     if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(bridge,name),source);
     if (entities.length) writeFileSync(join(bridge, "EntityEvents.java"), javaEntityEventsSource(c.id));
@@ -129,17 +143,19 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
         `FabricDefaultAttributeRegistry.register(${constant},${clazz}.attributes());`,
       );
       const texture = javaEntityTexture(c,e);
+      const model=models[index];
+      if(model)writeFileSync(join(client,model.clazz+".java"),`package ${pkg};\n${model.source}`);
       renderers.push(
-        `EntityRendererRegistry.register(EntityInit.${constant}, context -> new MobRenderer<${clazz},PigModel<${clazz}>>(context,new PigModel<>(context.bakeLayer(ModelLayers.PIG)),.5f) { @Override public ResourceLocation getTextureLocation(${clazz} entity){return ResourceLocation.parse("${texture}");} });`,
+        model?`EntityRendererRegistry.register(EntityInit.${constant},context->${model.clazz}.renderer(context,${clazz}::rimeweaveState,${clazz}::rimeweaveStateAge,ResourceLocation.parse("${texture}")));`:`EntityRendererRegistry.register(EntityInit.${constant}, context -> new MobRenderer<${clazz},PigModel<${clazz}>>(context,new PigModel<>(context.bakeLayer(ModelLayers.PIG)),.5f) { @Override public ResourceLocation getTextureLocation(${clazz} entity){return ResourceLocation.parse("${texture}");} });`,
       );
     }
     writeFileSync(
       join(main, "EntityInit.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${hudSources ? `rimeweave.mod_${c.id}.HudPackets.register();`:""}${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
     );
     writeFileSync(
       join(client, "EntityClient.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${hudSources ? `rimeweave.mod_${c.id}.HudClient.register();`:""}${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${projectileClient?`rimeweave.mod_${c.id}.ProjectileClient.register();`:""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
     );
     const args = [
       "-classpath",
@@ -161,14 +177,20 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
     if (
       (name.startsWith(packagePath + "/") ||
         name.startsWith("rimeweave/mod_" + c.id + "/EntityEvents") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/GameAccess") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Content") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Particle") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/ProjectileClient") ||
         name.startsWith("rimeweave/mod_" + c.id + "/ClientParticles")) &&
       name.endsWith(".class")
     )
       out[name] = bytes;
   if (!out[packagePath + "/EntityInit.class"] || !out[packagePath + "/EntityClient.class"])
     throw Error("Fabric entity JAR missing generated classes");
+  if (projectileClient && !out["rimeweave/mod_" + c.id + "/ProjectileClient.class"])
+    throw Error("Fabric entity JAR missing projectile renderer");
   return out;
 }
 
@@ -180,9 +202,10 @@ export function applyFabricEntities(
   generated?: Files,
   particles: ParticleAsset[] = [],
   content: ContentDefinitions = emptyContent,
+  hud=false,
 ): void {
-  if (!entities.length && !particles.length && !hasContent(content)) return;
-  const artifacts = generated ?? fabricEntities(c, entities, particles,content);
+  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return;
+  const artifacts = generated ?? fabricEntities(c, entities, particles,content,hud);
   for (const [path, bytes] of Object.entries(artifacts)) {
     if (Object.keys(files).some((key) => key.toLowerCase() === path.toLowerCase()))
       throw Error("Duplicate generated class: " + path);

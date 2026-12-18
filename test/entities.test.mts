@@ -57,10 +57,10 @@ export default defineEntities(defineEntity({id:'fox',health:12,size:{width:0.7,h
     assert.equal(entity.components["minecraft:health"].max, 12);
     assert.equal(entity.components["minecraft:behavior.random_stroll"].speed_multiplier, 0.8);
     assert.equal(entity.components["minecraft:behavior.look_at_player"].priority, 5);
-    await assert.rejects(build(dir, "fabric", false), /animation playback is not implemented/);
+    await assert.rejects(build(dir, "fabric", false), /Shared model assets required/);
     const neoConfig = projectConfig(dir, "neoforge");
     const neoEntities = await loadEntities(neoConfig);
-    assert.throws(() => applyNeoForgeEntities(neoConfig, neoEntities, {}, true), /animation playback is not implemented/);
+    assert.throws(() => applyNeoForgeEntities(neoConfig, neoEntities, {}, true), /Shared model assets required/);
     config.mode = "rules";
     config.targets = ["netease"];
     writeFileSync(join(dir, "rimeweave.json"), JSON.stringify(config));

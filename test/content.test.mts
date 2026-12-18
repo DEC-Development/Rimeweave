@@ -110,7 +110,7 @@ test("Bedrock pack registers custom components, dispatches typed code and cancel
   const native =
     "data:text/javascript;base64," +
     Buffer.from(
-      "export const world=globalThis.__rwContentMock.world;export const system=globalThis.__rwContentMock.system;export class MolangVariableMap {}",
+      "export const world=globalThis.__rwContentMock.world;export const system=globalThis.__rwContentMock.system;export class MolangVariableMap {} export class ItemStack {} export class BlockPermutation {}",
     ).toString("base64");
   try {
     const script = strFromU8(files[bp + "scripts/main.js"]).replaceAll(

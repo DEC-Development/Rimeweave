@@ -5,6 +5,7 @@ import { create } from "./project/create.mts";
 import { spawnSync } from "node:child_process";
 import { watch } from "chokidar";
 import { build } from "./build/build.mts";
+import { startHudPreview } from "./dev/ui/preview.mts";
 import { previewRuntime, prepareRuntimePreview } from "./dev/preview/runtime.mts";
 import { benchmarkQuickJS } from "./dev/benchmark/quickjs.mts";
 import { benchmarkEngines } from "./dev/benchmark/engines.mts";
@@ -78,7 +79,7 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] | watch [target] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>",
+      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] | watch [target] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>",
     );
   if (extra.length) throw Error("Unexpected arguments");
   switch (cmd) {
@@ -128,6 +129,13 @@ async function main() {
       await (c.mode === "runtime" ? prepareRuntimePreview(c) : prepareRules(c));
       return;
     }
+    case "hud-preview": {
+      const preview=await startHudPreview(root,Number(values.port??0));
+      console.log("RIMEWEAVE_HUD_PREVIEW "+preview.url);
+      process.once("SIGINT",()=>void preview.close());
+      process.once("SIGTERM",()=>void preview.close());
+      return;
+    }
     case "benchmark":
       return benchmarkQuickJS(config(root), Number(arg ?? 100));
     case "benchmark-engines":
@@ -151,7 +159,7 @@ async function main() {
       }
       if (cmd === "profile") throw Error("Profile requires runtime mode");
       const ir = await compile(c);
-      for (const java of [true, false]) lower(c.id, ir, java);
+      for (const java of new Set(c.targets.map(target=>target==="fabric"||target==="neoforge"))) lower(c.id, ir, java);
       if (cmd === "preview") console.log(preview(ir, Number(arg ?? 200)).join("\n"));
       else console.log("Checked " + ir.rules.length + " rules");
       return;

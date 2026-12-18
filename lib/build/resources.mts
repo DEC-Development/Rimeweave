@@ -93,7 +93,7 @@ export function resources(c: Config, target: Target, files: Files) {
   }
 }
 
-/** Merge the shared atlas/localization tables generated from declarations with authored assets. */
+/** Merge generated resource tables and UI hooks with authored assets. */
 function mergeContentResource(dest: string, src: string, files: Files): boolean {
   if (typeof files[dest] !== "string") return false;
   const atlas =
@@ -101,8 +101,11 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
   const blockTable = dest === "resource_pack/blocks.json";
   const langJson = /^assets\/[^/]+\/lang\/en_us\.json$/.test(dest);
   const langText = /^resource_pack\/texts\/(zh_CN|en_US)\.lang$/.test(dest);
-  const armorTag = /^data\/minecraft\/tags\/item\/(head|chest|leg|foot)_armor\.json$/.test(dest);
-  if (!atlas && !blockTable && !langJson && !langText && !armorTag) return false;
+  const itemTag = /^data\/minecraft\/tags\/item\/((head|chest|leg|foot)_armor|swords|axes|pickaxes|shovels|hoes)\.json$/.test(dest);
+  const uiDefs = dest.endsWith("/ui/_ui_defs.json");
+  const hudScreen = dest.endsWith("/ui/hud_screen.json");
+  if (!atlas && !blockTable && !langJson && !langText && !itemTag && !uiDefs && !hudScreen)
+    return false;
   const authored = readFileSync(src, "utf8").replace(/^\uFEFF/, "");
   if (langText) {
     const keys = new Set(authored.split(/\r?\n/).map((line) => line.split("=")[0]));
@@ -114,8 +117,43 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
   }
   const generated = JSON.parse(String(files[dest])),
     existing = JSON.parse(authored);
-  if (armorTag) {
-    if (!Array.isArray(existing.values)) throw Error("Invalid armor item tag: " + dest);
+  if (uiDefs) {
+    if (
+      !Array.isArray(existing.ui_defs) ||
+      existing.ui_defs.some((v: unknown) => typeof v !== "string")
+    )
+      throw Error("Invalid UI definitions: " + dest);
+    files[dest] = JSON.stringify(
+      { ...existing, ui_defs: [...new Set([...existing.ui_defs, ...generated.ui_defs])] },
+      null,
+      2,
+    );
+    return true;
+  }
+  if (hudScreen) {
+    if (existing.namespace !== "hud") throw Error("Invalid HUD namespace: " + dest);
+    for (const name of Object.keys(generated)) {
+      if (name === "namespace") continue;
+      const patch = generated[name];
+      const original = existing[name] ?? {};
+      if (typeof original !== "object" || Array.isArray(original))
+        throw Error("Invalid HUD control: " + name);
+      for (const key of Object.keys(patch)) {
+        if (key !== "modifications" && Object.hasOwn(original, key))
+          throw Error("Conflicting HUD property: " + name + "." + key);
+      }
+      existing[name] = { ...original, ...patch };
+      if (patch.modifications) {
+        if (original.modifications !== undefined && !Array.isArray(original.modifications))
+          throw Error("Invalid HUD modifications: " + name);
+        existing[name].modifications = [...(original.modifications ?? []), ...patch.modifications];
+      }
+    }
+    files[dest] = JSON.stringify(existing, null, 2);
+    return true;
+  }
+  if (itemTag) {
+    if (!Array.isArray(existing.values)) throw Error("Invalid generated item tag: " + dest);
     const values = new Map(
       [...generated.values, ...existing.values].map((value) => [JSON.stringify(value), value]),
     );

@@ -45,6 +45,10 @@ events.block.break.before.subscribe((event) => {
 | --- | --- | --- |
 | **自定义方块** | 贴图、硬度、爆炸抗性、发光、掉落和放置、交互、破坏回调 | [方块与物品示例](examples/blocks-items/src/main.mts) · [API](docs/blocks-items.md) |
 | **自定义物品** | 食物、蓄力、使用动画、冷却、耐久、使用与消耗回调 | [完整物品示例](examples/items/src/main.mts) · [物品 API](docs/items.md) |
+| **配方与工作台** | 合成、烹饪、切石、锻造和自定义工作台 | [配方 API](docs/recipes.md) |
+| **容器与库存** | 自定义库存、原生堆栈转移、交互与持久化 | [容器 API](docs/containers.md) |
+| **伤害与战斗** | 类型、抗性、暴击、主动伤害拦截与原生伤害信号 | [战斗 API](docs/combat.md) |
+| **远程武器** | 弓、弩、投掷物、弹射物注册、蓄力和命中事件 | [远程武器示例](examples/ranged-weapons/src/main.mts) · [API](docs/ranged-weapons.md) |
 | **装备与模型** | 四件套盔甲、副手饰品、穿戴与取下事件，共享 Blockbench 手持和盔甲模型 | [模型与装备](docs/items.md#装备) |
 | **自定义生物** | 原生 AI、生命值、状态机、定时转换、受伤和互动触发器、实例控制器 | [实体示例](examples/custom-entity/src/entities.mts) · [触发器示例](examples/entity-triggers/src/entities.mts) |
 | **粒子特效** | TypeScript 表达式、类型化变量、贴图和 Snowstorm 导入 | [粒子示例](examples/particles/src/particles.mts) · [粒子 API](docs/particles.md) |
@@ -88,6 +92,8 @@ node lib/cli.mts build --project examples/items
 ```
 
 进入对应游戏后，用 `/give @s winter_items:frost_helmet` 获得头盔。当前自定义模型适配范围及各端属性差异见 [物品行为与模型](docs/items.md)。
+
+HUD 支持统一 TS 布局与状态绑定、基岩 JSON UI、Java 原生 HUD 和 `@Preview` 实时预览，见 [HUD 指南](docs/hud.md) 与 [示例](examples/hud/src/overlay.mts)。
 
 ## 快速开始
 
@@ -206,9 +212,9 @@ export const snowFox = defineEntity({
 });
 ```
 
-框架生成服务端实体定义、生命值、碰撞和行为组件。基岩版如果配置 `client`，会生成客户端实体声明，并引用 `assets/models`、`assets/textures` 等公共资源，资源包 manifest 自动生成。Fabric 和 NeoForge 目前需要显式指定 `java: { model: "pig" }`，默认复用 `client.texture` 指向的共享贴图，亦可通过 `texture` 指定其他资源位置。首次构建会使用 Gradle 下载依赖。NeoForge 实体生成代码已通过官方开发依赖编译，尚未在游戏中验证；基岩与网易实体文件也尚未在真实游戏内验证。
+框架生成服务端实体定义、生命值、碰撞和行为组件。共享 `client.geometry` 和 `client.texture` 同时用于 Java 原生骨骼渲染与基岩客户端声明，模型和贴图分别放在 `assets/models` 与 `assets/textures`。旧项目仍可显式选择 `java: { model: "pig" }`。首次构建会使用 Gradle 下载依赖。
 
-基岩客户端声明支持 `client.animations` 绑定动画或动画控制器的名称，并用 `client.animate` 按顺序指定播放及可选 Molang 权重。动画 JSON、控制器、材质和贴图放入 `assets/` 的相应目录。Java 的通用模型、动画与材质渲染器仍待实现，选择 Java 目标时遇到不支持的基岩动画声明会明确报错。
+`client.animations` 引用共享动画剪辑，`client.controller` 可使用 TypeScript 条件定义待机、移动等视觉过渡。服务端 `stateMachine.states` 中的 `animation` 直接控制对应行为的视觉姿态和时间轴效果，模型挂点与材质层也在同一个实体声明中配置。两种 Java 加载器生成原生骨骼动画和材质渲染类，基岩后端生成原生动画控制器、几何挂点及材质资源。见 [实体模型与动画](docs/entity-visuals.md) 和 [Winter Sentinel 示例](examples/entity-visuals/src/main.mts)。旧的 `client.animate` 仍可用于导入既有资源。
 
 在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。Fabric 的 QuickJS、V8 桥接和实体注册已在真实游戏中验证；基岩桥接尚待真实游戏验证。
 

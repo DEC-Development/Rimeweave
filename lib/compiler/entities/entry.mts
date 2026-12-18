@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "esbuild";
 import type { Config } from "../../project/types.mts";
 import { entityRuntimePath } from "../../project/paths.mts";
@@ -16,7 +17,8 @@ export function entityEntry(c: Config, nativeEntityIds?: string[]): { inject: st
             path: "entity", namespace: "rimeweave-entity-api",
           }));
           build.onLoad({ filter: /.*/, namespace: "rimeweave-entity-api" }, () => ({
-            contents: `import {bindEntityDefinitions} from ${path(entityRuntimePath)};
+            contents: `export {ai} from ${path(fileURLToPath(new URL("../../../sdk/entity-ai.mts",import.meta.url)))};
+import {bindEntityDefinitions} from ${path(entityRuntimePath)};
 import {entities} from "@dec-development/rimeweave/runtime";
 const registered=new Map();
 const nativeIds=${nativeEntityIds ? `new Set(${JSON.stringify(nativeEntityIds)})` : "undefined"};

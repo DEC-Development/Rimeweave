@@ -1,9 +1,12 @@
 import { projectAssets } from "../../project/assets.mts";
-import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
+import { createBedrockAI } from "./entity-ai.mts";
+import type { EntityDefinition } from "../../../sdk/entity.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
+import { bedrockResistanceTriggers } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+import {bedrockEntityVisuals} from "./entity-visuals.mts";
 
 /** Emit entity behavior definitions. A resource-pack client entity is supplied separately. */
 export function bedrockEntities(
@@ -22,19 +25,19 @@ export function bedrockEntities(
     };
     if (d.movement !== undefined || d.stateMachine) {
       components["minecraft:movement"] = { value: d.movement };
-      components["minecraft:movement.basic"] = {};
-      components["minecraft:navigation.walk"] = { can_path_over_water: true, avoid_water: true };
+      const navigation=d.navigation??"walk";
+      if(navigation==="fly") {components["minecraft:can_fly"]={};components["minecraft:movement.fly"]={};components["minecraft:navigation.fly"]={can_path_from_air:true,can_path_over_water:true};}
+      else if(navigation==="swim"){components["minecraft:movement.sway"]={};components["minecraft:navigation.swim"]={can_swim:true,can_walk:false};components["minecraft:breathable"]={breathes_water:true,breathes_air:false,total_supply:15};}
+      else{components["minecraft:movement.basic"]={};components["minecraft:navigation.walk"]={can_path_over_water:true,avoid_water:navigation!=="amphibious",can_swim:navigation==="amphibious"};}
     }
-    if (!d.stateMachine) for (const b of d.behaviors ?? []) addBehavior(components, b);
-    if (d.triggers?.hurt)
-      components["minecraft:damage_sensor"] = {
-        triggers: [
-          {
-            deals_damage: true,
-            on_damage: { event: c.id + ":" + d.triggers.hurt, target: "self" },
-          },
-        ],
-      };
+    if(d.canClimb)components["minecraft:can_climb"]={};
+    components["minecraft:type_family"] = { family: [c.id + "_" + d.id, "mob"] };
+    components["minecraft:follow_range"] = { value: d.followRange ?? 16 };
+    if (d.attackDamage) components["minecraft:attack"] = { damage: d.attackDamage };
+    if (d.movement !== undefined || d.stateMachine) components["minecraft:jump.static"] = {};
+
+    const damageTriggers=bedrockResistanceTriggers(d,c.id);
+    if(damageTriggers.length)components["minecraft:damage_sensor"]={triggers:damageTriggers};
     if (d.triggers?.interact)
       components["minecraft:interact"] = {
         interactions: [
@@ -46,18 +49,22 @@ export function bedrockEntities(
       };
     const groups: Record<string, Record<string, unknown>> = {};
     const events: Record<string, unknown> = {};
+    const ai = createBedrockAI(c.id, d, target, groups, events);
+    if (!d.stateMachine) ai.add(components, d.behaviors ?? []);
     const property = c.id + ":state";
     const states = effectiveStates(d);
     const group = (name: string) => c.id + ":rw_state_" + name;
     const stateIndex = nativeStateId;
     const apply = (name: string) => ({
-      remove: { component_groups: states.map((state) => group(state.name)) },
+      remove: {
+        component_groups: [...states.map((state) => group(state.name)), ...ai.conditionalGroups],
+      },
       add: { component_groups: [group(name)] },
       set_property: { [property]: stateIndex(name) },
     });
     for (const state of states) {
       const values: Record<string, unknown> = { "minecraft:movement": { value: state.movement } };
-      for (const behavior of state.behaviors) addBehavior(values, behavior);
+      ai.add(values, state.behaviors, state.name);
       if (state.after)
         values["minecraft:timer"] = {
           looping: false,
@@ -66,7 +73,47 @@ export function bedrockEntities(
         };
       groups[group(state.name)] = values;
     }
+    if (ai.triggers.length) components["minecraft:environment_sensor"] = { triggers: ai.triggers };
     if (d.stateMachine) events["minecraft:entity_spawned"] = apply(d.stateMachine.initial);
+    if (d.breeding) {
+      const baby = c.id + ":rw_baby",
+        adult = c.id + ":rw_adult",
+        type = c.id + ":" + d.id;
+      groups[baby] = {
+        "minecraft:is_baby": {},
+        "minecraft:scale": { value: 0.5 },
+        "minecraft:ageable": {
+          duration: 1200,
+          feed_items: d.breeding.foods,
+          grow_up: { event: "minecraft:ageable_grow_up", target: "self" },
+        },
+      };
+      groups[adult] = {
+        "minecraft:breedable": {
+          require_tame: false,
+          breed_items: d.breeding.foods,
+          breeds_with: {
+            mate_type: type,
+            baby_type: type,
+            breed_event: { event: "minecraft:entity_born", target: "baby" },
+          },
+        },
+      };
+      const initial = d.stateMachine ? apply(d.stateMachine.initial) : undefined;
+      events["minecraft:entity_spawned"] = {
+        sequence: [...(initial ? [initial] : []), { add: { component_groups: [adult] } }],
+      };
+      events["minecraft:entity_born"] = {
+        sequence: [
+          ...(initial ? [initial] : []),
+          { remove: { component_groups: [adult] }, add: { component_groups: [baby] } },
+        ],
+      };
+      events["minecraft:ageable_grow_up"] = {
+        remove: { component_groups: [baby] },
+        add: { component_groups: [adult] },
+      };
+    }
     for (const [name, event] of Object.entries(d.events ?? {})) {
       const response = {
         sequence: [
@@ -125,7 +172,7 @@ export function bedrockEntities(
               : {}),
           },
           components,
-          ...(states.length ? { component_groups: groups } : {}),
+          ...(Object.keys(groups).length ? { component_groups: groups } : {}),
           ...(Object.keys(events).length ? { events } : {}),
         },
       },
@@ -133,10 +180,9 @@ export function bedrockEntities(
       2,
     );
     if (d.client) {
-      if (!projectAssets(c))
-        throw Error("Client entity requires shared assets/: " + d.id);
-      const clientPath =
-        (target === "netease" ? "resource_pack/" : c.id + "_RP/") +
+      if (!projectAssets(c)) throw Error("Client entity requires shared assets/: " + d.id);
+      const prefix=target === "netease" ? "resource_pack/" : c.id + "_RP/";
+      const clientPath = prefix +
         "entity/" +
         d.id +
         ".entity.json";
@@ -148,12 +194,7 @@ export function bedrockEntities(
           "minecraft:client_entity": {
             description: {
               identifier: c.id + ":" + d.id,
-              materials: { default: d.client.material ?? "entity_alphatest" },
-              textures: { default: d.client.texture },
-              geometry: { default: d.client.geometry },
-              ...(d.client.animations ? { animations: d.client.animations } : {}),
-              ...(d.client.animate ? { scripts: { animate: d.client.animate } } : {}),
-              render_controllers: [d.client.renderController ?? "controller.render.default"],
+              ...bedrockEntityVisuals(c,d,files,prefix),
             },
           },
         },
@@ -162,17 +203,4 @@ export function bedrockEntities(
       );
     }
   }
-}
-function addBehavior(components: Record<string, unknown>, b: EntityBehavior) {
-  if (b.kind === "wander")
-    components["minecraft:behavior.random_stroll"] = {
-      priority: b.priority,
-      speed_multiplier: b.speedMultiplier ?? 1,
-    };
-  else if (b.kind === "lookAtPlayer")
-    components["minecraft:behavior.look_at_player"] = {
-      priority: b.priority,
-      look_distance: b.distance ?? 8,
-      probability: b.probability ?? 0.02,
-    };
 }

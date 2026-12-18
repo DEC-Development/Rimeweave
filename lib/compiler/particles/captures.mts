@@ -1,40 +1,10 @@
 import ts from "typescript";
-import { readFileSync } from "node:fs";
-import { dirname, relative, isAbsolute } from "node:path";
-import type { Plugin } from "esbuild";
-import type { Config } from "../../project/types.mts";
 
 const moduleName = "@dec-development/rimeweave/particles";
 export const captureMarker = "__rimeweaveCapturedParticleValue";
 
-/** Lift free numeric reads into per-emitter data, retaining TypeScript source maps. */
-export function particleCaptures(c: Config, mode: "compile" | "runtime"): Plugin {
-  return {
-    name: `particle-captures-${mode}`,
-    setup(build) {
-      build.onLoad({ filter: /\.[cm]?ts$/, namespace: "file" }, (args) => {
-        const rel = relative(c.root, args.path);
-        if (rel.startsWith("..") || isAbsolute(rel) || rel.split(/[\\/]/).includes("node_modules"))
-          return;
-        const source = readFileSync(args.path, "utf8");
-        if (!source.includes(moduleName)) return;
-        const transformed = ts.transpileModule(source, {
-          fileName: args.path,
-          compilerOptions: {
-            module: ts.ModuleKind.ESNext,
-            target: ts.ScriptTarget.ES2020,
-            inlineSourceMap: true,
-            inlineSources: true,
-          },
-          transformers: { before: [(context) => (file) => transformCaptures(context, file, mode)] },
-        });
-        return { contents: transformed.outputText, loader: "js", resolveDir: dirname(args.path) };
-      });
-    },
-  };
-}
-
-function transformCaptures(
+/** Lift free numeric reads into per-emitter data. */
+export function transformCaptures(
   context: ts.TransformationContext,
   file: ts.SourceFile,
   mode: "compile" | "runtime",

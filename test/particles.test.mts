@@ -79,7 +79,7 @@ test("shared assets create a linked Bedrock resource pack and shared Java textur
   }})},system:{runInterval:(callback:()=>void)=>{tick=callback;return 1;},clearRun:()=>{}}};
   const globals=globalThis as Record<string,unknown>;
   globals.__rimeweaveParticleTest=mock;
-  const native="data:text/javascript;base64,"+Buffer.from(`export const world=globalThis.__rimeweaveParticleTest.world;export const system=globalThis.__rimeweaveParticleTest.system;export class MolangVariableMap { values={};setFloat(k,v){this.values[k]=v;} }`).toString("base64");
+  const native="data:text/javascript;base64,"+Buffer.from(`export const world=globalThis.__rimeweaveParticleTest.world;export const system=globalThis.__rimeweaveParticleTest.system;export class MolangVariableMap { values={};setFloat(k,v){this.values[k]=v;} } export class ItemStack {} export class BlockPermutation {}`).toString("base64");
   try {
     const script=strFromU8(files["particles_demo_BP/scripts/main.js"]).replaceAll('from "@minecraft/server"',`from "${native}"`);
     await import("data:text/javascript;base64,"+Buffer.from(script).toString("base64"));

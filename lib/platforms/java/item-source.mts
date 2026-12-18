@@ -1,3 +1,9 @@
+import {
+  toolProfile,
+  maxDurability,
+  repairIngredients,
+} from "../../compiler/tools/tool-profile.mts";
+import { javaRangedConstructor } from "./projectile-source.mts";
 import type { ItemDefinition, ArmorSlot } from "../../../sdk/item.mts";
 
 const armorTypes: Record<ArmorSlot, string> = {
@@ -16,6 +22,9 @@ export function javaItemSource(
   neo: boolean,
 ) {
   const cls = "CustomItem" + index;
+  const tool = toolProfile(item),
+    durability = maxDurability(item),
+    repair = repairIngredients(item);
   const gear = item.equipment;
   const armor = gear && gear.slot !== "offhand" ? gear : undefined;
   const offhand = gear?.slot === "offhand";
@@ -25,13 +34,56 @@ export function javaItemSource(
   const hooks = item.events;
   const props = [
     "new Item.Properties()",
-    item.durability
-      ? ".durability(" + item.durability + ")"
+    durability
+      ? ".durability(" + durability + ")"
       : ".stacksTo(" + (item.maxStackSize ?? (gear ? 1 : 64)) + ")",
   ];
   const fields: string[] = [];
   let constructor = "super(props);",
     parent = "Item";
+  if (tool) {
+    const parents = {
+      pickaxe: "PickaxeItem",
+      axe: "AxeItem",
+      shovel: "ShovelItem",
+      hoe: "HoeItem",
+      sword: "SwordItem",
+    };
+    parent = parents[tool.kind];
+    const material = "TIER_" + index;
+    const base = "Tiers." + tool.tier.toUpperCase();
+    const ingredient = repair.length
+      ? "Ingredient.of(" +
+        repair
+          .map((id) => 'BuiltInRegistries.ITEM.get(ResourceLocation.parse("' + id + '"))')
+          .join(",") +
+        ")"
+      : "Ingredient.EMPTY";
+    fields.push(`static final Tier ${material}=new Tier(){
+      public int getUses(){return ${tool.durability};}
+      public float getSpeed(){return ${floats(tool.miningSpeed)};}
+      public float getAttackDamageBonus(){return 0f;}
+      public TagKey<Block> getIncorrectBlocksForDrops(){return ${base}.getIncorrectBlocksForDrops();}
+      public int getEnchantmentValue(){return ${tool.enchantability};}
+      public Ingredient getRepairIngredient(){return ${ingredient};}
+    };`);
+    constructor = "super(" + material + ",props);";
+    const attr = tool.kind === "sword" ? "SwordItem" : "DiggerItem";
+    const damage =
+      tool.kind === "sword" ? String(tool.attackDamage - 1) : floats(tool.attackDamage - 1);
+    props.push(
+      ".attributes(" +
+        attr +
+        ".createAttributes(" +
+        material +
+        "," +
+        damage +
+        "," +
+        floats(tool.attackSpeed - 4) +
+        "))",
+    );
+  }
+  if(item.ranged||item.throwable){parent="RangedItem";constructor=javaRangedConstructor(namespace,item);}
   if (armor) {
     parent = "ArmorItem";
     const type = "ArmorItem.Type." + armorTypes[armor.slot];
@@ -103,7 +155,7 @@ export function javaItemSource(
     methods.push(
       "@Override public EquipmentSlot getEquipmentSlot(){return EquipmentSlot.OFFHAND;}",
     );
-  if (duration || hooks?.onUse || cooldown || gear) {
+  if (!item.ranged && !item.throwable && (duration || hooks?.onUse || cooldown || gear)) {
     const use =
       armor || item.food
         ? "super.use(level,player,hand)"
@@ -146,7 +198,7 @@ export function javaItemSource(
     methods.push(`@Override public InteractionResult useOn(UseOnContext ctx){
     Level level=ctx.getLevel();BlockPos pos=ctx.getClickedPos();
     if(!level.isClientSide && ctx.getPlayer() instanceof ServerPlayer p)ContentEvents.item(p,ctx.getItemInHand(),"onUseOnBlock",Map.of("block",ContentEvents.snapshot(level,level.getBlockState(pos),pos)));
-    return InteractionResult.sidedSuccess(level.isClientSide);
+    return ${tool || item.ranged || item.throwable ? "super.useOn(ctx)" : "InteractionResult.sidedSuccess(level.isClientSide)"};
   }`);
   if (hooks?.onHitEntity)
     methods.push(`@Override public boolean hurtEnemy(ItemStack stack,LivingEntity enemy,LivingEntity attacker){
@@ -158,6 +210,33 @@ export function javaItemSource(
     if(actor instanceof ServerPlayer p)ContentEvents.item(p,stack,"onMineBlock",Map.of("block",ContentEvents.snapshot(level,state,pos)));
     return super.mineBlock(stack,level,state,pos,actor);
   }`);
+  if (tool) {
+    // Native post-attack hook runs after a successful hit, separately from hurtEnemy.
+    methods.push(`@Override public void postHurtEnemy(ItemStack stack,LivingEntity enemy,LivingEntity attacker){
+      ContentEvents.wear(attacker,stack,${tool.onHit},EquipmentSlot.MAINHAND,"attack");
+    }`);
+    // Replace vanilla fixed damagePerBlock, preserving the actual native harvesting checks.
+    const mineIndex = methods.findIndex((method) => method.includes("boolean mineBlock("));
+    const mine = `@Override public boolean mineBlock(ItemStack stack,Level level,BlockState state,BlockPos pos,LivingEntity actor){
+      if(!level.isClientSide){
+        ${hooks?.onMineBlock ? 'if(actor instanceof ServerPlayer p)ContentEvents.item(p,stack,"onMineBlock",Map.of("block",ContentEvents.snapshot(level,state,pos)));' : ""}
+        ContentEvents.wear(actor,stack,${tool.onMine},EquipmentSlot.MAINHAND,"mine");
+      }
+      return true;
+    }`;
+    if (mineIndex >= 0) methods[mineIndex] = mine;
+    else methods.push(mine);
+    if (tool.kind === "sword")
+      methods.push(`@Override public float getDestroySpeed(ItemStack stack,BlockState state){
+      return state.is(Blocks.COBWEB)||state.is(BlockTags.SWORD_EFFICIENT)?${floats(tool.miningSpeed)}:super.getDestroySpeed(stack,state);
+    }`);
+  } else if (item.repair) {
+    // Native anvil asks the item for valid repair ingredients. Compare registry ids lazily.
+    methods.push(`@Override public boolean isValidRepairItem(ItemStack damaged,ItemStack ingredient){
+      return ${repair.length ? "Set.of(" + repair.map((id) => JSON.stringify(id)).join(",") + ").contains(BuiltInRegistries.ITEM.getKey(ingredient.getItem()).toString())" : "false"};
+    }`);
+  }
+
   return {
     fields,
     value: "new " + cls + "(" + props.join("") + ")",

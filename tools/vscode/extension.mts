@@ -1,9 +1,10 @@
+import { openHudPreview } from "./hud-preview.mts";
 import { Sidebar } from "./sidebar.mts";
 import { createProject } from "./create.mts";
 import { buildBeforeDebug } from "./build-before-debug.mts";
 import { resolveProjectCli } from "./project-cli.mts";
 import * as vscode from "vscode";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { existsSync, realpathSync, readdirSync } from "node:fs";
 
 const commands = [
@@ -12,6 +13,7 @@ const commands = [
   ["create", "创建项目", "new-folder"],
   ["debug", "游戏调试", "debug-alt"],
   ["preview", "模拟运行", "play"],
+  ["hud-preview", "HUD 预览", "preview"],
   ["check", "检查项目", "check"],
   ["watch", "启动热编译", "flame"],
   ["build", "构建安装包", "package"],
@@ -59,6 +61,23 @@ export function activate(context: vscode.ExtensionContext) {
     await settings.update("bedrockServer",selected[0].fsPath,folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
     return selected[0].fsPath;
   }));
+  context.subscriptions.push(vscode.languages.registerCodeLensProvider(
+    [{language:"typescript",scheme:"file"},{language:"typescriptreact",scheme:"file"}],
+    {provideCodeLenses(document){
+      if(!vscode.workspace.isTrusted)return [];
+      let dir=dirname(document.uri.fsPath);
+      while(!existsSync(join(dir,"rimeweave.json"))){
+        const parent=dirname(dir);if(parent===dir)return [];dir=parent;
+      }
+      const project=vscode.Uri.file(join(dir,"rimeweave.json"));
+      const lenses:vscode.CodeLens[]=[];
+      for(let line=0;line<document.lineCount;line++){
+        if(/^\s*@Preview\b/.test(document.lineAt(line).text))
+          lenses.push(new vscode.CodeLens(document.lineAt(line).range,{title:"$(preview) Preview HUD",command:"rimeweave.hud-preview",arguments:[project]}));
+      }
+      return lenses;
+    }}
+  ));
   const sidebar = new Sidebar(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("rimeweave.sidebar", sidebar, {
@@ -95,6 +114,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (!cli)
             return vscode.window.showErrorMessage("请先在项目中运行 npm install");
           const program = realpathSync(cli);
+          if(id==="hud-preview"){try{await openHudPreview(context,program,cwd);}catch(e){void vscode.window.showErrorMessage(String(e));}return;}
           if (id === "debug") {
             if (folder && join(folder.uri.fsPath, ".") === join(cwd, ".")) {
               const configurations = vscode.workspace

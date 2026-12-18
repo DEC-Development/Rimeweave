@@ -1,13 +1,18 @@
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
+import { toolProfile } from "../../compiler/tools/tool-profile.mts";
+import { javaProjectileSources } from "./projectile-source.mts";
+import { javaStationSource, javaStorageSource } from "./stations.mts";
 import { javaItemSource } from "./item-source.mts";
+import { javaBlockPropertySource,javaBlockSource } from "./block-source.mts";
+import { blockCombinations } from "../../compiler/blocks/states.mts";
 import { javaItemElements, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Files } from "../../build/artifacts.mts";
 
 export const hasContent = (content: ContentDefinitions) =>
-  !!(content.blocks.length || content.items.length);
+  !!(content.blocks.length || content.items.length || content.projectiles?.length);
 export const emptyContent: ContentDefinitions = { blocks: [], items: [] };
 
 export function javaContentSources(
@@ -22,7 +27,9 @@ export function javaContentSources(
     blockEntries: string[] = [],
     itemEntries: string[] = [],
     foodEntries: string[] = [],
-    equipmentEntries: string[] = [];
+    equipmentEntries: string[] = [], toolEntries:string[]=[];
+  const projectileSources=javaProjectileSources(c,content,neo);
+  fields.push(...projectileSources.fields);classes.push(...projectileSources.classes);
   const register = (kind: "Block" | "Item", field: string, id: string, value: string) => {
     const registry = kind.toUpperCase();
     fields.push(
@@ -66,7 +73,8 @@ export function javaContentSources(
       "f).lightLevel(state->" +
       (block.light ?? 0) +
       ")" +
-      (block.dropsSelf === false ? ".noLootTable()" : "");
+      (block.dropsSelf === false ? ".noLootTable()" : "")+
+      (block.events?.onRandomTick?".randomTicks()":"")+(block.collision!==undefined?".noOcclusion()":"");
     register("Block", field, block.id, "new " + cls + "(" + props + ")");
     blockEntries.push("BLOCK_ITEM_" + index + (neo ? ".get()" : ""));
     register(
@@ -75,25 +83,13 @@ export function javaContentSources(
       block.id,
       "new BlockItem(" + field + (neo ? ".get()" : "") + ",new Item.Properties())",
     );
-    const hooks = block.events;
-    classes.push(
-      "static final class " +
-        cls +
-        " extends Block { " +
-        cls +
-        "(Properties props){super(props);}" +
-        (hooks?.onPlace
-          ? '@Override protected void onPlace(BlockState state,Level level,BlockPos pos,BlockState old,boolean moving){super.onPlace(state,level,pos,old,moving);if(!level.isClientSide && old.getBlock()!=this) ContentEvents.block(level,state,pos,"onPlace",Map.of("previousTypeId",ContentEvents.blockId(old)));}'
-          : "") +
-        (hooks?.onInteract
-          ? '@Override protected InteractionResult useWithoutItem(BlockState state,Level level,BlockPos pos,Player player,BlockHitResult hit){if(!level.isClientSide && player instanceof ServerPlayer p) ContentEvents.block(level,state,pos,"onInteract",Map.of("player",ContentEvents.player(p)));return super.useWithoutItem(state,level,pos,player,hit);}'
-          : "") +
-        "}",
-    );
+    classes.push(javaBlockSource(block,cls,index));
   }
+  const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
   for (const [index, item] of content.items.entries()) {
     const generated = javaItemSource(c.id, item, index, neo);
-    const entries = item.equipment ? equipmentEntries : item.food ? foodEntries : itemEntries;
+    const tool=toolProfile(item);
+    const entries = item.equipment||item.ranged||item.throwable||tool?.kind==="sword" ? equipmentEntries : tool ? toolEntries : item.food ? foodEntries : itemEntries;
     entries.push("ITEM_" + index + (neo ? ".get()" : ""));
     fields.push(...generated.fields);
     register("Item", "ITEM_" + index, item.id, generated.value);
@@ -104,6 +100,7 @@ export function javaContentSources(
     ["INGREDIENTS", itemEntries],
     ["FOOD_AND_DRINKS", foodEntries],
     ["COMBAT", equipmentEntries],
+    ["TOOLS_AND_UTILITIES",toolEntries],
   ] as const;
   const hasArmor = content.items.some(
     (item) => item.equipment && item.equipment.slot !== "offhand",
@@ -128,18 +125,20 @@ export function javaContentSources(
     "ContentInit.java":
       "package " +
       pkg +
-      ";\nimport java.util.*;import net.minecraft.world.food.FoodProperties;import net.minecraft.world.item.crafting.Ingredient;import net.minecraft.sounds.SoundEvents;import net.minecraft.core.*;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.entity.*;import net.minecraft.world.entity.player.Player;import net.minecraft.server.level.ServerPlayer;import net.minecraft.world.phys.BlockHitResult;" +
+      ";\nimport java.util.*;import net.minecraft.world.food.FoodProperties;import net.minecraft.world.item.crafting.*;import net.minecraft.world.inventory.*;import net.minecraft.world.level.block.entity.*;import net.minecraft.world.entity.player.Inventory;import net.minecraft.network.chat.Component;import net.minecraft.nbt.CompoundTag;import net.minecraft.sounds.SoundEvents;import net.minecraft.core.*;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.tags.*;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.entity.*;import net.minecraft.world.entity.player.Player;import net.minecraft.server.level.ServerPlayer;import net.minecraft.world.phys.*;import net.minecraft.world.entity.projectile.*;import net.minecraft.world.item.component.ChargedProjectiles;import net.minecraft.core.component.DataComponents;" +
       loader +
       "\npublic final class ContentInit{" +
       registries +
       armorRegistry +
+      (neo&&storage.fields.length?`static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES=DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE,"${c.id}");`:"") +
+      (neo&&content.projectiles?.length?`static final DeferredRegister<EntityType<?>> PROJECTILE_TYPES=DeferredRegister.create(BuiltInRegistries.ENTITY_TYPE,"${c.id}");`:"") +
       fields.join("\n") +
       (neo
-        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
+        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
         : `public static void register(){${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
-      classes.join("\n") +
+      (content.blocks.some(block=>block.states)?javaBlockPropertySource:"") + classes.join("\n") +
       "}",
-    "ContentEvents.java": "package " + pkg + ";\n" + contentEventsSource,
+    "ContentEvents.java": "package " + pkg + ";\n" + contentEventsSource.replace("__CONTENT_NAMESPACE__",c.id),
   };
 }
 
@@ -153,10 +152,15 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.phys.Vec3;
 
 public final class ContentEvents {
   private static final Map<MinecraftServer,List<String>> queues=new IdentityHashMap<>();
   private static final Gson gson=new Gson();
+  private static final String NAMESPACE="__CONTENT_NAMESPACE__";
   public static void watch(MinecraftServer server,boolean enabled) {
     if(enabled) queues.computeIfAbsent(server,key->new ArrayList<>());
     else queues.remove(server);
@@ -175,7 +179,7 @@ public final class ContentEvents {
       for(String slot:slots.split(",")){
         ItemStack stack=player.getItemBySlot(EquipmentSlot.valueOf(slot.toUpperCase(Locale.ROOT)));
         Map<String,Object> data=new HashMap<>();data.put("player",playerSnapshot);data.put("slot",slot);
-        if(!stack.isEmpty())data.put("item",Map.of("typeId",BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),"count",stack.getCount()));
+        if(!stack.isEmpty())data.put("item",itemSnapshot(stack));
         result.add(gson.toJson(data));
       }
     }
@@ -185,6 +189,51 @@ public final class ContentEvents {
     List<String> queue=queues.get(server);
     if(queue!=null)queue.add(gson.toJson(Map.of("kind",kind,"id",id,"hook",hook,"data",data)));
   }
+  static Map<String,Object> itemSnapshot(ItemStack stack){
+    Map<String,Object> result=new HashMap<>();result.put("typeId",BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());result.put("count",stack.getCount());
+    if(stack.isDamageableItem())result.put("durability",Map.of("max",stack.getMaxDamage(),"remaining",stack.getMaxDamage()-stack.getDamageValue()));
+    return result;
+  }
+  static void durabilityEvent(ServerPlayer player,String id,int count,int max,int before,int after,String cause){
+    if(before==after)return;
+    Map<String,Object> data=Map.of("player",player(player),"item",Map.of("typeId",id,"count",count,"durability",Map.of("max",max,"remaining",after)),"previousRemaining",before,"remaining",after,"maxDurability",max,"cause",cause);
+    emit(player.getServer(),"item",id,"onDurabilityChange",data);
+    if(after==0)emit(player.getServer(),"item",id,"onBreak",data);
+    if(after>before)emit(player.getServer(),"item",id,"onRepair",data);
+  }
+  static int wear(LivingEntity actor,ItemStack stack,int amount,EquipmentSlot slot,String cause){
+    if(amount<=0||!stack.isDamageableItem()||actor.level().isClientSide)return 0;
+    int max=stack.getMaxDamage(),before=max-stack.getDamageValue();
+    String id=BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    stack.hurtAndBreak(amount,actor,slot);
+    int after=stack.isEmpty()?0:max-stack.getDamageValue();
+    if(actor instanceof ServerPlayer player && queues.containsKey(player.getServer()))durabilityEvent(player,id,stack.getCount(),max,before,after,cause);
+    return before-after;
+  }
+  private static ServerPlayer playerById(MinecraftServer server,String id){
+    try{return server.getPlayerList().getPlayer(UUID.fromString(id));}catch(IllegalArgumentException e){return null;}
+  }
+  private static EquipmentSlot hand(String hand){
+    return switch(hand){case "mainhand"->EquipmentSlot.MAINHAND;case "offhand"->EquipmentSlot.OFFHAND;default->throw new IllegalArgumentException("Invalid hand");};
+  }
+  public static String held(MinecraftServer server,String playerId,String hand){
+    ServerPlayer player=playerById(server,playerId);
+    if(player==null)return "";
+    ItemStack stack=player.getItemBySlot(hand(hand));
+    return stack.isEmpty()?"":gson.toJson(itemSnapshot(stack));
+  }
+  public static int changeHeld(MinecraftServer server,String playerId,String hand,int amount,boolean repair){
+    ServerPlayer player=playerById(server,playerId);
+    if(player==null||amount<=0)return 0;
+    EquipmentSlot slot=hand(hand);ItemStack stack=player.getItemBySlot(slot);
+    if(!stack.isDamageableItem()||!BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace().equals(NAMESPACE))return 0;
+    if(!repair)return wear(player,stack,amount,slot,"script");
+    int max=stack.getMaxDamage(),previous=max-stack.getDamageValue();
+    int actual=Math.min(amount,stack.getDamageValue());
+    stack.setDamageValue(stack.getDamageValue()-actual);
+    durabilityEvent(player,BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),stack.getCount(),max,previous,previous+actual,"repair");
+    return actual;
+  }
   static String blockId(BlockState state){return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();}
   static Map<String,Object> snapshot(Level level,BlockState state,BlockPos pos) {
     return Map.of("typeId",blockId(state),"dimensionId",level.dimension().location().toString(),"x",pos.getX(),"y",pos.getY(),"z",pos.getZ());
@@ -192,13 +241,20 @@ public final class ContentEvents {
   static Map<String,String> player(ServerPlayer player) {
     return Map.of("id",player.getUUID().toString(),"name",player.getGameProfile().getName());
   }
+  static Map<String,Object> entity(Entity entity){return Map.of("id",entity.getUUID().toString(),"typeId",BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());}
+  static void projectile(Projectile projectile,String hook,Vec3 pos,Map<String,Object> extra){
+    Map<String,Object> data=new HashMap<>(extra);data.put("projectile",entity(projectile));
+    Entity owner=projectile.getOwner();if(owner!=null)data.put("source",entity(owner));
+    data.put("location",Map.of("dimensionId",projectile.level().dimension().location().toString(),"x",pos.x,"y",pos.y,"z",pos.z));
+    emit(projectile.level().getServer(),"projectile",BuiltInRegistries.ENTITY_TYPE.getKey(projectile.getType()).toString(),hook,data);
+  }
   static void block(Level level,BlockState state,BlockPos pos,String hook,Map<String,Object> extra) {
     Map<String,Object> data=new HashMap<>(extra);data.put("block",snapshot(level,state,pos));
     emit(level.getServer(),"block",blockId(state),hook,data);
   }
   static void item(ServerPlayer player,ItemStack stack,String hook,Map<String,Object> extra) {
     String id=BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-    Map<String,Object> data=new HashMap<>(extra);data.put("player",player(player));data.put("item",Map.of("typeId",id,"count",stack.getCount()));
+    Map<String,Object> data=new HashMap<>(extra);data.put("player",player(player));data.put("item",itemSnapshot(stack));
     emit(player.getServer(),"item",id,hook,data);
   }
 }`;
@@ -213,9 +269,12 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
     c.id + ":" + path.replace(/^textures\//, "").replace(/\.png$/, "");
   for (const block of content.blocks) {
     const id = c.id + ":" + block.id;
+    const textures=[...new Set(blockCombinations(block).map(value=>value.texture))];
+    const model=(value:`textures/${string}`)=>value===block.texture?block.id:block.id+"_rw_variant_"+textures.indexOf(value);
     json(base + "blockstates/" + block.id + ".json", {
-      variants: { "": { model: c.id + ":block/" + block.id } },
+      variants: Object.fromEntries(blockCombinations(block).map(({state,texture})=>[Object.entries(state).sort(([a],[b])=>a.localeCompare(b)).map(([name,value])=>name+"="+value).join(","),{model:c.id+":block/"+model(texture)}])),
     });
+    for(const value of textures.filter(value=>value!==block.texture))json(base+"models/block/"+model(value)+".json",{parent:"minecraft:block/cube_all",textures:{all:texture(value)}});
     json(base + "models/block/" + block.id + ".json", {
       parent: "minecraft:block/cube_all",
       textures: { all: texture(block.texture) },
@@ -234,7 +293,9 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
         ],
       });
   }
+  for (const projectile of content.projectiles??[]) json(base+"models/item/rw_projectile_"+projectile.id+".json",{parent:"minecraft:item/generated",textures:{layer0:texture(projectile.texture)}});
   const armorTags = new Map<string, string[]>();
+  const toolTags=new Map<string,string[]>();
   const armorTagNames = {
     head: "head_armor",
     chest: "chest_armor",
@@ -242,6 +303,11 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
     feet: "foot_armor",
   };
   for (const item of content.items) {
+    const tool=toolProfile(item);
+    if(tool){
+      const tag=tool.kind==="sword"?"swords":tool.kind==="axe"?"axes":tool.kind==="hoe"?"hoes":tool.kind+"s";
+      const values=toolTags.get(tag)??[];values.push(c.id+":"+item.id);toolTags.set(tag,values);
+    }
     if (item.model) {
       json(base + "models/item/" + item.id + ".json", {
         parent: "minecraft:block/block",
@@ -276,7 +342,7 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
       });
     } else {
       json(base + "models/item/" + item.id + ".json", {
-        parent: item.handEquipped ? "minecraft:item/handheld" : "minecraft:item/generated",
+        parent: (item.handEquipped??!!tool) ? "minecraft:item/handheld" : "minecraft:item/generated",
         textures: { layer0: texture(item.texture) },
       });
     }
@@ -295,7 +361,7 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
     }
     lang["item." + c.id + "." + item.id] = item.displayName ?? item.id;
   }
-  for (const [tag, values] of armorTags)
+  for (const [tag, values] of [...armorTags,...toolTags])
     json("data/minecraft/tags/item/" + tag + ".json", { replace: false, values });
   if (Object.keys(lang).length) json(base + "lang/en_us.json", lang);
 }

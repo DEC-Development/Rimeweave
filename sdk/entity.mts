@@ -1,4 +1,17 @@
+import type { EntityBehavior, EntityBreeding } from "./entity-ai.mts";
+export { ai } from "./entity-ai.mts";
+export type {
+  EntityBehavior,
+  EntityBreeding,
+  EntityCondition,
+  EntityPredicate,
+  EntityDecisionContext,
+  BehaviorControl,
+  TargetFamily,
+} from "./entity-ai.mts";
 import type { Entity, EntityController } from "./runtime.d.mts";
+import type { AnimationPose, EntityClientDefinition } from "./entity-visuals.mts";
+export type { AnimationContext, AnimationPredicate, AnimationClip, AnimationPlayback, AnimationPose, AnimationState, AnimationController, AnimationEffect, ModelLocator, EntityMaterial, EntityRenderLayer, EntityRendering, EntityClientDefinition } from "./entity-visuals.mts";
 
 /** Cross-platform entity definition. Names belong to the project namespace. */
 export interface EntityDefinition {
@@ -6,7 +19,14 @@ export interface EntityDefinition {
   health: number;
   size: { width: number; height: number };
   movement?: number;
+  attackDamage?: number;
+  /** Native pre-damage multiplier by cause. 1 means immune, negative means vulnerable. */
+  damageResistance?: Readonly<Partial<Record<import("./game.mts").DamageCause, number>>>;
+  followRange?: number;
+  breeding?: EntityBreeding;
   gravity?: boolean;
+  navigation?: "walk" | "fly" | "swim" | "amphibious";
+  canClimb?: boolean;
   spawnable?: boolean;
   behaviors?: EntityBehavior[];
   stateMachine?: EntityStateMachine;
@@ -15,22 +35,15 @@ export interface EntityDefinition {
   triggers?: { hurt?: string; interact?: string };
   /** Called once for each loaded instance. The SDK owns attachment and cleanup. */
   controller?: (entity: Entity) => EntityController;
-  /** Java 1.21.1 renderer selection. Texture is a Minecraft resource location. */
-  java?: { model: "pig"; texture?: string };
-  /** Bedrock client asset identifiers; provide the actual assets in native/resource. */
-  client?: {
-    texture: string;
-    geometry: string;
-    material?: string;
-    renderController?: string;
-    /** Aliases to Bedrock animation or animation-controller identifiers. */
-    animations?: Record<string, string>;
-    /** Ordered animation aliases; optional Molang expressions control their weight. */
-    animate?: (string | Record<string, string>)[];
-  };
+  /** Optional Java renderer override. Geometry uses the shared client model. */
+  java?: { model: "pig" | "geometry"; texture?: string };
+  /** Shared model, animation controller, locators, and materials. */
+  client?: EntityClientDefinition;
 }
 /** Each state replaces the entity's active goals; omitted values inherit the base definition. */
 export interface EntityState {
+  /** Visual pose associated with the synchronized behavior state. */
+  animation?: AnimationPose;
   movement?: number;
   behaviors?: EntityBehavior[];
   after?: { ticks: number; event: string };
@@ -47,10 +60,6 @@ export interface EntityEvent {
   from?: string[];
   run?: (entity: Entity) => void;
 }
-/** Goals are evaluated by the game in ascending priority order. */
-export type EntityBehavior =
-  | { kind: "wander"; priority: number; speedMultiplier?: number }
-  | { kind: "lookAtPlayer"; priority: number; distance?: number; probability?: number };
 export function defineEntity(definition: EntityDefinition): EntityDefinition {
   return definition;
 }

@@ -1,0 +1,311 @@
+import { createServer, type Server } from "node:http";
+import { readFileSync, readdirSync, realpathSync, existsSync } from "node:fs";
+import { join, relative, resolve, isAbsolute } from "node:path";
+import ts from "typescript";
+import { watch } from "chokidar";
+import { discoverDeclarations } from "../../compiler/declarations.mts";
+import { previewFunctions, uiModule } from "../../project/preview-syntax.mts";
+import { validateHuds } from "../../compiler/ui/validate.mts";
+import { config } from "../../project/config.mts";
+import type { HudDefinition, HudState } from "../../../sdk/ui/index.mts";
+import {
+  layoutHud,
+  mergeHudState,
+  resolveHud,
+  hudGeometrySignature,
+  assertHudGeometry,
+  encodeHud,
+  utf8Length,
+} from "../../../sdk/ui/layout.mts";
+
+export async function compileHudPreviews(root: string): Promise<HudDefinition[]> {
+  const c = config(root),
+    result = new Map<string, HudDefinition>();
+  const files: string[] = [];
+  function visit(dir: string) {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, item.name);
+      if (item.isDirectory()) visit(path);
+      else if (item.isFile() && /\.(?:m?ts)$/.test(item.name)) files.push(path);
+    }
+  }
+  visit(join(root, "src"));
+  for (const path of files) {
+    const source = ts.createSourceFile(
+      path,
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const ids: string[] = [];
+    const direct = new Set<string>(),
+      hudImports = new Set<string>(),
+      namespaces = new Set<string>();
+    for (const statement of source.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteral(statement.moduleSpecifier) ||
+        statement.moduleSpecifier.text !== uiModule
+      )
+        continue;
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings))
+        for (const item of bindings.elements) {
+          const name = (item.propertyName ?? item.name).text;
+          if (name === "Preview") direct.add(item.name.text);
+          if (name === "defineHud") hudImports.add(item.name.text);
+        }
+    }
+    const rendered = new Map<string, string[]>();
+    function collect(node: ts.Node) {
+      if (
+        ts.isCallExpression(node) &&
+        node.arguments.length &&
+        ts.isObjectLiteralExpression(node.arguments[0])
+      ) {
+        const callee = node.expression;
+        if (
+          (ts.isIdentifier(callee) && hudImports.has(callee.text)) ||
+          (ts.isPropertyAccessExpression(callee) &&
+            ts.isIdentifier(callee.expression) &&
+            namespaces.has(callee.expression.text) &&
+            callee.name.text === "defineHud")
+        ) {
+          const properties = node.arguments[0].properties;
+          const id = properties.find(
+            (p) => ts.isPropertyAssignment(p) && p.name.getText(source) === "id",
+          );
+          const render = properties.find((p) => p.name?.getText(source) === "render");
+          const name =
+            render &&
+            (ts.isShorthandPropertyAssignment(render)
+              ? render.name
+              : ts.isPropertyAssignment(render) && ts.isIdentifier(render.initializer)
+                ? render.initializer
+                : undefined);
+          if (id && ts.isPropertyAssignment(id) && ts.isStringLiteral(id.initializer) && name) {
+            const list = rendered.get(name.text) ?? [];
+            list.push(id.initializer.text);
+            rendered.set(name.text, list);
+          }
+        }
+      }
+      ts.forEachChild(node, collect);
+    }
+    collect(source);
+    const standalone: string[] = [];
+    for (const { node } of previewFunctions(ts, source)) {
+      const name = node.name!.text;
+      const linked = rendered.get(name);
+      if (linked?.length) {
+        ids.push(...linked);
+        continue;
+      }
+      const initializer = node.parameters[0]?.initializer;
+      if (node.parameters.length > 1 || (node.parameters.length === 1 && !initializer))
+        throw Error(
+          `@Preview ${name} needs a defineHud render reference or a default state parameter: ${path}`,
+        );
+      const id = name
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_")
+        .slice(0, 32);
+      if (!/^[a-z]/.test(id)) throw Error("Invalid @Preview function name: " + name);
+      ids.push(id);
+      standalone.push(
+        `__rw_define_preview({id:${JSON.stringify(id)},anchor:"center",state:${initializer?.getText(source) ?? "{}"},render:${name}});`,
+      );
+    }
+    for (const statement of source.statements) {
+      if (!ts.isClassDeclaration(statement)) continue;
+      const annotated = ts.getDecorators(statement)?.some((decorator) => {
+        const expr = decorator.expression;
+        return (
+          (ts.isIdentifier(expr) && direct.has(expr.text)) ||
+          (ts.isPropertyAccessExpression(expr) &&
+            ts.isIdentifier(expr.expression) &&
+            namespaces.has(expr.expression.text) &&
+            expr.name.text === "Preview")
+        );
+      });
+      if (!annotated) continue;
+      const member = statement.members.find(
+        (member) =>
+          ts.isPropertyDeclaration(member) &&
+          member.name.getText(source) === "hud" &&
+          member.modifiers?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword),
+      );
+      if (!member || !ts.isPropertyDeclaration(member))
+        throw Error("@Preview class needs static hud: " + path);
+      const call = member.initializer;
+      if (
+        !call ||
+        !ts.isCallExpression(call) ||
+        !call.arguments[0] ||
+        !ts.isObjectLiteralExpression(call.arguments[0])
+      )
+        throw Error("@Preview static hud must call defineHud: " + path);
+      const id = call.arguments[0].properties.find(
+        (p) => ts.isPropertyAssignment(p) && p.name.getText(source) === "id",
+      );
+      if (!id || !ts.isPropertyAssignment(id) || !ts.isStringLiteral(id.initializer))
+        throw Error("@Preview needs a literal HUD id: " + path);
+      ids.push(id.initializer.text);
+    }
+    if (!ids.length) continue;
+    const previewSource = standalone.length
+      ? source.text +
+        `\nimport {defineHud as __rw_define_preview} from ${JSON.stringify(uiModule)};\n` +
+        standalone.join("\n")
+      : undefined;
+    const declared = await discoverDeclarations({ ...c, entry: path }, previewSource);
+    for (const id of ids) {
+      const hud = declared.huds.find((h) => h.id === id);
+      if (!hud) throw Error("@Preview does not resolve to a HUD: " + id);
+      if (result.has(id)) throw Error("Duplicate HUD preview: " + id);
+      result.set(id, hud);
+    }
+  }
+  return validateHuds(c, [...result.values()]);
+}
+
+export async function startHudPreview(
+  root: string,
+  port = 0,
+): Promise<{ server: Server; url: string; close(): Promise<void> }> {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("Invalid preview port");
+  let previews: HudDefinition[] = [],
+    error = "",
+    revision = 0,
+    busy = false,
+    pending = false;
+  async function compile() {
+    if (busy) {
+      pending = true;
+      return;
+    }
+    busy = true;
+    do {
+      pending = false;
+      try {
+        previews = await compileHudPreviews(root);
+        error = "";
+      } catch (e) {
+        error = String(e);
+      }
+      revision++;
+    } while (pending);
+    busy = false;
+  }
+  await compile();
+  const watcher = watch([join(root, "src"), join(root, "assets"), join(root, "rimeweave.json")], {
+    ignoreInitial: true,
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  watcher.on("all", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void compile(), 80);
+  });
+  await new Promise<void>((ok, fail) => {
+    watcher.once("ready", ok);
+    watcher.once("error", fail);
+  });
+  const server = createServer(async (req, res) => {
+    const json = (value: unknown, status = 200) => {
+      res.writeHead(status, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify(value));
+    };
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (req.method === "GET" && url.pathname === "/favicon.ico") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/") {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(html);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/previews") {
+        json({ revision, error, previews: previews.map((h) => ({ id: h.id, state: h.state })) });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/frame") {
+        let data = "";
+        for await (const chunk of req) {
+          data += chunk;
+          if (data.length > 65536) throw Error("Request too large");
+        }
+        const { id, state } = JSON.parse(data) as { id: string; state: HudState };
+        const hud = previews.find((h) => h.id === id);
+        if (!hud) throw Error("Preview not found");
+        const merged = mergeHudState(hud, hud.state, state);
+        const layout = layoutHud(hud, merged);
+        if (hud.render) assertHudGeometry(layout, hudGeometrySignature(layoutHud(hud)));
+        const c = config(root);
+        if (
+          c.targets.some((t) => t === "bedrock" || t === "netease") &&
+          utf8Length(encodeHud(c.id, layout, merged)) > 1024
+        )
+          throw Error("HUD payload exceeds 1024 bytes");
+        json(resolveHud(layout, merged));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/asset") {
+        const name = url.searchParams.get("path") ?? "";
+        if (!/^textures\/[a-z0-9_./-]+\.png$/.test(name) || name.split("/").includes(".."))
+          throw Error("Invalid asset");
+        const assets = realpathSync(join(root, "assets")),
+          file = realpathSync(resolve(assets, name)),
+          rel = relative(assets, file);
+        if (rel.startsWith("..") || isAbsolute(rel)) throw Error("Asset outside project");
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+        res.end(readFileSync(file));
+        return;
+      }
+      json({ error: "Not found" }, 404);
+    } catch (e) {
+      json({ error: String(e) }, 400);
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("Preview server failed");
+  return {
+    server,
+    url: "http://127.0.0.1:" + address.port,
+    async close() {
+      clearTimeout(timer);
+      await watcher.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rimeweave HUD Preview</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#11171d;color:#e2e9ef}*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;display:grid;grid-template-rows:54px minmax(0,1fr)}header{display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #303b45}header strong{font-size:14px;letter-spacing:.02em}select,input,textarea{font:inherit;color:inherit;background:#232d36;border:1px solid #435260;border-radius:5px;padding:6px}aside{overflow:auto;padding:20px;border-left:1px solid #303b45;background:#161f27;min-width:220px}main{display:grid;grid-template-columns:minmax(0,1fr) 250px;min-height:0}section{min-height:0;padding:22px;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}#screen{width:min(100%,calc((100vh - 98px) * 1.77778));aspect-ratio:16/9;position:relative;overflow:hidden;border:1px solid #415464;background:linear-gradient(#293c4b 0 50%,#202d35 50%);box-shadow:0 15px 50px #0006}#screen::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:24px 24px}#canvas{position:absolute;transform-origin:top left;width:480px;height:270px;overflow:hidden;image-rendering:pixelated}#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ffffff8c;font:20px monospace}.element{position:absolute;overflow:hidden;white-space:pre;font:9px monospace;display:flex;align-items:center}h2{font-size:14px;margin:0 0 18px}label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#aabac7;margin-bottom:14px}label input[type=checkbox]{align-self:start}.status{margin-left:auto;font:12px monospace;color:#8cd5bd}#error{position:absolute;top:15px;left:20px;right:20px;color:#f3a9a9;font-size:12px;white-space:pre-wrap;z-index:20}button{background:#243641;border:1px solid #4a6977;color:#d9edf5;padding:6px 11px;border-radius:5px;cursor:pointer}small{color:#8ea4b3} @media(max-width:680px){body{height:auto;overflow:auto}main{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{border-left:0;border-top:1px solid #303b45}section{padding:12px}}
+</style></head><body><header><strong>Rimeweave / HUD Preview</strong><select id="views" aria-label="HUD preview"></select><span class="status" id="status">Compiling</span></header><main><section><div id="error"></div><div id="screen"><div id="canvas"><div id="crosshair">+</div><div id="nodes"></div></div></div></section><aside><h2>State</h2><div id="fields"></div><button id="reset">Reset state</button><p><small>480 × 270 · live compile</small></p></aside></main>
+<script>
+const select=document.querySelector('#views'),fields=document.querySelector('#fields'),nodes=document.querySelector('#nodes'),err=document.querySelector('#error'),status=document.querySelector('#status');let list=[],patch={},revision=-1,serial=0;
+new ResizeObserver(()=>{const screen=document.querySelector('#screen');document.querySelector('#canvas').style.transform='scale('+screen.clientWidth/480+')'}).observe(document.querySelector('#screen'));
+function inputs(){fields.replaceChildren();const current=list.find(h=>h.id===select.value);if(!current)return;for(const [key,initial] of Object.entries(current.state)){const label=document.createElement('label');label.textContent=key;const complex=typeof initial==='object';const input=document.createElement(complex?'textarea':'input');if(!complex)input.type=typeof initial==='boolean'?'checkbox':typeof initial==='number'?'number':'text';if(complex)input.value=JSON.stringify(patch[key]??initial,null,2);else if(input.type==='checkbox')input.checked=patch[key]??initial;else input.value=patch[key]??initial;input.addEventListener('input',()=>{try{patch[key]=complex?JSON.parse(input.value):input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;err.textContent='';draw()}catch(e){err.textContent=String(e)}});label.append(input);fields.append(label)}}
+async function draw(){if(!select.value){nodes.replaceChildren();return}const token=++serial;try{const response=await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch})});const frame=await response.json();if(token!==serial)return;if(!response.ok){err.textContent=frame.error;return}nodes.replaceChildren();const x=frame.anchor.endsWith('left')?0:frame.anchor.endsWith('right')?480-frame.width:(480-frame.width)/2;const y=frame.anchor.startsWith('top')?0:frame.anchor.startsWith('bottom')?270-frame.height:(270-frame.height)/2;for(const n of frame.draw){const el=document.createElement('div');el.className='element';Object.assign(el.style,{left:x+frame.offset[0]+n.x+'px',top:y+frame.offset[1]+n.y+'px',width:n.width+'px',height:n.height+'px'});if(n.kind==='rect')el.style.background=n.color;else if(n.kind==='image'){const img=document.createElement('img');img.src='/asset?path='+encodeURIComponent(n.texture)+'&rev='+revision;img.style.cssText='width:100%;height:100%;image-rendering:pixelated';el.append(img)}else{el.textContent=n.text;el.style.color=n.color;el.style.justifyContent={left:'flex-start',center:'center',right:'flex-end'}[n.align];if(n.shadow)el.style.textShadow='1px 1px #000'}nodes.append(el)}}catch(e){err.textContent=String(e)}}
+async function refresh(){try{const data=await(await fetch('/api/previews')).json();if(data.revision===revision)return;revision=data.revision;err.textContent=data.error;status.textContent=data.error?'Compile error':data.previews.length?'Live':'No @Preview';const old=select.value;list=data.previews;select.replaceChildren(...list.map(h=>{const option=document.createElement('option');option.value=option.textContent=h.id;return option}));if(list.some(h=>h.id===old))select.value=old;else patch={};const current=list.find(h=>h.id===select.value);if(current)patch=Object.fromEntries(Object.entries(patch).filter(([key,value])=>Object.hasOwn(current.state,key)&&typeof current.state[key]===typeof value));inputs();draw()}catch(e){status.textContent='Disconnected'}}
+select.onchange=()=>{patch={};inputs();draw()};document.querySelector('#reset').onclick=()=>{patch={};inputs();draw()};refresh();setInterval(refresh,500);
+</script></body></html>`;

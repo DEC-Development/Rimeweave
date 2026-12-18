@@ -1,4 +1,6 @@
+import { nativeDamageCauses } from "./resistance.mts";
 import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
+import { controls, isTargetGoal, validateBehaviorParameters, validateFoods } from "./ai.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
 const nonnegative = (value: unknown) =>
@@ -12,38 +14,35 @@ export function validateEntityBehavior(
 ) {
   if (behaviors !== undefined && !Array.isArray(behaviors))
     throw Error("Invalid behaviors for " + id);
-  const priorities = new Set<number>(),
-    kinds = new Set<string>();
+  const kinds = new Set<string>();
+  const accepted: EntityBehavior[] = [];
   for (const behavior of behaviors ?? []) {
     if (
       !behavior ||
       !Number.isInteger(behavior.priority) ||
       behavior.priority < 0 ||
-      priorities.has(behavior.priority)
+      behavior.priority > 2147483647
     )
-      throw Error("Invalid or repeated behavior priority for " + id);
-    priorities.add(behavior.priority);
+      throw Error("Invalid behavior priority for " + id);
+    validateBehaviorParameters(id, behavior);
     if (kinds.has(behavior.kind)) throw Error("Duplicate behavior kind for " + id);
     kinds.add(behavior.kind);
-    if (behavior.kind === "wander") {
-      if (!movement) throw Error("Wander requires movement for " + id);
+    if (controls(behavior).includes("move") && !movement)
+      throw Error(
+        behavior.kind === "wander"
+          ? "Wander requires movement for " + id
+          : "Moving behavior requires movement for " + id,
+      );
+    for (const other of accepted)
       if (
-        behavior.speedMultiplier !== undefined &&
-        (!nonnegative(behavior.speedMultiplier) || behavior.speedMultiplier === 0)
+        other.priority === behavior.priority &&
+        ((isTargetGoal(behavior) && isTargetGoal(other)) ||
+          controls(behavior).some((flag) => controls(other).includes(flag)))
       )
-        throw Error("Invalid speedMultiplier for " + id);
-    } else if (behavior.kind === "lookAtPlayer") {
-      if (
-        behavior.distance !== undefined &&
-        (!nonnegative(behavior.distance) || behavior.distance === 0)
-      )
-        throw Error("Invalid look distance for " + id);
-      if (
-        behavior.probability !== undefined &&
-        (!nonnegative(behavior.probability) || behavior.probability > 1)
-      )
-        throw Error("Invalid look probability for " + id);
-    } else throw Error("Unknown entity behavior for " + id);
+        throw Error(
+          "Conflicting equal-priority goals for " + id + ": " + other.kind + " / " + behavior.kind,
+        );
+    accepted.push(behavior);
   }
 }
 
@@ -57,6 +56,24 @@ export function effectiveStates(entity: EntityDefinition) {
 }
 
 export function validateEntityStateMachine(entity: EntityDefinition) {
+  for(const [cause,value] of Object.entries(entity.damageResistance??{}))if(!Object.hasOwn(nativeDamageCauses,cause)||typeof value!=="number"||!Number.isFinite(value)||value< -1||value>1)throw Error("Invalid native damage resistance: "+entity.id);
+  if (entity.attackDamage !== undefined && !nonnegative(entity.attackDamage))
+    throw Error("Invalid attack damage: " + entity.id);
+  if (
+    entity.followRange !== undefined &&
+    (!nonnegative(entity.followRange) || entity.followRange === 0)
+  )
+    throw Error("Invalid follow range: " + entity.id);
+  if (entity.breeding) validateFoods(entity.breeding.foods, entity.id);
+  for (const behavior of [
+    ...(entity.behaviors ?? []),
+    ...Object.values(entity.stateMachine?.states ?? {}).flatMap((state) => state.behaviors ?? []),
+  ]) {
+    if ((behavior.kind === "breed" || behavior.kind === "followParent") && !entity.breeding)
+      throw Error("Breeding goal requires breeding definition: " + entity.id);
+    if (behavior.kind === "meleeAttack" && !(entity.attackDamage && entity.attackDamage > 0))
+      throw Error("Melee behavior requires positive attackDamage: " + entity.id);
+  }
   if (entity.controller !== undefined && typeof entity.controller !== "function")
     throw Error("Invalid entity controller: " + entity.id);
   const machine = entity.stateMachine;

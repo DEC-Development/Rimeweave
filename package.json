@@ -13,7 +13,10 @@
     "./entity": "./sdk/entity.mts",
     "./particles": "./sdk/particles.mts",
     "./block": "./sdk/block.mts",
-    "./item": "./sdk/item.mts"
+    "./item": "./sdk/item.mts",
+    "./recipe": "./sdk/recipe.mts",
+    "./combat": "./sdk/combat.mts",
+    "./ui": "./sdk/ui/index.mts"
   },
   "files": [
     "sdk",
@@ -38,10 +41,10 @@
   "scripts": {
     "build": "node lib/cli.mts build --project examples/rules",
     "dev": "node lib/cli.mts watch --project examples/rules",
-    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items && tsc -p examples/items",
+    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items && tsc -p examples/items && tsc -p examples/entity-ai && tsc -p examples/tools && tsc -p examples/tools-data && node lib/cli.mts check --project examples/hud && node lib/cli.mts check --project examples/hud-rules && tsc -p examples/ranged-weapons && tsc -p examples/ranged-weapons-data && tsc -p examples/workshop-data && tsc -p examples/workshop && tsc -p examples/entity-visuals",
     "test": "npm run check && node --test test/*.test.mts",
     "preview": "node lib/cli.mts preview --project examples/rules",
-    "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && cd tools/vscode && vsce package --no-dependencies --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
+    "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && esbuild tools/vscode/ts-preview-plugin/index.mts --bundle --platform=node --format=cjs --outfile=tools/vscode/ts-preview-plugin/dist/index.cjs --footer:js=\"module.exports=module.exports.default;\" && cd tools/vscode && npm pack ./ts-preview-plugin --pack-destination ./dist --silent && npm install --omit=dev --no-package-lock --save-exact ./dist/rimeweave-ts-preview-0.1.1.tgz && vsce package --no-yarn --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
   },
   "dependencies": {
     "chokidar": "^4.0.3",

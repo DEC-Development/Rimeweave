@@ -2,19 +2,28 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Minecraft 游戏调试与跨平台构建",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
     "vscode": "^1.100.0"
   },
   "main": "./dist/extension.cjs",
+  "dependencies": {
+    "rimeweave-ts-preview": "file:dist/rimeweave-ts-preview-0.1.1.tgz"
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false
     }
   },
   "contributes": {
+    "typescriptServerPlugins": [
+      {
+        "name": "rimeweave-ts-preview",
+        "enableForWorkspaceTypeScriptVersions": true
+      }
+    ],
     "views": {
       "rimeweave-explorer": [
         {
@@ -94,6 +103,11 @@
         "command": "rimeweave.fabricApi",
         "category": "Rimeweave",
         "title": "选择 Fabric API"
+      },
+      {
+        "command": "rimeweave.hud-preview",
+        "category": "Rimeweave",
+        "title": "HUD 预览"
       }
     ],
     "viewsContainers": {

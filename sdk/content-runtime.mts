@@ -5,19 +5,31 @@ import type {
   EquipmentSlot,
   ItemEquipmentEvent,
   ItemSnapshot,
+  ItemAPI,
+  ItemHand,
+  ProjectileCallbacks,
+  ProjectileDefinition,
 } from "./item.mts";
 import type { GameEventBus, Unsubscribe, PlayerSnapshot } from "./events.mts";
 
-export type ContentKind = "block" | "item";
+export type ContentKind = "block" | "item" | "projectile";
 export type NativeContentHook =
   | "onPlace"
+  | "onRandomTick"
   | "onInteract"
   | "onUse"
   | "onUseOnBlock"
   | "onHitEntity"
   | "onMineBlock"
   | "onConsume"
-  | "onUseComplete";
+  | "onUseComplete"
+  | "onDurabilityChange"
+  | "onBreak"
+  | "onRepair"
+  | "onChargeStart"
+  | "onChargeRelease"
+  | "onLaunch"
+  | "onHitBlock";
 export interface ContentNotification {
   readonly kind: ContentKind;
   readonly id: string;
@@ -33,10 +45,11 @@ export interface ContentSource {
   register(kind: ContentKind, id: string, hooks: NativeContentHook[]): void;
   watch(enabled: boolean): void;
   drain(): ContentNotification[];
+  held?(playerId: string, hand: ItemHand): ItemSnapshot | undefined;
   equipment?(slots: readonly EquipmentSlot[]): EquipmentSnapshot[];
 }
 
-const blockHooks = ["onPlace", "onInteract"] as const;
+const blockHooks = ["onPlace", "onInteract", "onRandomTick"] as const;
 const itemHooks = [
   "onUse",
   "onUseOnBlock",
@@ -44,6 +57,11 @@ const itemHooks = [
   "onMineBlock",
   "onConsume",
   "onUseComplete",
+  "onDurabilityChange",
+  "onBreak",
+  "onRepair",
+  "onChargeStart",
+  "onChargeRelease",
 ] as const;
 
 /** Code bindings are registered once per definition and share one native notification pump. */
@@ -103,12 +121,13 @@ export function createContentBindings(
   function register(
     kind: ContentKind,
     id: string,
-    callbacks: BlockCallbacks | ItemCallbacks | undefined,
+    callbacks: BlockCallbacks | ItemCallbacks | ProjectileCallbacks | undefined,
     hooks: readonly NativeContentHook[],
   ) {
     const typeId = namespace + ":" + id;
-    if (ids.has(typeId)) throw Error("Content already registered: " + typeId);
-    ids.add(typeId);
+    const registrationId = (kind === "projectile" ? "projectile/" : "") + typeId;
+    if (ids.has(registrationId)) throw Error("Content already registered: " + typeId);
+    ids.add(registrationId);
     if (!callbacks) return;
     const native: NativeContentHook[] = [];
     for (const hook of hooks) {
@@ -123,6 +142,13 @@ export function createContentBindings(
     startPump();
   }
   return {
+    projectile(definition: ProjectileDefinition) {
+      register("projectile", definition.id, definition.events, [
+        "onLaunch",
+        "onHitEntity",
+        "onHitBlock",
+      ]);
+    },
     block(definition: BlockDefinition) {
       register("block", definition.id, definition.events, blockHooks);
       const typeId = namespace + ":" + definition.id;
@@ -154,6 +180,28 @@ export function createContentBindings(
         slots.add(definition.equipment.slot);
         startPump();
       }
+      if (definition.events?.beforeMine) {
+        if (!source.held) throw Error("Mining callbacks require held item access");
+        subscriptions.push(
+          events.block.break.before.subscribe((event) => {
+            const item = source.held!(event.player.id, "mainhand");
+            if (item?.typeId === typeId)
+              return definition.events!.beforeMine!(
+                Object.freeze({
+                  player: event.player,
+                  block: event.block,
+                  item,
+                  get canceled() {
+                    return event.canceled;
+                  },
+                  cancel() {
+                    event.cancel();
+                  },
+                }),
+              );
+          }),
+        );
+      }
       if (definition.events?.beforeUse)
         subscriptions.push(
           events.item.use.before.subscribe((event) => {
@@ -176,4 +224,40 @@ export function createContentBindings(
       equipped.clear();
     },
   };
+}
+
+/** Common validation for script operations on the actual held item. */
+export function createItemAPI(source: {
+  held(playerId: string, hand: ItemHand): ItemSnapshot | undefined;
+  changeHeld(playerId: string, hand: ItemHand, amount: number, repair: boolean): number;
+}): ItemAPI {
+  function identity(player: Pick<PlayerSnapshot, "id"> | string, hand: ItemHand) {
+    const id = typeof player === "string" ? player : player.id;
+    if (typeof id !== "string" || !id || /[\t\r\n]/.test(id))
+      throw Error("Invalid player identifier");
+    if (hand !== "mainhand" && hand !== "offhand") throw Error("Invalid item hand");
+    return id;
+  }
+  function change(
+    player: Pick<PlayerSnapshot, "id"> | string,
+    amount: number,
+    hand: ItemHand,
+    repair: boolean,
+  ) {
+    const id = identity(player, hand);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 32767)
+      throw Error("Expected a positive integer durability amount");
+    return source.changeHeld(id, hand, amount, repair);
+  }
+  return Object.freeze<ItemAPI>({
+    getHeld(player, hand = "mainhand") {
+      return source.held(identity(player, hand), hand);
+    },
+    damageHeld(player, amount, hand = "mainhand") {
+      return change(player, amount, hand, false);
+    },
+    repairHeld(player, amount, hand = "mainhand") {
+      return change(player, amount, hand, true);
+    },
+  });
 }

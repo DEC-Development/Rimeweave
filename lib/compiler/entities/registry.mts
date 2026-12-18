@@ -72,8 +72,11 @@ function validateEntities(c: Config, definitions: EntityDefinition[]): EntityDef
       throw Error("Invalid movement for " + d.id);
     if (d.gravity !== undefined && typeof d.gravity !== "boolean")
       throw Error("Invalid gravity for " + d.id);
+    if(d.navigation!==undefined&&!['walk','fly','swim','amphibious'].includes(d.navigation))throw Error("Invalid navigation for "+d.id);
+    if(d.canClimb!==undefined&&typeof d.canClimb!=="boolean")throw Error("Invalid climbing ability for "+d.id);
     if (d.spawnable !== undefined && typeof d.spawnable !== "boolean")
       throw Error("Invalid spawnable for " + d.id);
+    if(!d.client&&Object.values(d.stateMachine?.states??{}).some(state=>state.animation))throw Error("Behavior animation requires a client model: "+d.id);
     if (d.client !== undefined) {
       if (
         !d.client ||

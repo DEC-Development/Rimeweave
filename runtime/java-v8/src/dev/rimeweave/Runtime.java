@@ -43,12 +43,16 @@ public final class Runtime implements AutoCloseable {
     }
     default Map<String,String> spawnEntity(String type,Map<String,Object> location) {throw new UnsupportedOperationException("Entity spawn unavailable");}
     default boolean supportsEvent(String name) { return name.equals("system.tick"); }
+    default String game(String operation,String args) {throw new UnsupportedOperationException("Game access unavailable: "+operation);}
     default void spawnParticle(String effect, Map<String,Object> location) { throw new UnsupportedOperationException("Particle spawning unavailable in this host"); }
         default List<String> entityIds(String type) {throw new UnsupportedOperationException("Entity query unavailable");}
     default String entityState(String id) {throw new UnsupportedOperationException("Entity state unavailable");}
     default List<String> entityEvents(String id) {throw new UnsupportedOperationException("Entity events unavailable");}
     default void watchEntityEvents(String type,boolean enabled) {throw new UnsupportedOperationException("Entity events unavailable");}
-    default List<String> equipment(String slots) {throw new UnsupportedOperationException("Equipment snapshots unavailable");}
+    default String held(String player,String hand) {throw new UnsupportedOperationException("Held item unavailable");}
+        default int changeHeld(String player,String hand,int amount,boolean repair) {throw new UnsupportedOperationException("Held item durability unavailable");}
+        default void sendHud(String player,String frame){throw new UnsupportedOperationException("HUD unavailable");}
+        default List<String> equipment(String slots) {throw new UnsupportedOperationException("Equipment snapshots unavailable");}
         default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
         default void watchContentEvents(boolean enabled) {throw new UnsupportedOperationException("Content events unavailable");}
         default void triggerEntityEvent(String id,String event) {throw new UnsupportedOperationException("Entity events unavailable");}
@@ -71,9 +75,14 @@ public final class Runtime implements AutoCloseable {
           triggerEvent(event){__bridge.entityEvent(id,event.includes(':')?event:typeId.split(':')[0]+':'+event);}
         };}
         globalThis.__rimeweaveNative={events:{supports:name=>__bridge.supportsEvent(name),watch:(name,enabled)=>__bridge.watchEvent(name,enabled)},world:{
+         __game:(operation,args)=>__bridge.game(operation,args),
+         __entityHandle:(id,type,name)=>Object.assign(entity(id,type),name===undefined?{}:{name,sendMessage:s=>__bridge.playerMessage(id,s),runCommand:s=>__bridge.playerCommand(id,s)}),
          spawnParticle:(effect,pos,variables)=>__bridge.spawnParticle(effect,pos.x,pos.y,pos.z,pos.dimension,JSON.stringify(variables)),
          spawnEntity:(type,pos)=>entity(__bridge.spawnEntity(type,pos.x,pos.y,pos.z,pos.dimension),type),
          getEntities:type=>__bridge.entityIds(type).map(id=>entity(id,type)),
+         __held:(player,hand)=>__bridge.held(player,hand),
+         __changeHeld:(player,hand,amount,repair)=>__bridge.changeHeld(player,hand,amount,repair),
+         __hud:(player,frame)=>__bridge.sendHud(player,frame),
          __equipment:slots=>__bridge.equipment(slots),
          __contentEvents:()=>__bridge.contentEvents(),
          __watchContentEvents:enabled=>__bridge.watchContentEvents(enabled),
@@ -108,6 +117,7 @@ public final class Runtime implements AutoCloseable {
     // Plain native functions bypass dynamic Java proxies and their reflection / property traps.
     try (V8ValueObject bridge=runtime.createV8ValueObject()) {
       bindValue(bridge,"supportsEvent", args -> runtime.createV8ValueBoolean(host.supportsEvent(args[0].asString())));
+      bindValue(bridge,"game",args->runtime.createV8ValueString(host.game(args[0].asString(),args[1].asString())));
       bindVoid(bridge,"watchEvent", args -> {
         String name=args[0].asString();
         if(args[1].asBoolean()) watchedEvents.add(name); else watchedEvents.remove(name);
@@ -125,6 +135,9 @@ public final class Runtime implements AutoCloseable {
         String state=host.entityState(args[0].asString());
         return state==null?runtime.createV8ValueNull():runtime.createV8ValueString(state);
       });
+      bindValue(bridge,"held",args->runtime.createV8ValueString(host.held(args[0].asString(),args[1].asString())));
+      bindValue(bridge,"changeHeld",args->runtime.createV8ValueInteger(host.changeHeld(args[0].asString(),args[1].asString(),args[2].asInt(),args[3].asBoolean())));
+      bindVoid(bridge,"sendHud",args->host.sendHud(args[0].asString(),args[1].asString()));
       bindValue(bridge,"equipment",args->runtime.toV8Value(host.equipment(args[0].asString())));
       bindValue(bridge,"contentEvents",args->runtime.toV8Value(host.contentEvents()));
       bindVoid(bridge,"watchContentEvents",args->host.watchContentEvents(args[0].asBoolean()));

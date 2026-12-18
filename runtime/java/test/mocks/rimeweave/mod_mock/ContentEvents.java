@@ -11,5 +11,19 @@ public final class ContentEvents {
         String item=Boolean.TRUE.equals(helmets.get(server))?",\"item\":{\"typeId\":\"mock:helmet\",\"count\":1}":"";
         return List.of("{\"player\":{\"id\":\"p\",\"name\":\"Alex\"},\"slot\":\"head\""+item+"}");
     }
+    private static final Map<Object,Integer> remaining=new IdentityHashMap<>();
+    public static String held(Object server,String player,String hand){
+        if(!hand.equals("mainhand"))return "";
+        return "{\"typeId\":\"mock:pick\",\"count\":1,\"durability\":{\"max\":20,\"remaining\":"+remaining.getOrDefault(server,10)+"}}";
+    }
+    public static int changeHeld(Object server,String player,String hand,int amount,boolean repair){
+        int before=remaining.getOrDefault(server,10);
+        int after=repair?Math.min(20,before+amount):Math.max(0,before-amount);
+        remaining.put(server,after);
+        String data="{\"player\":{\"id\":\""+player+"\",\"name\":\"Alex\"},\"item\":"+held(server,player,hand)+",\"previousRemaining\":"+before+",\"remaining\":"+after+",\"maxDurability\":20,\"cause\":\""+(repair?"repair":"script")+"\"}";
+        emit(server,"{\"kind\":\"item\",\"id\":\"mock:pick\",\"hook\":\"onDurabilityChange\",\"data\":"+data+"}");
+        if(repair)emit(server,"{\"kind\":\"item\",\"id\":\"mock:pick\",\"hook\":\"onRepair\",\"data\":"+data+"}");
+        return Math.abs(after-before);
+    }
     public static void emit(Object server,String record){queues.get(server).add(record);}
 }

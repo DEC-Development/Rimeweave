@@ -4,28 +4,36 @@ import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
+import { bedrockStorageSource,storagePlans } from "./storage.mts";
+import { bedrockProjectilePlans, bedrockProjectileRuntime } from "./projectiles.mts";
+import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
+import type { ContentDefinitions } from "../../compiler/content.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
-import { particleCaptures } from "../../compiler/particles/captures.mts";
-import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath } from "../../project/paths.mts";
+import { projectSources } from "../../compiler/source.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath } from "../../project/paths.mts";
+import { bedrockGameSource } from "./game-source.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
 const adapter = `
-import { world as nativeWorld, system as nativeSystem, MolangVariableMap } from "@minecraft/server";
+__RIMEWEAVE_STORAGE_IMPORT__
+import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
+import {createGameAccess} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
+import {createCombat} from ${JSON.stringify(combatRuntimePath.replaceAll("\\", "/"))};
+export const combat=createCombat("__RIMEWEAVE_MOD_ID__");
+export {vec} from ${JSON.stringify(gameTypesPath.replaceAll("\\", "/"))};
 import {createEntityBindings,nativeStateId} from ${JSON.stringify(entityRuntimePath.replaceAll("\\", "/"))};
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
 import {resolveParticle} from ${JSON.stringify(particleRuntimePath.replaceAll("\\", "/"))};
-import {createContentBindings} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
+import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
+import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
-function wrapEntity(value) {
-  const namespace = value.typeId.split(":")[0];
-  return {
-    get id() { return value.id; }, get typeId() { return value.typeId; },
-    get state() { const state=value.getProperty(namespace + ":state"); return typeof state === "number" ? entityStates.get(value.typeId)?.get(state) : state; },
-    triggerEvent(event) { value.triggerEvent(event.includes(":") ? event : namespace + ":" + event); }
-  };
-}
+${bedrockStorageSource}
+const storageInventory=installStorage(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__);
+${bedrockGameSource}
+function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
+  data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,
   __defineEntityStates(typeId,names) { entityStates.set(typeId,new Map(names.map(name=>[nativeStateId(name),name]))); },
   sendMessage(text) { nativeWorld.sendMessage(text); },
   spawnParticle(effect, location, overrides) {
@@ -47,26 +55,32 @@ export const world = {
     return ["overworld", "nether", "the_end"].flatMap(dimension => nativeWorld.getDimension(dimension).getEntities({type:typeId}).map(wrapEntity));
   },
   getPlayers() {
-    return nativeWorld.getAllPlayers().map(player => ({
-      get id() { return player.id; },
-      get name() { return player.name; },
-      sendMessage(text) { player.sendMessage(text); },
-      runCommand(command) { return player.runCommand(command); }
-    }));
+    return nativeWorld.getAllPlayers().map(wrapEntity);
   }
 };
 export const system = {
   runInterval(callback, ticks) { return nativeSystem.runInterval(callback, ticks); },
   clearRun(handle) { nativeSystem.clearRun(handle); }
 };
+export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},system,{
+  refresh:true,players:()=>nativeWorld.getAllPlayers(),
+  send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:40,fadeOutDuration:0});}
+});
 export const particles = Object.freeze({spawn: world.spawnParticle});
 function playerSnapshot(id, name) { return Object.freeze({id,name}); }
 function blockSnapshot(event, typeId) {
   const block=event.block, {x,y,z}=block.location;
   return Object.freeze({typeId,dimensionId:block.dimension.id,x,y,z});
 }
-function itemSnapshot(stack,fallback) {return Object.freeze({typeId:stack?.typeId ?? fallback,count:stack?.amount ?? 0});}
+function itemSnapshot(stack,fallback) {return Object.freeze(toolItemSnapshot(stack)??{typeId:fallback,count:0});}
+function damageSnapshot(e,entity){return {entity:identity(entity),source:e.damageSource.damagingEntity?identity(e.damageSource.damagingEntity):undefined,cause:e.damageSource.cause,...e.damage!==undefined&&{amount:e.damage}};}
 const sources = {
+  "entity.hurt.before": [()=>nativeWorld.beforeEvents?.entityHurt,e=>damageSnapshot(e,e.hurtEntity)],
+  "entity.hurt.after": [()=>nativeWorld.afterEvents?.entityHurt,e=>damageSnapshot(e,e.hurtEntity)],
+  "entity.death": [()=>nativeWorld.afterEvents?.entityDie,e=>damageSnapshot(e,e.deadEntity)],
+  "entity.load": [()=>nativeWorld.afterEvents?.entityLoad,e=>({entity:identity(e.entity)})],
+  "entity.spawn": [()=>nativeWorld.afterEvents?.entitySpawn,e=>({entity:identity(e.entity)})],
+  "block.place.after": [()=>nativeWorld.afterEvents?.playerPlaceBlock,e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.block.typeId)})],
   "player.join": [()=>nativeWorld.afterEvents?.playerJoin, e=>({player:playerSnapshot(e.playerId,e.playerName)})],
   "player.leave": [()=>nativeWorld.afterEvents?.playerLeave, e=>({player:playerSnapshot(e.playerId,e.playerName)})],
   "block.break.before": [()=>nativeWorld.beforeEvents?.playerBreakBlock, e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.block.typeId)})],
@@ -89,9 +103,33 @@ export const events = createGameEvents({
   }
 });
 let contentQueue=[], componentInit=false;
+${bedrockWearSource}
+const wearSubscriptions=new Map(), projectileSubscriptions=new Map();
+${bedrockProjectileRuntime}
+installProjectileEvents(nativeWorld,nativeSystem,__RIMEWEAVE_PROJECTILE_PLANS__,(kind,id,hook,data)=>{
+  if((kind==="projectile"?projectileSubscriptions:wearSubscriptions).get(id)?.has(hook))contentQueue.push({kind,id,hook,data});
+});
+const notifyWear=(id,hook,data)=>{if(wearSubscriptions.get(id)?.has(hook))contentQueue.push({kind:"item",id,hook,data});};
+installToolWear(nativeWorld,__RIMEWEAVE_WEAR_PLANS__,notifyWear);
+const itemSource={
+  held(playerId,hand){
+    const player=nativeWorld.getAllPlayers().find(value=>value.id===playerId);
+    return toolItemSnapshot(heldSlot(player,hand)?.getItem());
+  },
+  changeHeld(playerId,hand,amount,repair){
+    const player=nativeWorld.getAllPlayers().find(value=>value.id===playerId);
+    const stack=heldSlot(player,hand)?.getItem();
+    if(!stack||!stack.typeId.startsWith("__RIMEWEAVE_MOD_ID__"+":"))return 0;
+    return modifyHeldDurability(player,hand,amount,repair,repair?"repair":"script",notifyWear,stack.typeId);
+  }
+};
+export const items=createItemAPI(itemSource);
 const componentDefinitions=[];
 export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},events,system,{
+  held:itemSource.held,
   register(kind,id,hooks) {
+    if(kind==="projectile"){projectileSubscriptions.set(id,new Set(hooks));return;}
+    if(kind==="item")wearSubscriptions.set(id,new Set(hooks));
     componentDefinitions.push({kind,id,hooks});
     if(componentInit)return; componentInit=true;
     nativeWorld.beforeEvents.worldInitialize.subscribe(init=>{
@@ -99,6 +137,7 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
         const [namespace,name]=id.split(":"), callbacks={};
         const notify=(hook,data)=>contentQueue.push({kind,id,hook,data});
         if(kind==="block") {
+          if(hooks.includes("onRandomTick"))callbacks.onRandomTick=e=>notify("onRandomTick",{block:blockSnapshot(e,id)});
           if(hooks.includes("onPlace"))callbacks.onPlace=e=>notify("onPlace",{block:blockSnapshot(e,id),previousTypeId:e.previousBlock.type.id});
           if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
           init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
@@ -110,12 +149,12 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
           if(hooks.includes("onUseOnBlock"))callbacks.onUseOn=e=>used("onUseOnBlock",e,{block:blockSnapshot(e,e.usedOnBlockPermutation.type.id)});
           if(hooks.includes("onHitEntity"))callbacks.onHitEntity=e=>{if(e.hadEffect)used("onHitEntity",e,{target:{id:e.hitEntity.id,typeId:e.hitEntity.typeId}},e.attackingEntity);};
           if(hooks.includes("onMineBlock"))callbacks.onMineBlock=e=>used("onMineBlock",e,{block:blockSnapshot(e,e.minedBlockPermutation.type.id)});
-          init.itemComponentRegistry.registerCustomComponent(namespace+":rw_item_"+name,callbacks);
+          if(Object.keys(callbacks).length)init.itemComponentRegistry.registerCustomComponent(namespace+":rw_item_"+name,callbacks);
         }
       }
     });
   },
-  watch(enabled){if(!enabled)contentQueue=[];},
+  watch(enabled){if(!enabled){contentQueue=[];wearSubscriptions.clear();projectileSubscriptions.clear();}},
   equipment(slots){
     const result=[];
     const names={head:"Head",chest:"Chest",legs:"Legs",feet:"Feet",offhand:"Offhand"};
@@ -158,7 +197,7 @@ function uuid(key: string) {
 }
 
 /** Bundle a real JavaScript module executed by the Bedrock scripting engine. */
-export async function bedrockRuntime(c: Config, nativeEntityIds?: string[]): Promise<Files> {
+export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}): Promise<Files> {
   const registry = entityEntry(c, nativeEntityIds);
   const result = await build({
     entryPoints: [c.entry],
@@ -169,11 +208,11 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[]): Pro
     platform: "neutral",
     target: "es2020",
     sourcemap: "linked",
-    external: ["@minecraft/server"],
+    external: ["@minecraft/server","@minecraft/server-ui"],
     logLevel: "silent",
     inject: registry.inject,
     plugins: [
-      particleCaptures(c,"runtime"),
+      projectSources(c,"runtime"),
       ...registry.plugins,
       contentEntry(c.root),
       {
@@ -184,7 +223,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[]): Pro
             namespace: "rimeweave-bedrock",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter.replace('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)),
+            contents: adapter.replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,content))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,content))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(storagePlans(c,content))).replace("__RIMEWEAVE_STORAGE_IMPORT__",storagePlans(c,content).length?'import {ActionFormData} from "@minecraft/server-ui";':"").replace("__RIMEWEAVE_STORAGE_FORM__",storagePlans(c,content).length?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));

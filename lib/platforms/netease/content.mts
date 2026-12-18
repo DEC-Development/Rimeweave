@@ -1,3 +1,8 @@
+import { neteaseStorageScreen } from "./storage.mts";
+import { stationTag,smithingTags } from "../../compiler/recipes/validate.mts";
+import { toolProfile, maxDurability } from "../../compiler/tools/tool-profile.mts";
+import { bedrockProjectileEntities } from "../bedrock/projectiles.mts";
+import { chargeTicks, maxUseTicks } from "../../compiler/items/projectiles.mts";
 import { itemAttachable } from "../bedrock/item-model.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -5,6 +10,7 @@ import type { ContentDefinitions } from "../../compiler/content.mts";
 
 /** NetEase's stable resource and behavior formats use different registries from international Bedrock. */
 export function neteaseContent(c: Config, content: ContentDefinitions, files: Files) {
+  bedrockProjectileEntities(c,content,files,true);
   const json = (path: string, data: object) => {
     files[path] = JSON.stringify(data, null, 2);
   };
@@ -21,7 +27,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     json("behavior_pack/netease_blocks/" + alias + ".json", {
       format_version: "1.19.50",
       "minecraft:block": {
-        description: { identifier, menu_category: { category: "construction" } },
+        description: { identifier, menu_category: { category: "construction" },...(block.container?{base_block:"netease_container",category:"construction"}:{}) },
         components: {
           "minecraft:destructible_by_mining": { seconds_to_destroy: block.destroyTime ?? 1 },
           "minecraft:destructible_by_explosion": {
@@ -29,6 +35,8 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
           },
           "minecraft:light_emission": block.light ?? 0,
           "minecraft:light_dampening": 15,
+          ...(block.container?{"netease:block_container":{custom_description:block.container.title??block.displayName??block.id,screen_name:neteaseStorageScreen(c,block.container.rows),container_size:block.container.rows*9}}:{}),
+          ...(block.craftingTable?{"netease:block_crafting_table":{custom_description:block.craftingTable.title,crafting_tags:[stationTag(c.id,block.id)]}}:{}),
           "minecraft:loot": "loot_tables/blocks/" + block.id + ".json",
         },
       },
@@ -41,13 +49,15 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     });
   }
   for (const item of content.items) {
+    const tool=toolProfile(item),durability=maxDurability(item);
     const identifier = c.id + ":" + item.id,
       alias = c.id + "_" + item.id;
     icons[alias] = { textures: item.texture.replace(/\.png$/, "") };
     names.push("item." + identifier + ".name=" + (item.displayName ?? item.id));
     const gear = item.equipment,
       armor = gear && gear.slot !== "offhand" ? gear : undefined;
-    const duration = item.use?.durationTicks ?? (item.food ? 32 : 0);
+    const charged=chargeTicks(item)>0;
+    const duration = charged?maxUseTicks:item.use?.durationTicks ?? (item.food ? 32 : 0);
     const saturationNames: Record<number, string> = {
       0.1: "poor",
       0.3: "low",
@@ -58,10 +68,13 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     };
     const slots = { head: 0, chest: 1, legs: 2, feet: 3 };
     const components: Record<string, unknown> = {
-      "minecraft:max_stack_size": item.maxStackSize ?? (item.durability || gear ? 1 : 64),
-      "minecraft:hand_equipped": item.handEquipped ?? false,
-      ...(item.durability ? { "minecraft:max_damage": item.durability } : {}),
+      "minecraft:max_stack_size": item.maxStackSize ?? (durability || gear ? 1 : 64),
+      "minecraft:hand_equipped": item.handEquipped ?? !!(tool||item.ranged),
+      ...(durability ? { "minecraft:max_damage": durability } : {}),
     };
+    if(item.allowOffhand)components["netease:allow_offhand"]={value:true};
+    if(tool) components["netease:weapon"]={type:tool.kind==="axe"?"hatchet":tool.kind,level:tool.level,speed:tool.miningSpeed,attack_damage:tool.attackDamage,enchantment:tool.enchantability};
+    if(item.throwable&&!charged)components["netease:projectile"]=c.id+":"+item.projectile;
     if (duration) components["minecraft:use_duration"] = duration;
     if (item.food) {
       components["minecraft:tags"] = { tags: ["minecraft:is_food"] };
@@ -85,14 +98,15 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
         knockback_resistance: armor.knockbackResistance ?? 0,
       };
     else if (gear?.slot === "offhand") components["netease:allow_offhand"] = { value: true };
+    const smithing=smithingTags(c,content,item.id);if(smithing.length)components["minecraft:tags"]={tags:[...new Set([...((components["minecraft:tags"] as {tags:string[]}|undefined)?.tags??[]),...smithing])]};
     itemAttachable(c, item, "resource_pack", files);
     json("behavior_pack/netease_items_beh/" + alias + ".json", {
       format_version: "1.10",
       "minecraft:item": {
         description: {
           identifier,
-          category: gear ? "equipment" : item.food ? "nature" : "items",
-          ...(armor ? { custom_item_type: "armor" } : {}),
+          category: gear || tool || item.ranged ? "equipment" : item.food ? "nature" : "items",
+          ...(armor ? { custom_item_type: "armor" } : tool ? {custom_item_type:"weapon"} : charged?{custom_item_type:"ranged_weapon"}:item.throwable?{custom_item_type:"projectile_item"}:{}),
         },
         components,
       },
@@ -104,7 +118,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
         components: {
           "minecraft:icon": alias,
           ...(duration
-            ? { "minecraft:use_animation": item.use?.animation ?? (item.food ? "eat" : "none") }
+            ? { "minecraft:use_animation": charged?"bow":item.use?.animation ?? (item.food ? "eat" : "none") }
             : {}),
         },
       },

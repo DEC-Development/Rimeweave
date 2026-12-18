@@ -283,8 +283,8 @@ public final class ServerAdapter {
             if (isStatic && !Modifier.isStatic(method.getModifiers())) continue;
             Class<?>[] types=method.getParameterTypes();
             for (int i=0;i<args.length;i++) {
-                Class<?> boxed=types[i]==boolean.class?Boolean.class:types[i]==double.class?Double.class:types[i];
-                if(args[i]!=null&&!boxed.isInstance(args[i])) continue outer;
+                Class<?> boxed=types[i].isPrimitive()?java.lang.invoke.MethodType.methodType(types[i]).wrap().returnType():types[i];
+                if(args[i]==null?types[i].isPrimitive():!boxed.isInstance(args[i])) continue outer;
             }
             return method;
         }
@@ -294,6 +294,10 @@ public final class ServerAdapter {
         private final Object server;
         private final Map<String,Object> entityTypes=new HashMap<>();
         GameHost(Object server) { this.server = server; }
+        public String game(String operation,String args) {
+            try {return (String)call(Class.forName("rimeweave.mod_"+id+".GameAccess"),"invoke",server,operation,args);}
+            catch(ClassNotFoundException e){throw new IllegalStateException("Game access has not been compiled",e);}
+        }
         private Object playerManager() {
             return call(server, map("net.minecraft.server.MinecraftServer", "method_3760",
                 "()Lnet/minecraft/class_3324;", "getPlayerList"));
@@ -400,6 +404,8 @@ public final class ServerAdapter {
             try { return Class.forName("rimeweave.mod_" + id + ".ContentEvents"); }
             catch (ClassNotFoundException e) {throw new IllegalStateException("No content registered for " + id,e);}
         }
+        public String held(String player,String hand) {return String.valueOf(call(contentEventsType(),"held",server,player,hand));}
+        public int changeHeld(String player,String hand,int amount,boolean repair) {return ((Number)call(contentEventsType(),"changeHeld",server,player,hand,amount,repair)).intValue();}
         public List<String> equipment(String slots) {return ((List<?>)call(contentEventsType(),"equipment",server,slots)).stream().map(String::valueOf).toList();}
         public List<String> contentEvents() {return ((List<?>)call(contentEventsType(),"drain",server)).stream().map(String::valueOf).toList();}
         public void watchContentEvents(boolean enabled) {call(contentEventsType(),"watch",server,enabled);}

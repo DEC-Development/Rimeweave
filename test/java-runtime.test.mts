@@ -45,7 +45,7 @@ test("Java runtime executes compiled TypeScript through loader events and native
     const entry = join(root, "src", "main.mts");
     writeFileSync(
       entry,
-      `import {world, system, entities, events, particles, __content} from "@dec-development/rimeweave/runtime";
+      `import {world, system, entities, events, particles, items, __content} from "@dec-development/rimeweave/runtime";
 events.player.join.subscribe(({player}) => world.getPlayers()[0].runCommand("say joined " + player.id));
 events.on("player.leave", ({player}) => world.getPlayers()[0].runCommand("say left " + player.id));
 events.item.use.before.subscribe(event=>{
@@ -69,6 +69,13 @@ __content.item({id:"wand",texture:"textures/item/wand",events:{onUse({item,playe
   if(item.count!==1 || player.name!=="Alex")throw Error("content item snapshot");
   world.getPlayers()[0].runCommand("say wand used");
 }}});
+const durabilityHistory=[];
+let beforeMineCalls=0;
+__content.item({id:"pick",texture:"textures/item/pick",tool:{kind:"pickaxe"},events:{
+  beforeMine(event){if(event.item.durability?.remaining!==10)throw Error("mining item snapshot");beforeMineCalls++;event.cancel();},
+  onDurabilityChange(event){durabilityHistory.push(event.cause+":"+event.remaining);},
+  onRepair(event){durabilityHistory.push("repaired:"+event.remaining);}
+}});
 let foodCallbacks=0;
 const equipmentHistory=[];
 __content.item({id:"stew",texture:"textures/item/stew",food:{nutrition:4},events:{onConsume({item,player}){
@@ -93,7 +100,11 @@ const handle = system.runInterval(() => {
   count++;
   for (const player of world.getPlayers()) {
     player.sendMessage(player.name + ":" + count);
-    if (count === 2) { if(foodCallbacks!==1||equipmentHistory.join(",")!=="equip")throw Error("missing food/equip event"); particles.spawn("mock:snow", {dimension:"end",x:1,y:2,z:3}, {scale:2.5}); const spawned=world.spawnEntity("mock:probe", {dimension:"end",x:1,y:2,z:3});
+    if(count===1){
+      const held=items.getHeld(player);
+      if(held?.durability?.remaining!==10||items.damageHeld(player,2)!==2||items.repairHeld(player,1)!==1||items.getHeld(player)?.durability?.remaining!==9)throw Error("held item durability bridge");
+    }
+    if (count === 2) { if(beforeMineCalls!==1||durabilityHistory.join(",")!=="script:8,repair:9,repaired:9")throw Error("missing durability events: "+durabilityHistory);if(foodCallbacks!==1||equipmentHistory.join(",")!=="equip")throw Error("missing food/equip event"); particles.spawn("mock:snow", {dimension:"end",x:1,y:2,z:3}, {scale:2.5}); const spawned=world.spawnEntity("mock:probe", {dimension:"end",x:1,y:2,z:3});
       if(spawned.id!=="00000000-0000-0000-0000-000000000001" || spawned.typeId!=="mock:probe") throw Error("spawn response");
       const queried=world.getEntities("mock:probe");
       if(queried.length!==1||queried[0].id!==spawned.id||spawned.state!=="idle")throw Error("entity query");

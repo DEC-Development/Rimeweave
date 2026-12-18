@@ -130,7 +130,7 @@ test("a built Bedrock addon runs item use, food and equipment callbacks through 
   const native =
     "data:text/javascript;base64," +
     Buffer.from(
-      "export const world=globalThis.__rwItemsMock.world;export const system=globalThis.__rwItemsMock.system;export class MolangVariableMap {}",
+      "export const world=globalThis.__rwItemsMock.world;export const system=globalThis.__rwItemsMock.system;export class MolangVariableMap {} export class ItemStack {} export class BlockPermutation {}",
     ).toString("base64");
   try {
     const script = strFromU8(files[bp + "scripts/main.js"]).replaceAll(

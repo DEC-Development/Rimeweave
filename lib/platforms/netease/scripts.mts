@@ -1,6 +1,11 @@
+import type { HudDefinition } from "../../../sdk/ui/index.mts";
+import { neteaseRangedRuntime } from "./ranged.mts";
+import type { ContentDefinitions } from "../../compiler/content.mts";
+import { neteaseHud } from "./hud.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-export function scripts(c: Config, timers: { interval: number; fn: string }[]): Files {
+export function scripts(c: Config, timers: { interval: number; fn: string }[], huds:HudDefinition[]=[],content:ContentDefinitions={blocks:[],items:[]}): Files {
+  const ranged=neteaseRangedRuntime(c,content);
   const pkg = "rimeweave_" + c.id;
   const binding = `# -*- coding: utf-8 -*-
 from mod.common.mod import Mod
@@ -26,6 +31,8 @@ class Main(object):
 `;
   const server = `# -*- coding: utf-8 -*-
 import mod.server.extraServerApi as api
+${huds.length?"from .hud import HudController":""}
+${ranged?"from .ranged import RangedController":""}
 
 TIMERS = ${JSON.stringify(timers.map((t) => [t.interval, "/function " + t.fn]))}
 
@@ -33,10 +40,13 @@ class Rules(api.GetServerSystemCls()):
     def __init__(self, namespace, systemName):
         super(Rules, self).__init__(namespace, systemName)
         self.ticks = 0
+${ranged?"        self.ranged = RangedController(self)":""}
+${huds.length?"        self.hud = HudController()":""}
         self.command = api.GetEngineCompFactory().CreateCommand(api.GetLevelId())
 
     def Update(self):
         self.ticks += 1
+${huds.length?"        if self.ticks % 20 == 0:\n            self.hud.tick()":""}
         for interval, command in TIMERS:
             if self.ticks % interval == 0:
                 self.command.SetCommand(command)
@@ -45,5 +55,7 @@ class Rules(api.GetServerSystemCls()):
     [pkg + "/__init__.py"]: "",
     [pkg + "/modMain.py"]: binding,
     [pkg + "/server.py"]: server,
+    ...(ranged?{[pkg+"/ranged.py"]:ranged}:{}),
+    ...(huds.length?{[pkg+"/hud.py"]:neteaseHud(c,huds)}:{}),
   };
 }

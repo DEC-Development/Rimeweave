@@ -121,6 +121,13 @@ public final class ServerAdapter {
                     if(adapter.serverInteraction(player,level)&&adapter.blockInteraction(player,level,call(event,"getPos")))adapter.cancelInteraction(event);
                 });
             }
+            try {
+                Class<?> events=Class.forName("rimeweave.mod_"+id+".GameEvents");
+                call(events,"register",(java.util.function.BiFunction<Object,String[],Boolean>)(server,event)->{
+                    Runtime runtime=adapter.servers.get(server);
+                    return runtime!=null&&runtime.dispatch(event[0],event[1]);
+                });
+            } catch(ClassNotFoundException ignored) { /* Internal runtime test host has no generated game classes. */ }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to register Rimeweave " + target + " adapter", e);
         } catch (Exception e) {
@@ -283,8 +290,8 @@ public final class ServerAdapter {
             if (isStatic && !Modifier.isStatic(method.getModifiers())) continue;
             Class<?>[] types=method.getParameterTypes();
             for (int i=0;i<args.length;i++) {
-                Class<?> boxed=types[i]==boolean.class?Boolean.class:types[i]==double.class?Double.class:types[i];
-                if(args[i]!=null&&!boxed.isInstance(args[i])) continue outer;
+                Class<?> boxed=types[i].isPrimitive()?java.lang.invoke.MethodType.methodType(types[i]).wrap().returnType():types[i];
+                if(args[i]==null?types[i].isPrimitive():!boxed.isInstance(args[i])) continue outer;
             }
             return method;
         }
@@ -294,6 +301,10 @@ public final class ServerAdapter {
         private final Object server;
         private final Map<String,Object> entityTypes=new HashMap<>();
         GameHost(Object server) { this.server = server; }
+        public String game(String operation,String args) {
+            try {return (String)call(Class.forName("rimeweave.mod_"+id+".GameAccess"),"invoke",server,operation,args);}
+            catch(ClassNotFoundException e){throw new IllegalStateException("Game access has not been compiled",e);}
+        }
         private Object playerManager() {
             return call(server, map("net.minecraft.server.MinecraftServer", "method_3760",
                 "()Lnet/minecraft/class_3324;", "getPlayerList"));
@@ -303,6 +314,12 @@ public final class ServerAdapter {
                 "(Ljava/util/UUID;)Lnet/minecraft/class_3222;","getPlayer"),java.util.UUID.fromString(id));
             if(player==null)throw new IllegalStateException("Player no longer online: "+id);
             return new GamePlayer(player);
+        }
+        public void sendHud(String playerId,String frame) {
+            Object player=call(playerManager(),map("net.minecraft.class_3324","method_14602","(Ljava/util/UUID;)Lnet/minecraft/class_3222;","getPlayer"),java.util.UUID.fromString(playerId));
+            if(player==null)return;
+            try {call(Class.forName("rimeweave.mod_"+id+".HudPackets"),"send",player,frame);}
+            catch(ClassNotFoundException e){throw new IllegalStateException("HUD has not been compiled",e);}
         }
         public List<Runtime.Player> players() {
             Object list = call(playerManager(), map("net.minecraft.class_3324", "method_14571",
@@ -315,6 +332,8 @@ public final class ServerAdapter {
             return switch (name) {
                 case "system.tick", "player.join", "player.leave", "block.break.before", "block.interact.before", "item.use.before" -> true;
                 case "block.break.after" -> target.equals("fabric");
+                case "entity.hurt.before", "entity.hurt.after", "entity.death", "entity.load", "entity.unload" -> true;
+                case "entity.spawn" -> target.equals("neoforge");
                 default -> false;
             };
         }
@@ -400,6 +419,8 @@ public final class ServerAdapter {
             try { return Class.forName("rimeweave.mod_" + id + ".ContentEvents"); }
             catch (ClassNotFoundException e) {throw new IllegalStateException("No content registered for " + id,e);}
         }
+        public String held(String player,String hand) {return String.valueOf(call(contentEventsType(),"held",server,player,hand));}
+        public int changeHeld(String player,String hand,int amount,boolean repair) {return ((Number)call(contentEventsType(),"changeHeld",server,player,hand,amount,repair)).intValue();}
         public List<String> equipment(String slots) {return ((List<?>)call(contentEventsType(),"equipment",server,slots)).stream().map(String::valueOf).toList();}
         public List<String> contentEvents() {return ((List<?>)call(contentEventsType(),"drain",server)).stream().map(String::valueOf).toList();}
         public void watchContentEvents(boolean enabled) {call(contentEventsType(),"watch",server,enabled);}

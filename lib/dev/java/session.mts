@@ -9,6 +9,7 @@ import { loadEntities } from "../../compiler/entities/registry.mts";
 import { loadJavaParticles } from "../../compiler/particles/assets.mts";
 import { loadParticleDefinitions } from "../../compiler/particles/registry.mts";
 import { validateContent } from "../../compiler/content.mts";
+import { validateHuds } from "../../compiler/ui/validate.mts";
 import { discoverDeclarations } from "../../compiler/declarations.mts";
 import { applyFabricEntities } from "../../platforms/fabric/entities.mts";
 import { applyNeoForgeEntities } from "../../platforms/neoforge/entities.mts";
@@ -37,6 +38,7 @@ export async function runJavaDebug(
   check(c.root);
   const declarations = await discoverDeclarations(c);
   const content = validateContent(c,declarations);
+  const huds=validateHuds(c,declarations.huds);
   const entities = await loadEntities(c, declarations.entities);
   const particles = loadJavaParticles(c, await loadParticleDefinitions(c, declarations.particles));
   let game: ReturnType<typeof launchJavaGame> | undefined;
@@ -68,8 +70,8 @@ export async function runJavaDebug(
         Buffer.from(JSON.stringify(map)).toString("base64"),
     );
     const files = { ...java(c, { schema: 1, rules: [] }, target, true), ...javaV8Runtime(c, code) };
-    if (target === "fabric") applyFabricEntities(c, entities, files, undefined, particles,content);
-    if (target === "neoforge") applyNeoForgeEntities(c, entities, files, true, particles,content);
+    if (target === "fabric") applyFabricEntities(c, entities, files, undefined, particles,content,!!huds.length);
+    if (target === "neoforge") applyNeoForgeEntities(c, entities, files, true, particles,content,!!huds.length);
     resources(c, target, files);
     const entries = Object.fromEntries(
       Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]),

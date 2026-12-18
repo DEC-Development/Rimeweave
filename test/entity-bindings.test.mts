@@ -41,7 +41,7 @@ test("definitions bind native triggers and state hooks per instance and release 
       },
     },
   );
-  const a = { id: "a", typeId: "demo:fox", state: "idle", triggerEvent() {} },
+  const a = { id: "a", typeId: "demo:fox", state: "idle", triggerEvent() {} } as unknown as Entity & {state:string},
     b = { ...a, id: "b" };
   loaded = [a, b];
   bindEntityDefinitions(
@@ -105,7 +105,7 @@ test("disposing a binding during attachment stops callbacks and still permits re
     disposed = 0,
     ticks = 0,
     events = 0;
-  const entity = { id: "a", typeId: "demo:fox", state: undefined, triggerEvent() {} };
+  const entity = { id: "a", typeId: "demo:fox", state: undefined, triggerEvent() {} } as unknown as Entity;
   const runtime = createEntityBindings(
     {
       world: { getEntities: () => [entity] },
@@ -178,6 +178,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
     world: {
       sendMessage: (text: string) => messages.push(text),
       getAllPlayers: () => [],
+      getEntity: (id: string) => id === entity.id ? entity : undefined,
       getDimension: (name: string) => ({
         getEntities: () => (name === "overworld" ? [entity] : []),
       }),
@@ -208,7 +209,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
   const native =
     "data:text/javascript;base64," +
     Buffer.from(
-      `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;export class MolangVariableMap { setFloat() {} }`,
+      `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;export class MolangVariableMap { setFloat() {} } export class ItemStack {} export class BlockPermutation {}`,
     ).toString("base64");
   const source = strFromU8(files["trigger_demo_BP/scripts/main.js"]).replaceAll(
     'from "@minecraft/server"',

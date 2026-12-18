@@ -1,4 +1,7 @@
 import type { GameEventBus } from "./events.mts";
+import type { DataStore, Dimension, DimensionId, EntityAccess, Vector3 } from "./game.mts";
+export type { Vector3, Dimension, DimensionId, EntityQuery, WorldBlock, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack } from "./game.mts";
+export { vec } from "./game.mts";
 export type {
   BlockDefinition,
   BlockCallbacks,
@@ -21,7 +24,28 @@ export type {
   ItemUseDefinition,
   ItemModelDefinition,
   ItemUseAnimation,
+  ItemId,
+  ToolKind,
+  ToolTier,
+  ToolDefinition,
+  WeaponDefinition,
+  ItemWearDefinition,
+  ItemRepairDefinition,
+  ItemDurability,
+  ItemDurabilityEvent,
+  DurabilityCause,
+  ItemHand,
+  ItemAPI,
+  ItemChargeEvent,
+  RangedWeaponDefinition,
+  ThrowableDefinition,
+  ProjectileDefinition,
+  ProjectileCallbacks,
+  ProjectileEvent,
+  ProjectileEntitySnapshot,
 } from "./item.mts";
+import type { ItemAPI } from "./item.mts";
+export declare const items: ItemAPI;
 import type { ParticleAPI } from "./particles.mts";
 export type {
   ParticleAPI,
@@ -45,10 +69,13 @@ export type {
   BlockSnapshot,
   BlockBreakEvent,
   CancelableEvent,
+  EntitySnapshot,
+  EntityDamageEvent,
+  EntityDeathEvent,
 } from "./events.mts";
 export declare const events: GameEventBus;
 
-export interface Entity {
+export interface Entity extends EntityAccess {
   readonly id: string;
   readonly typeId: string;
   /** Native server state; undefined for entities without an SDK state machine. */
@@ -56,20 +83,20 @@ export interface Entity {
   /** Requests a native event. Effects may become visible on the next tick. */
   triggerEvent(event: string): void;
 }
-export interface EntityLocation {
-  x: number;
-  y: number;
-  z: number;
-  dimension: "overworld" | "nether" | "end";
+export interface EntityLocation extends Vector3 {
+  dimension: DimensionId;
 }
 /** A player currently connected to the server. */
-export interface Player {
+export interface Player extends Entity {
   readonly id: string;
   readonly name: string;
   sendMessage(message: string): void;
   runCommand(command: string): void;
 }
 export declare const world: {
+  readonly data: DataStore;
+  getDimension(id: DimensionId): Dimension;
+  getEntity(id: string): Entity | undefined;
   sendMessage(message: string): void;
   getPlayers(): Player[];
   /** Spawn an entity into a loaded dimension. Platform support varies. */
@@ -97,3 +124,9 @@ export declare const system: {
   runInterval(callback: () => void, ticks: number): number;
   clearRun(handle: number): void;
 };
+
+export type { HudAPI, HudDefinition, HudNode, HudState } from "./ui/index.mts";
+export declare const hud: import("./ui/index.mts").HudAPI;
+
+export type { CombatAPI, DamageTypeDefinition, DamageCategory, DamageRequest, CriticalHit, DamageResult, BeforeCombatDamage } from "./combat.mts";
+export declare const combat: import("./combat.mts").CombatAPI;

@@ -1,4 +1,4 @@
-import { defineEntity } from "@dec-development/rimeweave/entity";
+import { defineEntity, ai } from "@dec-development/rimeweave/entity";
 import { world } from "@dec-development/rimeweave/runtime";
 
 export const frostling = defineEntity({
@@ -12,17 +12,16 @@ export const frostling = defineEntity({
     initial: "idle",
     states: {
       idle: {
-        movement: 0,
-        behaviors: [{ kind: "lookAtPlayer", priority: 1 }],
-        after: { ticks: 60, event: "wander" },
-      },
-      walking: {
-        behaviors: [{ kind: "wander", priority: 1 }],
-        after: { ticks: 100, event: "rest" },
+        behaviors: [
+          ai.float(0),
+          ai.wander(4, { speedMultiplier: 0.8 }),
+          ai.lookAtPlayer(4),
+          ai.randomLook(5),
+        ],
       },
       startled: {
         movement: 0.4,
-        behaviors: [{ kind: "wander", priority: 1 }],
+        behaviors: [ai.float(0), ai.panic(1, { speedMultiplier: 1.5 }), ai.wander(4)],
         after: { ticks: 60, event: "rest" },
         onEnter(entity) {
           world.sendMessage(`霜灵 ${entity.id} 进入受惊状态。`);
@@ -31,7 +30,6 @@ export const frostling = defineEntity({
     },
   },
   events: {
-    wander: { from: ["idle"], to: "walking" },
     rest: { to: "idle" },
     startle: {
       to: "startled",

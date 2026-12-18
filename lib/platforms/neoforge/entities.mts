@@ -14,7 +14,11 @@ import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
 import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
+import { javaHudSources } from "../java/hud-source.mts";
+import { javaProjectileSources } from "../java/projectile-source.mts";
 import { javaArmorClient } from "../java/armor-source.mts";
+import {javaEntityModel} from "../java/entity-model.mts";
+import { javaGameSource,javaGameEventsSource } from "../java/game-source.mts";
 import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
@@ -33,15 +37,15 @@ export function applyNeoForgeEntities(
   runtime: boolean,
   particles: ParticleAsset[] = [],
   content: ContentDefinitions = emptyContent,
+  hud=false,
 ): void {
-  if (!entities.length && !particles.length && !hasContent(content)) return;
+  if (!runtime && !entities.length && !particles.length && !hasContent(content) && !hud) return;
+  const gameSource=runtime?javaGameSource(c.id):undefined;
+  const gameEvents=runtime?javaGameEventsSource(c.id,"neoforge"):undefined;
+  const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const e of entities) {
-    if (e.client?.animations || e.client?.animate)
-      throw Error("Bedrock animation playback is not implemented for NeoForge: " + e.id);
-    if (e.java?.model !== "pig")
-      throw Error("NeoForge entity " + e.id + " needs java: { model: 'pig' }");
     if (
-      e.java.texture !== undefined &&
+      e.java?.texture !== undefined &&
       (typeof e.java.texture !== "string" ||
         !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(e.java.texture) ||
         e.java.texture.split("/").includes(".."))
@@ -49,6 +53,8 @@ export function applyNeoForgeEntities(
       throw Error("Invalid Java texture resource location for " + e.id);
   }
   const pkg = "rimeweave.mod_" + c.id;
+  const hudSources=hud?javaHudSources(c,"neoforge"):undefined;
+  const projectileClient=javaProjectileSources(c,content,true).client;
   const armorClient=javaArmorClient(c,content,"neoforge");
   const contentSources = hasContent(content) ? javaContentSources(c,content,"neoforge") : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "neoforge") : undefined;
@@ -65,9 +71,14 @@ export function applyNeoForgeEntities(
         ),
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
+        gameSource,
+        gameEvents,
+        models,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
+        ...(projectileClient?{projectileClient}:{}),
+        ...(hudSources ? {hudSources}:{}),
       }),
     )
     .digest("hex")
@@ -78,6 +89,8 @@ export function applyNeoForgeEntities(
   if (!existsSync(join(dir, ".compiled"))) {
     const src = join(dir, "src", "main", "java", ...pkg.split("."));
     mkdirSync(src, { recursive: true });
+    if(gameSource)writeFileSync(join(src,"GameAccess.java"),gameSource);
+    if(gameEvents)writeFileSync(join(src,"GameEvents.java"),gameEvents);
     mkdirSync(join(dir, "gradle", "wrapper"), { recursive: true });
     for (const name of ["gradle-wrapper.jar", "gradle-wrapper.properties"])
       copyFileSync(
@@ -96,6 +109,8 @@ export function applyNeoForgeEntities(
       join(dir, "gradle.properties"),
       "org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=false\n",
     );
+    if(hudSources){writeFileSync(join(src,"HudPackets.java"),hudSources.common);writeFileSync(join(src,"HudClient.java"),hudSources.client);}
+    if(projectileClient)writeFileSync(join(src,"ProjectileClient.java"),projectileClient);
     if(armorClient)writeFileSync(join(src,"ContentArmorClient.java"),armorClient);
     if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(src,name),source);
     if (entities.length) writeFileSync(join(src, "EntityEvents.java"), javaEntityEventsSource(c.id));
@@ -117,13 +132,15 @@ export function applyNeoForgeEntities(
       );
       attrs.push(`event.put(${field}.get(),${cl}.attributes().build());`);
       mobs.push(javaEntitySource(e, cl, c.id, true));
+      const model=models[i];
+      if(model)writeFileSync(join(src,model.clazz+".java"),`package ${pkg};\n${model.source}`);
       renders.push(
-        `event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${javaEntityTexture(c,e)}");}});`,
+        model?`event.registerEntityRenderer(Entities.${field}.get(),ctx->${model.clazz}.renderer(ctx,Entities.${cl}::rimeweaveState,Entities.${cl}::rimeweaveStateAge,ResourceLocation.parse("${javaEntityTexture(c,e)}")));`:`event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${javaEntityTexture(c,e)}");}});`,
       );
     }
     writeFileSync(
       join(src, "Entry.java"),
-      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${armorClient ? "ContentArmorClient.register(bus);" : ""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
+      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?"HudClient.register();":""}${armorClient ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
     );
     writeFileSync(
       join(src, "Entities.java"),

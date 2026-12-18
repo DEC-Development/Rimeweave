@@ -14,7 +14,16 @@ export interface BlockInteractedEvent {
   readonly block: BlockSnapshot;
   readonly player: PlayerSnapshot;
 }
+export type BlockStateValue = string | number | boolean;
+export type BlockStates = Readonly<Record<string, readonly BlockStateValue[]>>;
+export interface BlockBox { readonly from: readonly [number,number,number]; readonly to: readonly [number,number,number]; }
+export interface BlockVariant {
+  readonly when: Readonly<Record<string,BlockStateValue>>;
+  readonly texture: `textures/${string}`;
+}
+export interface BlockTickEvent { readonly block: BlockSnapshot; }
 export interface BlockCallbacks {
+  readonly onRandomTick?: EventListener<BlockTickEvent>;
   readonly onPlace?: EventListener<BlockPlacedEvent>;
   readonly onInteract?: EventListener<BlockInteractedEvent>;
   readonly beforeInteract?: EventListener<BlockInteractedEvent & CancelableEvent>;
@@ -31,6 +40,15 @@ export interface BlockDefinition {
   readonly explosionResistance?: number;
   readonly light?: number;
   readonly dropsSelf?: boolean;
+  /** The first value in each state declaration is the default. */
+  readonly states?: BlockStates;
+  readonly variants?: readonly BlockVariant[];
+  /** Block-local collision and selection extents in pixels within a 16³ block. */
+  readonly collision?: BlockBox | false;
+  readonly selection?: BlockBox;
+  readonly redstone?: { readonly output: number };
+  readonly craftingTable?: { readonly title: string };
+  readonly container?: { readonly rows: 1 | 2 | 3 | 4 | 5 | 6; readonly title?: string };
   readonly events?: BlockCallbacks;
 }
 

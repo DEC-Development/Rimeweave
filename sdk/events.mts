@@ -20,6 +20,15 @@ export interface CancelableEvent {
   readonly canceled: boolean;
   cancel(): void;
 }
+export interface EntitySnapshot { readonly id: string; readonly typeId: string; }
+export interface EntityDamageEvent {
+  readonly entity: EntitySnapshot;
+  readonly source?: EntitySnapshot;
+  /** Damage reported by the platform at this event phase. */
+  readonly amount: number;
+  readonly cause: string;
+}
+export interface EntityDeathEvent { readonly entity: EntitySnapshot; readonly source?: EntitySnapshot; readonly cause: string; }
 
 export interface GameEvents {
   "player.join": { readonly player: PlayerSnapshot };
@@ -30,6 +39,13 @@ export interface GameEvents {
   /** Before native item use (Java: right-click item in the air). Use on blocks is a separate interaction. */
   "item.use.before": ItemUseEvent & CancelableEvent;
   "item.use.after": ItemUseEvent;
+  "entity.hurt.before": EntityDamageEvent & CancelableEvent;
+  "entity.hurt.after": EntityDamageEvent;
+  "entity.death": EntityDeathEvent;
+  "entity.load": { readonly entity: EntitySnapshot };
+  "entity.spawn": { readonly entity: EntitySnapshot };
+  "entity.unload": { readonly entity: EntitySnapshot };
+  "block.place.after": { readonly player: PlayerSnapshot; readonly block: BlockSnapshot };
   /** Once per script tick. The counter starts at 1 for each active subscription period. */
   "system.tick": { readonly tick: number };
 }
@@ -46,11 +62,19 @@ export interface EventSignal<T> {
 }
 
 export interface GameEventBus {
+  readonly entity: {
+    readonly hurt: { readonly before: EventSignal<GameEvents["entity.hurt.before"]>; readonly after: EventSignal<GameEvents["entity.hurt.after"]> };
+    readonly death: EventSignal<GameEvents["entity.death"]>;
+    readonly load: EventSignal<GameEvents["entity.load"]>;
+    readonly spawn: EventSignal<GameEvents["entity.spawn"]>;
+    readonly unload: EventSignal<GameEvents["entity.unload"]>;
+  };
   readonly player: {
     readonly join: EventSignal<GameEvents["player.join"]>;
     readonly leave: EventSignal<GameEvents["player.leave"]>;
   };
   readonly block: {
+    readonly place: { readonly after: EventSignal<GameEvents["block.place.after"]> };
     readonly break: {
       readonly before: EventSignal<GameEvents["block.break.before"]>;
       readonly after: EventSignal<GameEvents["block.break.after"]>;

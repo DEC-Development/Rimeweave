@@ -1,3 +1,11 @@
+import {
+  encodeHud,
+  layoutHud,
+  mergeHudState,
+  utf8Length,
+  hudGeometrySignature,
+  assertHudGeometry,
+} from "../../../sdk/ui/layout.mts";
 import type { Program, Action } from "../../../sdk/index.mts";
 // Lower the same rules to Java and Bedrock command dialects.
 export function lower(id: string, ir: Program, java: boolean) {
@@ -19,6 +27,23 @@ export function lower(id: string, ir: Program, java: boolean) {
   let branch = 0;
   function emit(a: Action): string {
     switch (a.op) {
+      case "hud":
+      case "hideHud": {
+        if (java) throw Error("Java HUD requires runtime mode");
+        let wire = "rw:" + id + ":hide";
+        if (a.op === "hud") {
+          const state = mergeHudState(a.definition, a.definition.state, a.state),
+            layout = layoutHud(a.definition, state);
+          if (a.definition.render)
+            assertHudGeometry(layout, hudGeometrySignature(layoutHud(a.definition)));
+          wire = encodeHud(id, layout, state);
+        }
+        if (utf8Length(wire) > 1024) throw Error("HUD payload exceeds 1024 characters");
+        return (
+          "titleraw @s times 0 40 0\ntitleraw @s title " +
+          JSON.stringify({ rawtext: [{ text: wire }] })
+        );
+      }
       case "message": {
         if (typeof a.text !== "string") throw Error("Expected message string");
         const text = { text: a.text };

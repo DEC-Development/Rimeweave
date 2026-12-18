@@ -1,0 +1,92 @@
+import type { Entity, EntityLocation } from "./runtime.d.mts";
+
+export interface Vector3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export const vec = {
+  of(x: number, y: number, z: number): Vector3 { return { x, y, z }; },
+  add(a: Vector3, b: Vector3): Vector3 { return vec.of(a.x + b.x, a.y + b.y, a.z + b.z); },
+  subtract(a: Vector3, b: Vector3): Vector3 { return vec.of(a.x - b.x, a.y - b.y, a.z - b.z); },
+  scale(a: Vector3, factor: number): Vector3 { return vec.of(a.x * factor, a.y * factor, a.z * factor); },
+  length(a: Vector3): number { return Math.hypot(a.x, a.y, a.z); },
+  normalize(a: Vector3): Vector3 { const length = vec.length(a); return length ? vec.scale(a, 1 / length) : vec.of(0, 0, 0); },
+  distance(a: Vector3, b: Vector3): number { return vec.length(vec.subtract(a, b)); },
+  dot(a: Vector3, b: Vector3): number { return a.x*b.x + a.y*b.y + a.z*b.z; },
+};
+
+export type DimensionId = "overworld" | "nether" | "end";
+export type DataValue = null | boolean | number | string | readonly DataValue[] | { readonly [key: string]: DataValue };
+export interface DataStore {
+  get<T extends DataValue = DataValue>(key: string): T | undefined;
+  set<T extends DataValue>(key: string, value: T): void;
+  delete(key: string): void;
+}
+
+export interface EntityQuery {
+  typeId?: string;
+  location?: Vector3;
+  radius?: number;
+  exclude?: readonly Entity[];
+  predicate?: (entity: Entity) => boolean;
+}
+
+export interface RaycastHit {
+  readonly position: Vector3;
+  readonly distance: number;
+}
+export interface EntityRaycastHit extends RaycastHit { readonly entity: Entity; }
+export interface BlockRaycastHit extends RaycastHit { readonly block: WorldBlock; }
+export interface WorldBlock {
+  readonly typeId: string;
+  readonly position: Vector3;
+  readonly states: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface Dimension {
+  readonly id: DimensionId;
+  getEntities(query?: EntityQuery): Entity[];
+  spawnEntity(typeId: string, position: Vector3): Entity;
+  getBlock(position: Vector3): WorldBlock | undefined;
+  /** Native block storage, including registered custom containers. */
+  getInventory(position: Vector3): Inventory | undefined;
+  setBlock(position: Vector3, typeId: string, states?: Readonly<Record<string,string|number|boolean>>): void;
+  raycastBlock(origin: Vector3, direction: Vector3, distance: number): BlockRaycastHit | undefined;
+  raycastEntities(origin: Vector3, direction: Vector3, distance: number): EntityRaycastHit[];
+}
+
+export type DamageCause = "generic" | "melee" | "projectile" | "magic" | "fire" | "fall" | "explosion";
+export interface DamageOptions { source?: Entity; cause?: DamageCause; damageType?: string; }
+export interface EffectOptions { duration: number; amplifier?: number; showParticles?: boolean; }
+export interface InventoryStack { readonly typeId: string; readonly count: number; }
+export interface InventoryItemSnapshot extends InventoryStack { readonly durability?: import("./item.mts").ItemDurability; }
+export interface Inventory {
+  readonly size: number;
+  get(slot: number): InventoryItemSnapshot | undefined;
+  set(slot: number, stack?: InventoryStack): void;
+  /** Returns the amount that could not fit. */
+  add(stack: InventoryStack): number;
+  /** Moves the actual native stack, preserving its data, and returns the number moved. */
+  transferTo(slot: number, target: Inventory): number;
+}
+
+export interface EntityAccess {
+  readonly position: Vector3;
+  readonly dimension: Dimension;
+  velocity: Vector3;
+  readonly viewDirection: Vector3;
+  readonly isAlive: boolean;
+  /** Undefined for entities that have no health component. */
+  health: number | undefined;
+  readonly maxHealth: number | undefined;
+  readonly data: DataStore;
+  readonly inventory: Inventory | undefined;
+  teleport(location: EntityLocation): void;
+  applyImpulse(impulse: Vector3): void;
+  damage(amount: number, options?: DamageOptions): boolean;
+  addEffect(typeId: string, options: EffectOptions): void;
+  removeEffect(typeId: string): void;
+  remove(): void;
+}

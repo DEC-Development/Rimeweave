@@ -1,0 +1,12 @@
+{
+    "id": "winter_hud",
+    "name": "Winter HUD",
+    "version": "1.0.9",
+    "mode": "runtime",
+    "entry": "src/main.mts",
+    "targets": [
+        "fabric",
+        "neoforge",
+        "bedrock"
+    ]
+}

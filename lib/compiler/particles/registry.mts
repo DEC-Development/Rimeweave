@@ -8,7 +8,7 @@ import type { Config } from "../../project/types.mts";
 import { compileParticleExpression } from "./typescript.mts";
 import { compiledExpression, emitMolang, isCompiledExpression } from "./expression.mts";
 import { discoverDeclarations, mergeLegacyDeclarations } from "../declarations.mts";
-import { particleCaptures } from "./captures.mts";
+import { projectSources } from "../source.mts";
 
 const require = createRequire(import.meta.url);
 export interface ParticleDocument {
@@ -65,7 +65,7 @@ async function loadLegacyParticles(c: Config): Promise<ParticleEffect<ParticleId
     platform: "node",
     format: "cjs",
     logLevel: "silent",
-    plugins:[particleCaptures(c,"compile")],
+    plugins:[projectSources(c,"compile")],
   });
   let effects: unknown;
   try {

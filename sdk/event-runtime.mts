@@ -91,8 +91,10 @@ export function createGameEvents(source: EventSource): GameEventBus & { dispose(
     });
   }
   return {
+    entity: Object.freeze({hurt:Object.freeze({before:signal("entity.hurt.before"),after:signal("entity.hurt.after")}),death:signal("entity.death"),load:signal("entity.load"),spawn:signal("entity.spawn"),unload:signal("entity.unload")}),
     player: Object.freeze({ join: signal("player.join"), leave: signal("player.leave") }),
     block: Object.freeze({
+      place:Object.freeze({after:signal("block.place.after")}),
       break: Object.freeze({
         before: signal("block.break.before"),
         after: signal("block.break.after"),
