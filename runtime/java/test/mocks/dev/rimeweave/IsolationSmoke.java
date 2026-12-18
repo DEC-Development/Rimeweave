@@ -1,5 +1,6 @@
 package dev.rimeweave;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 public class IsolationSmoke {
     public static void main(String[] args) throws Exception {
         for (String id : new String[] { "mock", "mock_two" }) {
@@ -12,6 +13,7 @@ public class IsolationSmoke {
             listener.onEndTick(server);
             if (!server.manager.player.message.equals("Alex:1")) throw new AssertionError("Contexts shared");
         }
+        for (var listener : ServerLifecycleEvents.SERVER_STOPPED.listeners) listener.onServerStopped(server);
         System.out.println("Two isolated Java runtimes passed");
     }
 }

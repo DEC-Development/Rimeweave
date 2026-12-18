@@ -29,6 +29,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
     entry: "src/main.mts",
     targets: rules ? targets : ["fabric", "neoforge", "bedrock"],
     mode: rules ? "rules" : "runtime",
+    ...(rules ? {} : { javaEngine: "v8" }),
   });
   const path = relative(dir, framework).replaceAll("\\", "/");
   json("package.json", {

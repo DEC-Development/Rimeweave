@@ -44,7 +44,7 @@ const handle = system.runInterval(() => {
         targets: ["fabric", "neoforge"],
       }),
     );
-    for (const cache of ["java", "java-runtime"]) {
+    for (const cache of ["java", "java-runtime", "v8"]) {
       const src = resolve("example/.rimeweave", cache);
       if (existsSync(src)) cpSync(src, join(root, ".rimeweave", cache), { recursive: true });
     }
@@ -65,11 +65,18 @@ const handle = system.runInterval(() => {
       join(root, "rimeweave.json"),
       JSON.stringify({
         mode: "runtime", javaEngine: "v8", id: "mock", name: "Mock", version: "1.0.0",
+        entry: "src/main.mts", targets: ["fabric", "neoforge"],
+      }),
+    );
+    const v8Outputs = await build(root, undefined, false);
+    writeFileSync(
+      join(root, "rimeweave.json"),
+      JSON.stringify({
+        mode: "runtime", javaEngine: "v8", id: "mock_two", name: "Mock", version: "1.0.0",
         entry: "src/main.mts", targets: ["fabric"],
       }),
     );
-    const [v8Jar] = await build(root, undefined, false);
-    assert.match(v8Jar, new RegExp(`-fabric-v8-${process.platform}-${process.arch}\\.jar$`));
+    const [secondV8Jar] = await build(root, undefined, false);
     const sources: string[] = [];
     function collect(dir: string) {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -102,10 +109,19 @@ const handle = system.runInterval(() => {
       );
       assert.match(output, /mock lifecycle and native calls passed/);
     }
-    const v8Output = execFileSync("java", ["-cp", [root, v8Jar].join(delimiter), "dev.rimeweave.AdapterSmoke"], {
+    for (const [target, name] of [["fabric", "AdapterSmoke"], ["neoforge", "NeoSmoke"]]) {
+      const jar = v8Outputs.find(path => path.endsWith(`-${target}-v8-${process.platform}-${process.arch}.jar`));
+      assert.ok(jar, "Missing V8 artifact for " + target);
+      const output = execFileSync("java", ["-cp", [root, jar].join(delimiter), "dev.rimeweave." + name], {
+        encoding: "utf8",
+      });
+      assert.match(output, /mock lifecycle and native calls passed/);
+    }
+    const v8FabricJar = v8Outputs.find(path => path.endsWith(`-fabric-v8-${process.platform}-${process.arch}.jar`))!;
+    const v8Isolation = execFileSync("java", ["-cp", [root, v8FabricJar, secondV8Jar].join(delimiter), "dev.rimeweave.IsolationSmoke"], {
       encoding: "utf8",
     });
-    assert.match(v8Output, /mock lifecycle and native calls passed/);
+    assert.match(v8Isolation, /Two isolated Java runtimes passed/);
     const fabricJar = outputs.find((path) => path.endsWith("-fabric.jar"))!;
     const log4j = join(
       root,

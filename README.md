@@ -42,9 +42,9 @@ system.runInterval(() => {
 
 公共接口提供 `world.sendMessage`、`world.getPlayers`、玩家 `id`、`name`、`sendMessage`、`runCommand`，以及 `system.runInterval`、`system.clearRun`。基岩项目还可以直接 `import { world } from "@minecraft/server"` 使用原生 Script API。脚手架提供相应版本的类型声明。不要在游戏脚本初始化阶段访问尚未就绪的 world，可以放在定时回调中。
 
-Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。JavaScript 由 QuickJS 执行，通过 Chicory 在 JVM 上运行 WebAssembly。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
+Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。新建运行时项目在 `rimeweave.json` 中配置 `"javaEngine": "v8"`，由内嵌 V8 执行编译后的脚本，普通构建与游戏调试共用 V8 宿主。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
 
-也可在 `rimeweave.json` 中设置 `"javaEngine": "v8"`，生成使用 V8 的 Java 模组。此选项仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。默认仍使用 QuickJS。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
+V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。已有项目可以添加 `"javaEngine": "v8"` 启用。未指定该选项的旧项目和显式配置 `"javaEngine": "quickjs"` 的项目继续通过 Chicory 在 JVM 上运行 QuickJS WebAssembly。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
 
 基岩目标使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。将行为包文件放进 `native/behavior/` 或 `native/bedrock/`。可在 `native/resource/` 放完整资源包及 `manifest.json`，打包时会自动在行为包中加入资源包依赖。已有文件不能覆盖生成的 manifest 或脚本。
 
@@ -60,7 +60,7 @@ Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1
 
 - 基岩运行时已经过模拟 Script API 的自动化测试，真实游戏内加载尚未验证。
 - Java QuickJS 和 V8 运行时已在 Windows 的 Fabric 1.21.1 客户端中运行；V8 协议断点和两种运行时自定义实体创建已在真实世界验证。NeoForge、Linux 和 macOS 的真实游戏尚未验证。Fabric 运行时包需要安装 Fabric API。
-- `research/netease-runtime/` 是 Python 2.7 和 Js2Py 原型，已通过模拟宿主测试，尚未在网易 ModSDK 环境验证，也没有接入主构建。
+- 网易 TypeScript 运行时尚未接入主构建。
 - [原规则模式示例](example/src/main.mts) 保留了四端命令函数生成，实际加载环境尚未验证。
 
 运行 `npm test` 执行自动化测试。运行时和原生桥接还需在对应版本的真实客户端或服务器中验证。

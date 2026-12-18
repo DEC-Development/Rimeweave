@@ -1,11 +1,27 @@
 package dev.rimeweave;
 import com.caoccao.javet.interop.V8Host;
 import com.caoccao.javet.interop.converters.JavetProxyConverter;
+import com.caoccao.javet.enums.JSRuntimeType;
+import com.caoccao.javet.interop.loader.IJavetLibLoadingListener;
+import com.caoccao.javet.interop.loader.JavetLibLoader;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 
-/** Experimental game-thread V8 host for Java game debugging. */
+/** Game-thread V8 host for Java mods and script debugging. */
 public final class Runtime implements AutoCloseable {
+  static {
+    // JVM native libraries belong to their defining classloader. Each mod has
+    // its own engine classloader, so each must deploy a distinct library file.
+    try {
+      File directory=Files.createTempDirectory("rimeweave-v8-").toFile();
+      JavetLibLoader.setLibLoadingListener(new IJavetLibLoadingListener() {
+        @Override public File getLibPath(JSRuntimeType type) { return directory; }
+      });
+    } catch(IOException e) { throw new ExceptionInInitializerError(e); }
+  }
   public interface Player {
     String id(); String name(); void sendMessage(String message); void runCommand(String command);
   }
