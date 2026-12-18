@@ -37,7 +37,8 @@ export const events = createGameEvents({
   }
 });
 export const __content=createContentBindings(${JSON.stringify(modId)},events,system,{
-  register(){},watch(enabled){nativeWorld.__watchContentEvents(enabled);},drain(){return nativeWorld.__contentEvents().map(record=>JSON.parse(record));}
+  register(){},watch(enabled){nativeWorld.__watchContentEvents(enabled);},drain(){return nativeWorld.__contentEvents().map(record=>JSON.parse(record));},
+  equipment(slots){return nativeWorld.__equipment(slots.join(",")).map(record=>JSON.parse(record));}
 });
 globalThis.__rimeweaveDispatch = (name,payload) => {
   const dispatch = dispatchers.get(name);

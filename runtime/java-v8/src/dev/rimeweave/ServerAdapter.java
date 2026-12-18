@@ -400,6 +400,7 @@ public final class ServerAdapter {
             try { return Class.forName("rimeweave.mod_" + id + ".ContentEvents"); }
             catch (ClassNotFoundException e) {throw new IllegalStateException("No content registered for " + id,e);}
         }
+        public List<String> equipment(String slots) {return ((List<?>)call(contentEventsType(),"equipment",server,slots)).stream().map(String::valueOf).toList();}
         public List<String> contentEvents() {return ((List<?>)call(contentEventsType(),"drain",server)).stream().map(String::valueOf).toList();}
         public void watchContentEvents(boolean enabled) {call(contentEventsType(),"watch",server,enabled);}
         private Class<?> entityEventsType(String typeId) {

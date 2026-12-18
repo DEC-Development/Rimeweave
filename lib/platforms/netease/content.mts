@@ -1,3 +1,4 @@
+import { itemAttachable } from "../bedrock/item-model.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -44,22 +45,68 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
       alias = c.id + "_" + item.id;
     icons[alias] = { textures: item.texture.replace(/\.png$/, "") };
     names.push("item." + identifier + ".name=" + (item.displayName ?? item.id));
+    const gear = item.equipment,
+      armor = gear && gear.slot !== "offhand" ? gear : undefined;
+    const duration = item.use?.durationTicks ?? (item.food ? 32 : 0);
+    const saturationNames: Record<number, string> = {
+      0.1: "poor",
+      0.3: "low",
+      0.6: "normal",
+      0.8: "good",
+      1: "max",
+      1.2: "supernatural",
+    };
+    const slots = { head: 0, chest: 1, legs: 2, feet: 3 };
+    const components: Record<string, unknown> = {
+      "minecraft:max_stack_size": item.maxStackSize ?? (item.durability || gear ? 1 : 64),
+      "minecraft:hand_equipped": item.handEquipped ?? false,
+      ...(item.durability ? { "minecraft:max_damage": item.durability } : {}),
+    };
+    if (duration) components["minecraft:use_duration"] = duration;
+    if (item.food) {
+      components["minecraft:tags"] = { tags: ["minecraft:is_food"] };
+      components["minecraft:food"] = {
+        nutrition: item.food.nutrition,
+        saturation_modifier: saturationNames[item.food.saturationModifier ?? 0.6],
+        can_always_eat: item.food.alwaysEdible ?? false,
+        ...(item.food.convertsTo ? { using_converts_to: item.food.convertsTo } : {}),
+        ...(item.use?.cooldownTicks
+          ? { cooldown_type: alias, cooldown_time: item.use.cooldownTicks / 20 }
+          : {}),
+      };
+    } else if (item.use?.cooldownTicks)
+      components["netease:cooldown"] = { category: alias, duration: item.use.cooldownTicks };
+    if (armor)
+      components["netease:armor"] = {
+        defense: armor.protection,
+        enchantment: armor.enchantability ?? 0,
+        armor_slot: slots[armor.slot],
+        toughness: armor.toughness ?? 0,
+        knockback_resistance: armor.knockbackResistance ?? 0,
+      };
+    else if (gear?.slot === "offhand") components["netease:allow_offhand"] = { value: true };
+    itemAttachable(c, item, "resource_pack", files);
     json("behavior_pack/netease_items_beh/" + alias + ".json", {
       format_version: "1.10",
       "minecraft:item": {
-        description: { identifier, category: "items" },
-        components: {
-          "minecraft:max_stack_size": item.maxStackSize ?? (item.durability ? 1 : 64),
-          "minecraft:hand_equipped": item.handEquipped ?? false,
-          ...(item.durability ? { "minecraft:max_damage": item.durability } : {}),
+        description: {
+          identifier,
+          category: gear ? "equipment" : item.food ? "nature" : "items",
+          ...(armor ? { custom_item_type: "armor" } : {}),
         },
+        components,
       },
     });
     json("resource_pack/netease_items_res/" + alias + ".json", {
       format_version: "1.10",
       "minecraft:item": {
         description: { identifier },
-        components: { "minecraft:icon": alias },
+        components: {
+          "minecraft:icon": alias,
+          ...(duration
+            ? { "minecraft:use_animation": item.use?.animation ?? (item.food ? "eat" : "none") }
+            : {}),
+        },
       },
     });
   }

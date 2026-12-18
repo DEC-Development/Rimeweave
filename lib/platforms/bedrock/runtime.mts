@@ -105,6 +105,8 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
         } else {
           const used=(hook,e,extra={},actor=e.source)=>{if(actor?.typeId==="minecraft:player")notify(hook,{player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra});};
           if(hooks.includes("onUse"))callbacks.onUse=e=>used("onUse",e);
+          if(hooks.includes("onConsume"))callbacks.onConsume=e=>used("onConsume",e);
+          if(hooks.includes("onUseComplete"))callbacks.onCompleteUse=e=>used("onUseComplete",e);
           if(hooks.includes("onUseOnBlock"))callbacks.onUseOn=e=>used("onUseOnBlock",e,{block:blockSnapshot(e,e.usedOnBlockPermutation.type.id)});
           if(hooks.includes("onHitEntity"))callbacks.onHitEntity=e=>{if(e.hadEffect)used("onHitEntity",e,{target:{id:e.hitEntity.id,typeId:e.hitEntity.typeId}},e.attackingEntity);};
           if(hooks.includes("onMineBlock"))callbacks.onMineBlock=e=>used("onMineBlock",e,{block:blockSnapshot(e,e.minedBlockPermutation.type.id)});
@@ -114,6 +116,20 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
     });
   },
   watch(enabled){if(!enabled)contentQueue=[];},
+  equipment(slots){
+    const result=[];
+    const names={head:"Head",chest:"Chest",legs:"Legs",feet:"Feet",offhand:"Offhand"};
+    for(const player of nativeWorld.getAllPlayers()){
+      const equipped=player.getComponent("minecraft:equippable");
+      if(!equipped)continue;
+      const snapshot=playerSnapshot(player.id,player.name);
+      for(const slot of slots){
+        const stack=equipped.getEquipment(names[slot]);
+        result.push({player:snapshot,slot,...(stack?{item:itemSnapshot(stack)}:{})});
+      }
+    }
+    return result;
+  },
   drain(){const result=contentQueue;contentQueue=[];return result;}
 });
 export const entities = createEntityBindings({world, system}, {watch(typeId) {

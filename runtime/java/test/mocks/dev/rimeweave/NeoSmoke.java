@@ -54,6 +54,9 @@ public class NeoSmoke {
         NeoForge.EVENT_BUS.post(breaking);
         if(!breaking.isCanceled())throw new AssertionError("break was not canceled");
         rimeweave.mod_mock.ContentEvents.emit(server,"""
+            {"kind":"item","id":"mock:stew","hook":"onConsume","data":{"item":{"typeId":"mock:stew","count":1},"player":{"id":"p","name":"Alex"}}}
+            """);
+        rimeweave.mod_mock.ContentEvents.emit(server,"""
             {"kind":"block","id":"mock:frost","hook":"onPlace","data":{"block":{"typeId":"mock:frost","dimensionId":"minecraft:overworld","x":1,"y":2,"z":3},"previousTypeId":"minecraft:air"}}
             """);
         rimeweave.mod_mock.ContentEvents.emit(server,"""
@@ -63,10 +66,12 @@ public class NeoSmoke {
         if(!server.manager.player.command.equals("say wand used"))throw new AssertionError("content callback");
 
         if (!server.manager.player.message.equals("Alex:1")) throw new AssertionError(server.manager.player.message);
+        rimeweave.mod_mock.ContentEvents.setHelmet(server,true);
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!"00000000-0000-0000-0000-000000000001".equals(net.minecraft.world.level.Level.lastId)) throw new AssertionError("spawn missing");
         if (!server.manager.player.command.equals("say ok")) throw new AssertionError(server.manager.player.command);
         if (rimeweave.mod_mock.ParticleEffects.calls != 1) throw new AssertionError("particle bridge");
+        rimeweave.mod_mock.ContentEvents.setHelmet(server,false);
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
         if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");

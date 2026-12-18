@@ -37,6 +37,7 @@ public final class Runtime implements AutoCloseable {
         default String entityState(String id) { throw new UnsupportedOperationException("Entity state unavailable"); }
         default List<String> entityEvents(String id) { throw new UnsupportedOperationException("Entity events unavailable"); }
         default void watchEntityEvents(String type, boolean enabled) { throw new UnsupportedOperationException("Entity events unavailable"); }
+        default List<String> equipment(String slots) {throw new UnsupportedOperationException("Equipment snapshots unavailable");}
         default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
         default void watchContentEvents(boolean enabled) {throw new UnsupportedOperationException("Content events unavailable");}
         default void triggerEntityEvent(String id, String event) { throw new UnsupportedOperationException("Entity events unavailable"); }
@@ -59,6 +60,7 @@ public final class Runtime implements AutoCloseable {
         context.setGlobal("__rwEntityState", (Function<String,String>) host::entityState);
         context.setGlobal("__rwEntityEvents", (Function<String,List<String>>) host::entityEvents);
         context.setGlobal("__rwWatchEntityEvents", (BiConsumer<String,Boolean>) host::watchEntityEvents);
+        context.setGlobal("__rwEquipment", (Function<String,List<String>>) host::equipment);
         context.setGlobal("__rwContentEvents", (Supplier<List<String>>) host::contentEvents);
         context.setGlobal("__rwWatchContentEvents", (Consumer<Boolean>) host::watchContentEvents);
         context.setGlobal("__rwEntityEvent", (BiConsumer<String,String>) host::triggerEntityEvent);
@@ -87,6 +89,7 @@ public final class Runtime implements AutoCloseable {
                       spawnParticle(effect, location, variables) { __rwParticle(effect, {...location,variables:JSON.stringify(variables)}); },
                       spawnEntity(type, location) { const value=__rwSpawn(type, location); return entity(value.id,value.typeId); },
                       getEntities(type) { return __rwEntities(type).map(id=>entity(id,type)); },
+                      __equipment(slots){return __rwEquipment(slots);},
                       __contentEvents(){return __rwContentEvents();},
                       __watchContentEvents(enabled){__rwWatchContentEvents(enabled);},
                       __entityEvents(id) { return __rwEntityEvents(id); },

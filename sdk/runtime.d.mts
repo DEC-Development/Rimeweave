@@ -1,10 +1,51 @@
 import type { GameEventBus } from "./events.mts";
-export type { BlockDefinition, BlockCallbacks, BlockPlacedEvent, BlockInteractedEvent } from "./block.mts";
-export type { ItemDefinition, ItemSnapshot, ItemCallbacks, ItemUseEvent, ItemUseOnBlockEvent, ItemHitEntityEvent } from "./item.mts";
+export type {
+  BlockDefinition,
+  BlockCallbacks,
+  BlockPlacedEvent,
+  BlockInteractedEvent,
+} from "./block.mts";
+export type {
+  ItemDefinition,
+  ItemSnapshot,
+  ItemCallbacks,
+  ItemUseEvent,
+  ItemUseOnBlockEvent,
+  ItemHitEntityEvent,
+  ItemEquipmentEvent,
+  EquipmentSlot,
+  ArmorSlot,
+  EquipmentDefinition,
+  ArmorDefinition,
+  FoodDefinition,
+  ItemUseDefinition,
+  ItemModelDefinition,
+  ItemUseAnimation,
+} from "./item.mts";
 import type { ParticleAPI } from "./particles.mts";
-export type { ParticleAPI, ParticleId, ParticleLocation, ParticleEffect, ParticleDefinition, ParticleExpressionContext, ParticleExpression, ParticleVariables } from "./particles.mts";
+export type {
+  ParticleAPI,
+  ParticleId,
+  ParticleLocation,
+  ParticleEffect,
+  ParticleDefinition,
+  ParticleExpressionContext,
+  ParticleExpression,
+  ParticleVariables,
+} from "./particles.mts";
 export declare const particles: ParticleAPI;
-export type { GameEventBus, GameEvents, EventName, EventSignal, EventListener, Unsubscribe, PlayerSnapshot, BlockSnapshot, BlockBreakEvent, CancelableEvent } from "./events.mts";
+export type {
+  GameEventBus,
+  GameEvents,
+  EventName,
+  EventSignal,
+  EventListener,
+  Unsubscribe,
+  PlayerSnapshot,
+  BlockSnapshot,
+  BlockBreakEvent,
+  CancelableEvent,
+} from "./events.mts";
 export declare const events: GameEventBus;
 
 export interface Entity {

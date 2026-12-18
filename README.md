@@ -10,15 +10,16 @@
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
+  <a href="#你可以用它做什么">功能一览</a>　·　
   <a href="examples/README.md">浏览示例</a>　·　
   <a href="#平台与版本">平台与版本</a>　·　
   <a href="docs/architecture.md">架构设计</a>　·　
   <a href="#一起完善-rimeweave"><strong>参与开发</strong></a>
 </p>
 
-如果你给 Minecraft 写了一只会在雪地里巡游的小狐狸，朋友却在玩另一个版本，你愿意为它重写几次 AI？
+想写一个有新生物、魔法武器、盔甲和粒子特效的 Mod？只建立一个项目，用 TypeScript 定义游戏内容、行为和事件，再把模型与贴图放进同一个资源目录。Rimeweave 为三种目标分别生成原生注册、资源和脚本运行时。
 
-**我们想让 Rimeweave 成为第一个同时跨越 Java 版与基岩版、模组加载器和游戏版本的 Minecraft Mod 框架。** 这是一次还在进行的尝试。今天，你已经可以把玩法写在一个项目里，运行一次构建，给三个目标分别打包。下一步，我们希望让同一份代码也能跟着玩家跨越更多游戏版本。
+**我们想让 Rimeweave 成为第一个同时跨越 Java 版与基岩版、模组加载器和游戏版本的 Minecraft Mod 框架。** 跨平台的第一步已经实现，更多游戏版本还等着大家一起适配。这是一项开放的工程，欢迎 Mod 作者和框架开发者一起探索。
 
 ## 一份代码，三个世界
 
@@ -36,14 +37,57 @@ events.block.break.before.subscribe((event) => {
 });
 ```
 
-这段代码放在 `src/main.mts`。你只需要订阅一次事件，Rimeweave 负责接入各端的玩家和方块事件。想看看它还能做什么？从下面任选一个例子，打开就是源码。
+这段代码放在 `src/main.mts`。Rimeweave 负责接入各端的玩家和方块事件，构建后分别得到 Fabric、NeoForge 和基岩版的游戏包。
 
-| 想做的玩法 | 从这里开始 | 继续阅读 |
+## 你可以用它做什么
+
+| 能力 | 已实现的功能 | 源码与文档 |
 | --- | --- | --- |
-| 保护方块、监听进服和离服 | [游戏事件](examples/events/src/main.mts) | [事件与平台差异](docs/events.md) |
-| 让生物在受伤或被互动时切换状态 | [自定义实体](examples/custom-entity/src/entities.mts) | [只绑定触发器](examples/entity-triggers/src/entities.mts) |
-| 注册方块、物品和代码回调 | [方块与物品](examples/blocks-items/src/main.mts) | [事件与注册](docs/blocks-items.md) |
-| 让雪花像喷泉一样涌出 | [粒子定义](examples/particles/src/particles.mts) | [粒子系统与 Snowstorm](docs/particles.md) |
+| **自定义方块** | 贴图、硬度、爆炸抗性、发光、掉落和放置、交互、破坏回调 | [方块与物品示例](examples/blocks-items/src/main.mts) · [API](docs/blocks-items.md) |
+| **自定义物品** | 食物、蓄力、使用动画、冷却、耐久、使用与消耗回调 | [完整物品示例](examples/items/src/main.mts) · [物品 API](docs/items.md) |
+| **装备与模型** | 四件套盔甲、副手饰品、穿戴与取下事件，共享 Blockbench 手持和盔甲模型 | [模型与装备](docs/items.md#装备) |
+| **自定义生物** | 原生 AI、生命值、状态机、定时转换、受伤和互动触发器、实例控制器 | [实体示例](examples/custom-entity/src/entities.mts) · [触发器示例](examples/entity-triggers/src/entities.mts) |
+| **粒子特效** | TypeScript 表达式、类型化变量、贴图和 Snowstorm 导入 | [粒子示例](examples/particles/src/particles.mts) · [粒子 API](docs/particles.md) |
+| **游戏事件与逻辑** | 玩家进出、方块与物品交互、同步取消、定时器、命令和世界接口 | [事件示例](examples/events/src/main.mts) · [事件 API](docs/events.md) |
+
+框架还提供 **VS Code 游戏调试**、保存后自动构建、离线模拟预览与运行时性能基准。所有接口都带有 TypeScript 类型声明，可直接在编辑器中获得补全和类型提示。
+
+### 自定义装备只需要一份声明
+
+例如，为雪原冒险制作一件有独立模型的头盔。给它原生防御、耐久和附魔能力，再写一段穿戴回调。
+
+```ts
+import { defineItem } from "@dec-development/rimeweave/item";
+import { world } from "@dec-development/rimeweave/runtime";
+
+export const frostHelmet = defineItem({
+  id: "frost_helmet",
+  texture: "textures/item/helmet",
+  durability: 220,
+  equipment: {
+    slot: "head",
+    protection: 3,
+    enchantability: 12,
+    texture: "textures/armor/frost",
+    geometry: "models/armor/frost_helmet.geo.json",
+  },
+  events: {
+    onEquip({ player }) {
+      world.sendMessage(`${player.name} 穿上了冰霜头盔！`);
+    },
+  },
+});
+```
+
+模型和贴图放在 `assets/`，框架自动发现声明并生成对应的 Java 原生模型和基岩 attachable。普通物品可通过同样的方式定义立体手持模型。
+
+仓库中的 [冰霜装备示例](examples/items) 已包含这些资源，还有冰霜炖汤、蓄力法器、全套盔甲和副手饰品。想直接构建它，可以在框架根目录运行以下命令。
+
+```sh
+node lib/cli.mts build --project examples/items
+```
+
+进入对应游戏后，用 `/give @s winter_items:frost_helmet` 获得头盔。当前自定义模型适配范围及各端属性差异见 [物品行为与模型](docs/items.md)。
 
 ## 快速开始
 
@@ -68,7 +112,7 @@ npm run preview -- 300
 [300] Alex: Tick 3
 ```
 
-现在把 `src/main.mts` 换成上面的事件示例，执行 **`npm run build`**。打开 `dist/`，你会看到两个 Java 模组和一个基岩版附加包。只想构建基岩版可以运行 `npm run build -- bedrock`。开发时用 `npm run dev` 监听保存并重新构建，游戏内重载方式取决于平台。
+现在把 `src/main.mts` 换成最前面的游戏事件示例，执行 **`npm run build`**。打开 `dist/`，你会看到两个 Java 模组和一个基岩版附加包。只想构建基岩版可以运行 `npm run build -- bedrock`。开发时用 `npm run dev` 监听保存并重新构建，游戏内重载方式取决于平台。
 
 > SDK 暂未发布到 npm。脚手架通过本地 `file:` 依赖连接仓库，移动目录后请更新项目的 `package.json`。中文目录名可以显式指定 ID，例如 `node lib/cli.mts create ../浮岛 --id sky_garden`。
 
@@ -78,12 +122,14 @@ npm run preview -- 300
 
 | 目标 | 游戏与依赖 | 产物 | 验证进度 |
 | --- | --- | --- | --- |
-| Fabric | Java 1.21.1 · Fabric API 0.116.0+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点 |
-| NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体代码已用官方开发依赖编译，待实机验证 |
-| 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 已通过模拟 Script API 测试，待实机验证 |
-| 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | 命令函数 | TypeScript 运行时尚未接入 |
+| Fabric | Java 1.21.1 · Fabric API 0.116.0+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
+| NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
+| 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，待实机验证 |
+| 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
 
-> **分发前请注意**　新项目默认使用实验性的 V8。Java 包只包含构建机器对应的操作系统和 CPU 架构的原生库，文件名会标明平台。跨系统或架构分发时需要分别构建。Linux 和 macOS 仍待实机验证。
+> **分发说明**　Java 脚本由框架内置的 V8 运行时执行。Java 包只包含构建机器对应的操作系统和 CPU 架构的原生库，文件名会标明平台。跨系统或架构分发时需要分别构建。Linux 和 macOS 仍待实机验证。
+
+新增的物品、装备和共享模型已完成三端构建，仍待实机验证。各端的游戏机制和模型能力存在差异。例如 NeoForge 尚未提供方块破坏后事件，通用实体模型和动画的 Java 渲染仍待完善，物品和盔甲模型当前支持静态立方体几何。API 文档提供了各功能的具体支持范围。
 
 ## 一起完善 Rimeweave
 
@@ -91,7 +137,7 @@ npm run preview -- 300
 
 | 你手边有… | 可以从这里开始 |
 | --- | --- |
-| 一个能进游戏的客户端 | 跑一次[事件示例](examples/events)，试试钻石块能否被挖掉。反馈时附上系统、游戏版本、加载器和实际结果。 |
+| 一个能进游戏的客户端 | 跑一次[冰霜装备示例](examples/items)或[事件示例](examples/events)，观察穿戴、模型渲染、消耗回调或方块保护。反馈时附上系统、游戏版本、加载器和实际结果。 |
 | 一个正在做的 Mod | 挑一段最想复用的玩法写成[小示例](examples/README.md)，把必须为某个平台单独写的部分标出来。 |
 | 一个想适配的版本 | 从[架构设计](docs/architecture.md)找到对应的平台实现，先接通一个事件，带上测试提交 [Pull Request](https://github.com/DEC-Development/Rimeweave/pulls)。 |
 
@@ -122,18 +168,18 @@ system.runInterval(() => {
 
 通过 `defineParticle(id, variables, definition)` 在任意由入口导入的 TypeScript 模块中声明粒子，并使用 `particles.spawn(effect, position, variables)` 播放。构建器自动发现声明，把类型化数值回调转换成公共表达式树，基岩后端生成 Molang，Java 后端直接生成原生客户端代码。变量映射仅传递数值。Snowstorm 导出的 JSON 仍可放入 `assets/particles/` 并使用标识符播放。支持范围与完整用法见 [粒子系统](docs/particles.md) 和 [类型化粒子示例](examples/particles/src/particles.mts)。网易 TS 运行时仍未接入。
 
-全局游戏事件按领域分组，例如 `events.player.join.subscribe(listener)`、`events.block.break.before.subscribe(listener)`。事件参数自动推导，返回函数可取消订阅；也可通过 `events.on(name, listener)` 按名称订阅。Fabric、NeoForge 和国际基岩已接线玩家进入与离开、方块破坏前及 tick；Fabric 和基岩还提供方块破坏后事件。方块破坏前事件可同步调用 `event.cancel()`。参见 [事件 API](docs/events.md) 和 [事件示例](examples/events/src/main.mts)。
+全局游戏事件按领域分组，例如 `events.player.join.subscribe(listener)`、`events.block.break.before.subscribe(listener)`。事件参数自动推导，返回函数可取消订阅；也可通过 `events.on(name, listener)` 按名称订阅。Fabric、NeoForge 和国际基岩已接线玩家进入与离开、方块破坏前、方块交互前、物品使用前及 tick。Fabric 和基岩还提供方块破坏后事件，基岩提供物品使用后事件。方块破坏前事件可同步调用 `event.cancel()`。参见 [事件 API](docs/events.md) 和 [事件示例](examples/events/src/main.mts)。
 
-规则模式只生成游戏命令，四端产物仍待实机验证。选择网易目标构建运行时项目会报错。
+规则模式生成游戏命令，也支持数据化的内容定义和资源，四端产物仍待实机验证。选择网易目标构建运行时项目会报错。
 
 </details>
 
 <details>
 <summary><strong>Java 引擎与基岩版资源布局</strong></summary>
 
-Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。新建运行时项目在 `rimeweave.json` 中配置 `"javaEngine": "v8"`，由内嵌 V8 执行编译后的脚本，普通构建与游戏调试共用 V8 宿主。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
+Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。框架内置 V8 执行编译后的脚本，普通构建与游戏调试共用同一种宿主，项目无需配置脚本引擎。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
 
-V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。已有项目可以添加 `"javaEngine": "v8"` 启用。未指定该选项的旧项目和显式配置 `"javaEngine": "quickjs"` 的项目继续通过 Chicory 在 JVM 上运行 QuickJS WebAssembly。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
+V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。QuickJS WebAssembly 仍通过 Chicory 在 JVM 上运行，供引擎基准对比使用。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
 
 基岩目标使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。模型、贴图、材质、动画与粒子等公共资产统一放入 `assets/`，构建器自动生成基岩资源包 manifest 和行为包依赖，并将共享贴图打入 Java 模组。平台专属行为包文件仍可放进 `native/behavior/` 或 `native/bedrock/`。旧项目的 `native/resource/` 布局兼容，已有文件不能覆盖生成的 manifest 或脚本。
 

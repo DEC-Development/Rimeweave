@@ -36,10 +36,6 @@
       "enum": ["runtime", "rules"],
       "description": "runtime 执行游戏内脚本，rules 兼容旧规则编译"
     },
-    "javaEngine": {
-      "enum": ["quickjs", "v8"],
-      "description": "Java 运行时引擎；v8 产物只包含当前构建机器的平台原生库。"
-    },
     "entities": {
       "type": "string",
       "pattern": "^src/.+[.]m?ts$",

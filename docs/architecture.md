@@ -26,7 +26,7 @@ lib/
 
 `project/` 不依赖编译器或平台。`compiler/` 只使用公共配置和 SDK 声明。平台适配使用编译结果，但不调用构建编排或启动游戏；它只从 `build/artifacts.mts` 导入产物类型。`build/` 组合编译器和平台实现，`dev/` 在这些能力之上管理进程与调试。
 
-Fabric 和 NeoForge 复用 Java 宿主及实体源码。网易复用基岩数据格式并添加 Python 入口。SDK 安装路径统一由 `project/paths.mts` 解析，不在不同文件中按目录深度推算。
+Fabric 和 NeoForge 复用 Java 宿主及实体源码。游戏脚本引擎由框架统一管理，构建与调试均使用 V8，QuickJS 保留用于引擎基准对比。网易复用基岩数据格式并添加 Python 入口。SDK 安装路径统一由 `project/paths.mts` 解析，不在不同文件中按目录深度推算。
 
 ## 实体定义与代码
 

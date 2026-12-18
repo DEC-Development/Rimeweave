@@ -1,3 +1,4 @@
+import { itemAttachable } from "./item-model.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -49,21 +50,61 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
     const components: Record<string, unknown> = {
       "minecraft:display_name": { value: item.displayName ?? item.id },
       "minecraft:icon": { textures: { default: alias } },
-      "minecraft:max_stack_size": item.maxStackSize ?? (item.durability ? 1 : 64),
+      "minecraft:max_stack_size": item.maxStackSize ?? (item.durability || item.equipment ? 1 : 64),
       "minecraft:hand_equipped": item.handEquipped ?? false,
     };
     if (item.durability) components["minecraft:durability"] = { max_durability: item.durability };
+    const duration = item.use?.durationTicks ?? (item.food ? 32 : 0);
+    if (duration > 0) {
+      components["minecraft:use_modifiers"] = {
+        use_duration: duration / 20,
+        movement_modifier: 0.2,
+      };
+      components["minecraft:use_animation"] = item.use?.animation ?? (item.food ? "eat" : "none");
+    }
+    if (item.use?.cooldownTicks)
+      components["minecraft:cooldown"] = { category: alias, duration: item.use.cooldownTicks / 20 };
+    if (item.food)
+      components["minecraft:food"] = {
+        nutrition: item.food.nutrition,
+        saturation_modifier: item.food.saturationModifier ?? 0.6,
+        can_always_eat: item.food.alwaysEdible ?? false,
+        ...(item.food.convertsTo ? { using_converts_to: item.food.convertsTo } : {}),
+      };
+    if (item.equipment) {
+      const gear = item.equipment;
+      if (gear.slot === "offhand") components["minecraft:allow_off_hand"] = true;
+      else {
+        components["minecraft:wearable"] = {
+          slot: "slot.armor." + gear.slot,
+          protection: gear.protection,
+        };
+        if (gear.enchantability !== undefined)
+          components["minecraft:enchantable"] = {
+            slot: gear.slot === "chest" ? "armor_torso" : "armor_" + gear.slot,
+            value: gear.enchantability,
+          };
+      }
+    }
+    itemAttachable(c, item, rp, files);
     if (
       item.events?.onUse ||
       item.events?.onUseOnBlock ||
       item.events?.onHitEntity ||
-      item.events?.onMineBlock
+      item.events?.onMineBlock ||
+      item.events?.onConsume ||
+      item.events?.onUseComplete
     )
       components["minecraft:custom_components"] = [c.id + ":rw_item_" + item.id];
     json(bp + "/items/" + item.id + ".json", {
       format_version,
       "minecraft:item": {
-        description: { identifier, menu_category: { category: "items" } },
+        description: {
+          identifier,
+          menu_category: {
+            category: item.equipment ? "equipment" : item.food ? "nature" : "items",
+          },
+        },
         components,
       },
     });

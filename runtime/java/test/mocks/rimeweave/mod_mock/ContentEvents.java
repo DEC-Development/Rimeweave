@@ -4,5 +4,12 @@ public final class ContentEvents {
     private static final Map<Object,List<String>> queues=new IdentityHashMap<>();
     public static void watch(Object server,boolean enabled){if(enabled)queues.put(server,new ArrayList<>());else queues.remove(server);}
     public static List<String> drain(Object server){var queue=queues.get(server);var result=List.copyOf(queue);queue.clear();return result;}
+    private static final Map<Object,Boolean> helmets=new IdentityHashMap<>();
+    public static void setHelmet(Object server,boolean enabled){helmets.put(server,enabled);}
+    public static List<String> equipment(Object server,String slots){
+        if(!slots.equals("head"))throw new AssertionError("unexpected equipment slots: "+slots);
+        String item=Boolean.TRUE.equals(helmets.get(server))?",\"item\":{\"typeId\":\"mock:helmet\",\"count\":1}":"";
+        return List.of("{\"player\":{\"id\":\"p\",\"name\":\"Alex\"},\"slot\":\"head\""+item+"}");
+    }
     public static void emit(Object server,String record){queues.get(server).add(record);}
 }

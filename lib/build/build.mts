@@ -2,7 +2,6 @@ import { mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { bedrockRuntime } from "../platforms/bedrock/runtime.mts";
-import { javaRuntime } from "../platforms/java/quickjs.mts";
 import { bundleJavaRuntime } from "../platforms/java/script.mts";
 import { javaV8Runtime } from "../platforms/java/v8.mts";
 import { java } from "../platforms/java/pack.mts";
@@ -61,9 +60,7 @@ export async function build(root: string, target?: string, typecheck = true) {
           ? isJava
             ? {
                 ...java(c, { schema: 1, rules: [] }, t, true),
-                ...(c.javaEngine === "v8"
-                  ? javaV8Runtime(c, await bundleJavaRuntime(c, nativeEntityIds))
-                  : javaRuntime(c, await bundleJavaRuntime(c, nativeEntityIds), t)),
+                ...javaV8Runtime(c, await bundleJavaRuntime(c, nativeEntityIds)),
               }
             : await bedrockRuntime(c, nativeEntityIds)
           : isJava
@@ -87,7 +84,7 @@ export async function build(root: string, target?: string, typecheck = true) {
       resources(c, t, files);
       const ext = isJava ? "jar" : t === "bedrock" ? "mcaddon" : "zip";
       const platform =
-        isJava && c.mode === "runtime" && c.javaEngine === "v8"
+        isJava && c.mode === "runtime"
           ? `-v8-${process.platform}-${process.arch}`
           : "";
       const path = join(dist, c.id + "-" + c.version + "-" + t + platform + "." + ext);

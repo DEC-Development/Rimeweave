@@ -53,6 +53,9 @@ public class AdapterSmoke {
         PlayerBlockBreakEvents.AFTER.listener.afterBlockBreak(server.level,server.manager.player,block,block,null);
         if(!server.manager.player.command.equals("say broken"))throw new AssertionError("after event");
         rimeweave.mod_mock.ContentEvents.emit(server,"""
+            {"kind":"item","id":"mock:stew","hook":"onConsume","data":{"item":{"typeId":"mock:stew","count":1},"player":{"id":"p","name":"Alex"}}}
+            """);
+        rimeweave.mod_mock.ContentEvents.emit(server,"""
             {"kind":"block","id":"mock:frost","hook":"onPlace","data":{"block":{"typeId":"mock:frost","dimensionId":"minecraft:overworld","x":1,"y":2,"z":3},"previousTypeId":"minecraft:air"}}
             """);
         rimeweave.mod_mock.ContentEvents.emit(server,"""
@@ -62,10 +65,12 @@ public class AdapterSmoke {
         if(!server.manager.player.command.equals("say wand used"))throw new AssertionError("content callback");
 
         if (!server.manager.player.message.equals("Alex:1")) throw new AssertionError(server.manager.player.message);
+        rimeweave.mod_mock.ContentEvents.setHelmet(server,true);
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
         if (!"00000000-0000-0000-0000-000000000001".equals(net.minecraft.class_1937.lastId)) throw new AssertionError("spawn missing");
         if (!server.manager.player.command.equals("say ok")) throw new AssertionError(server.manager.player.command);
         if (rimeweave.mod_mock.ParticleEffects.calls != 1) throw new AssertionError("particle bridge");
+        rimeweave.mod_mock.ContentEvents.setHelmet(server,false);
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
         if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");

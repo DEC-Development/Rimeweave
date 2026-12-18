@@ -48,7 +48,8 @@ public final class Runtime implements AutoCloseable {
     default String entityState(String id) {throw new UnsupportedOperationException("Entity state unavailable");}
     default List<String> entityEvents(String id) {throw new UnsupportedOperationException("Entity events unavailable");}
     default void watchEntityEvents(String type,boolean enabled) {throw new UnsupportedOperationException("Entity events unavailable");}
-    default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
+    default List<String> equipment(String slots) {throw new UnsupportedOperationException("Equipment snapshots unavailable");}
+        default List<String> contentEvents() {throw new UnsupportedOperationException("Content events unavailable");}
         default void watchContentEvents(boolean enabled) {throw new UnsupportedOperationException("Content events unavailable");}
         default void triggerEntityEvent(String id,String event) {throw new UnsupportedOperationException("Entity events unavailable");}
   }
@@ -73,6 +74,7 @@ public final class Runtime implements AutoCloseable {
          spawnParticle:(effect,pos,variables)=>__bridge.spawnParticle(effect,pos.x,pos.y,pos.z,pos.dimension,JSON.stringify(variables)),
          spawnEntity:(type,pos)=>entity(__bridge.spawnEntity(type,pos.x,pos.y,pos.z,pos.dimension),type),
          getEntities:type=>__bridge.entityIds(type).map(id=>entity(id,type)),
+         __equipment:slots=>__bridge.equipment(slots),
          __contentEvents:()=>__bridge.contentEvents(),
          __watchContentEvents:enabled=>__bridge.watchContentEvents(enabled),
          __entityEvents:id=>__bridge.entityEvents(id),
@@ -123,6 +125,7 @@ public final class Runtime implements AutoCloseable {
         String state=host.entityState(args[0].asString());
         return state==null?runtime.createV8ValueNull():runtime.createV8ValueString(state);
       });
+      bindValue(bridge,"equipment",args->runtime.toV8Value(host.equipment(args[0].asString())));
       bindValue(bridge,"contentEvents",args->runtime.toV8Value(host.contentEvents()));
       bindVoid(bridge,"watchContentEvents",args->host.watchContentEvents(args[0].asBoolean()));
       bindValue(bridge,"entityEvents",args->runtime.toV8Value(host.entityEvents(args[0].asString())));

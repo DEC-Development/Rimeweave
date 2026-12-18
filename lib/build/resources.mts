@@ -101,7 +101,8 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
   const blockTable = dest === "resource_pack/blocks.json";
   const langJson = /^assets\/[^/]+\/lang\/en_us\.json$/.test(dest);
   const langText = /^resource_pack\/texts\/(zh_CN|en_US)\.lang$/.test(dest);
-  if (!atlas && !blockTable && !langJson && !langText) return false;
+  const armorTag = /^data\/minecraft\/tags\/item\/(head|chest|leg|foot)_armor\.json$/.test(dest);
+  if (!atlas && !blockTable && !langJson && !langText && !armorTag) return false;
   const authored = readFileSync(src, "utf8").replace(/^\uFEFF/, "");
   if (langText) {
     const keys = new Set(authored.split(/\r?\n/).map((line) => line.split("=")[0]));
@@ -113,6 +114,18 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
   }
   const generated = JSON.parse(String(files[dest])),
     existing = JSON.parse(authored);
+  if (armorTag) {
+    if (!Array.isArray(existing.values)) throw Error("Invalid armor item tag: " + dest);
+    const values = new Map(
+      [...generated.values, ...existing.values].map((value) => [JSON.stringify(value), value]),
+    );
+    files[dest] = JSON.stringify(
+      { ...generated, ...existing, values: [...values.values()] },
+      null,
+      2,
+    );
+    return true;
+  }
   const g = atlas ? generated.texture_data : generated,
     e = atlas ? existing.texture_data : existing;
   if (!g || !e || typeof g !== "object" || typeof e !== "object")

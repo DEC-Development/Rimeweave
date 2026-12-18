@@ -8,6 +8,7 @@ import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
 import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
+import { javaArmorClient } from "../java/armor-source.mts";
 import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
@@ -35,6 +36,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
+  const armorClient=javaArmorClient(c,content,"fabric");
   const contentSources = hasContent(content) ? javaContentSources(c,content,"fabric") : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "fabric") : undefined;
   const packagePath = pkg.replaceAll(".", "/");
@@ -49,6 +51,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
         imports: javaEntityImports,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
+        ...(armorClient ? {armorClient}:{}),
       }),
     )
     .digest("hex")
@@ -101,6 +104,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
     const renderers: string[] = [];
     const bridge = join(dir, "src", "main", "java", "rimeweave", "mod_" + c.id);
     mkdirSync(bridge, { recursive: true });
+    if(armorClient){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(clientBridge,"ContentArmorClient.java"),armorClient);}
     if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(bridge,name),source);
     if (entities.length) writeFileSync(join(bridge, "EntityEvents.java"), javaEntityEventsSource(c.id));
     if (particleSources) {
@@ -135,7 +139,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
     );
     writeFileSync(
       join(client, "EntityClient.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
     );
     const args = [
       "-classpath",

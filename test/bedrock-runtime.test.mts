@@ -164,7 +164,10 @@ test("runtime project builds executable script and includes a linked resource pa
   try {
     const dir = join(root, "SnowWorld");
     create(dir);
-    assert.equal(JSON.parse(readFileSync(join(dir, "rimeweave.json"), "utf8")).javaEngine, "v8");
+    const project = JSON.parse(readFileSync(join(dir, "rimeweave.json"), "utf8"));
+    const schema = JSON.parse(readFileSync(join(dir, "rimeweave.schema.json"), "utf8"));
+    assert.ok(!Object.hasOwn(project, "javaEngine"));
+    assert.ok(!Object.hasOwn(schema.properties, "javaEngine"));
     const launch = JSON.parse(readFileSync(join(dir, ".vscode", "launch.json"), "utf8"));
     const tasks = JSON.parse(readFileSync(join(dir, ".vscode", "tasks.json"), "utf8"));
     assert.equal(launch.configurations[0].type, "minecraft-js");

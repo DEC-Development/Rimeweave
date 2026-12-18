@@ -44,6 +44,7 @@ export const wand = defineItem({
 | 方块 `beforeInteract`、`beforeBreak` | ✓ | ✓ | ✓ |
 | 方块 `afterBreak` | ✓ | | ✓ |
 | 物品 `beforeUse`、`onUse` | ✓ | ✓ | ✓ |
+| 物品 `onConsume`、`onUseComplete`、`onEquip`、`onUnequip` | ✓ | ✓ | ✓ |
 | 物品 `onUseOnBlock`、`onHitEntity`、`onMineBlock` | ✓ | ✓ | ✓ |
 
 前置事件同步运行，可调用 `cancel()`。基岩原生前置事件处于受限执行阶段，应将世界修改放入后续 tick。原生方块与物品回调保存事件发生时的数据，并在脚本 tick 中执行，数据采用快照语义。Java 的全局使用前事件对应玩家尝试右键使用手中物品，使用后事件目前仅在基岩提供。三端共有事件可以直接订阅；针对平台独有事件时，可用 `supported` 判断可用性。对方块使用物品通过独立交互钩子处理。
@@ -53,3 +54,5 @@ export const wand = defineItem({
 网易目标使用独立的数据注册格式，可以在 rules 模式定义方块及物品。网易 TS 运行时和这些代码回调仍待接入。
 
 完整示例位于 `examples/blocks-items`，使用 `node lib/cli.mts build --project examples/blocks-items` 构建。进入游戏后使用 `/give @s frost_content:frost_block` 和 `/give @s frost_content:frost_wand` 获取示例内容。
+
+进阶的食物、计时使用、装备槽及模型声明见 [物品行为与模型](items.md)。
