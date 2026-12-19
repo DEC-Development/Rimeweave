@@ -184,6 +184,24 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   assert.match(layer.textures[0], /query\.hurt_time.*Texture\.layer_1_variant_0/);
 });
 
+test("Bedrock 26.32 emits versioned expressions for the frost wave and attached particles", async () => {
+  const [artifact] = await build(resolve("examples/entity-visuals"), "bedrock", false, {
+    minecraft: "1.26.32",
+  });
+  const files = unzipSync(readFileSync(artifact));
+  const paths = Object.keys(files).filter(path => path.endsWith(".particle.json"));
+  assert.ok(paths.some(path => path.endsWith("/frost_wave.particle.json")));
+  assert.ok(paths.some(path => path.includes("/rw_attached_")));
+  for (const path of paths) {
+    const particle = JSON.parse(strFromU8(files[path]));
+    assert.equal(particle.format_version, "1.26.10");
+    const components = particle.particle_effect.components;
+    const alpha = components["minecraft:particle_appearance_tinting"].color[3];
+    assert.equal(alpha.version, 0);
+    assert.match(alpha.expression, /variable\.particle_age/);
+  }
+});
+
 test("advanced material passes share the Bedrock material table across guards", async () => {
   const c = config(resolve("examples/entity-visuals"), "bedrock");
   const declarations = await discoverDeclarations(c);

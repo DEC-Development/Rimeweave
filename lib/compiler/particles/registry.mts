@@ -8,6 +8,7 @@ import type { Config } from "../../project/types.mts";
 import { compileParticleExpression } from "./typescript.mts";
 import { compiledExpression, emitMolang, isCompiledExpression } from "./expression.mts";
 import { discoverDeclarations, mergeLegacyDeclarations } from "../declarations.mts";
+import { compareVersions } from "../../project/versions.mts";
 import { projectSources } from "../source.mts";
 
 const require = createRequire(import.meta.url);
@@ -18,16 +19,20 @@ export interface ParticleDocument {
 
 /** Materialize the Bedrock representation only when writing a resource pack. */
 export function serializeBedrockParticle(definition: ParticleDocument): string {
-  return JSON.stringify(
-    definition.document,
-    (_key, value) => (isCompiledExpression(value) ? emitMolang(value.$expression) : value),
-    2,
-  );
+  const { document } = definition;
+  const versioned = "format_version" in document && document.format_version === "1.26.10";
+  return JSON.stringify(document, (_key, value) => {
+    if (!isCompiledExpression(value)) return value;
+    const expression = emitMolang(value.$expression);
+    return versioned ? { expression, version: 0 } : expression;
+  }, 2);
 }
 
 export async function loadParticleDefinitions(c: Config, discovered?: ParticleEffect<ParticleId, ParticleVariables>[]): Promise<ParticleDocument[]> {
   const automatic = discovered ?? (await discoverDeclarations(c)).particles;
   const effects = c.particles === undefined ? automatic : mergeLegacyDeclarations(automatic, await loadLegacyParticles(c));
+  const format = c.resolvedMinecraft && compareVersions(c.resolvedMinecraft, "1.26.10") >= 0
+    ? "1.26.10" : "1.10.0";
   const identifiers = new Set<string>();
   return effects.map((effect) => {
     if (
@@ -40,7 +45,7 @@ export async function loadParticleDefinitions(c: Config, discovered?: ParticleEf
     if (identifiers.has(effect.id)) throw Error("Duplicate particle identifier: " + effect.id);
     identifiers.add(effect.id);
     try {
-      return lowerParticle(effect);
+      return lowerParticle(effect, format);
     } catch (error) {
       throw Error(
         `Particle ${effect.id}: ${error instanceof Error ? error.message : String(error)}`,
@@ -80,6 +85,7 @@ async function loadLegacyParticles(c: Config): Promise<ParticleEffect<ParticleId
 
 export function lowerParticle(
   effect: ParticleEffect<ParticleId, ParticleVariables>,
+  format: "1.10.0" | "1.26.10" = "1.10.0",
 ): ParticleDocument {
   for (const [name, value] of Object.entries(effect.variables)) {
     if (
@@ -167,7 +173,7 @@ export function lowerParticle(
     return value;
   }
   const document = lower({
-    format_version: "1.10.0",
+    format_version: format,
     particle_effect: {
       description: {
         identifier: effect.id,
