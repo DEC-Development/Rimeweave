@@ -165,11 +165,15 @@ test("player animation compiles to native player bones and both Java render hook
     animations = d.playerAnimations!;
   assert.equal(animations[0].id, "salute");
   const files: Files = {};
-  bedrockPlayerAnimations(c, animations, files, "RP");
-  const clip = JSON.parse(String(files["RP/animations/rw_player_motions.json"])).animations[
-    "animation.winter_visuals.player.salute"
-  ];
-  assert.ok(clip.bones.rightarm);
+  const pause = definePlayerAnimation("pause", motion.clip(10));
+  bedrockPlayerAnimations(c, [...animations, pause], files, "RP");
+  const clips = JSON.parse(String(files["RP/animations/rw_player_motions.json"])).animations;
+  assert.ok(clips["animation.winter_visuals.player.salute"].bones.rightarm);
+  assert.deepEqual(clips["animation.winter_visuals.player.stop"], {
+    animation_length: 0.05,
+    loop: false,
+  });
+  assert.equal(clips["animation.winter_visuals.player.pause"].bones, undefined);
   for (const target of ["fabric", "neoforge"] as const) {
     const java = javaPlayerMotionSources(c, animations, target)!;
     assert.match(java.packet, /player_motion/);

@@ -37,6 +37,7 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
   const [artifact]=await build(root,"bedrock",false);
   const files=unzipSync(readFileSync(artifact));
   const description = JSON.parse(strFromU8(files["lanternwake_RP/entity/whale.entity.json"]))["minecraft:client_entity"].description;
+  assert.equal(description.spawn_egg, undefined);
   assert.deepEqual(description.materials, {default:"entity_alphatest",layer_1:"entity_beam_additive"});
   assert.ok(!Object.keys(files).some(path=>path.endsWith(".material")));
   const start=signal(), scriptEventReceive=signal();

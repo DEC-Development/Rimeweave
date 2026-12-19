@@ -150,6 +150,8 @@ export interface EntityRendering {
 }
 
 export interface EntityClientDefinition {
+  /** Two-tone spawn egg on Bedrock and NetEase. Colors are #RRGGBB. */
+  readonly spawnEgg?: { readonly base: `#${string}`; readonly spots: `#${string}` };
   /** Bones whose animated model cubes are available through entity.model on the server. */
   readonly hitboxes?: readonly string[];
   readonly texture: string;

@@ -6,11 +6,13 @@ import {
   type EntityRenderLayer,
 } from "@dec-development/rimeweave/entity";
 import type { Entity } from "@dec-development/rimeweave/runtime";
-import { frostAura, frostPulse } from "./particles.mts";
+import { castRadius, frostAura, frostPulse, frostWave } from "./particles.mts";
+import { report, trainingGuardId } from "./guide.mts";
 
 export const model = {
   geometry: "geometry.winter_sentinel",
   texture: "textures/entity/sentinel",
+  spawnEgg: { base: "#397EAF", spots: "#B8FFFF" },
   animations: {
     walk: "animation.winter_sentinel.walk",
     cast: "animation.winter_sentinel.cast",
@@ -91,11 +93,16 @@ export const frostCast = {
 } satisfies EntityAction;
 
 const threats = new Set(["minecraft:zombie", "minecraft:skeleton", "minecraft:spider"]);
-const castRadius = 6;
+const frostTargets = new Set([...threats, trainingGuardId]);
 
+// 巡逻时忽略练习靶，只有施法时才检查它是否在范围内。
 export function visibleThreats(self: Entity) {
+  return visibleTargets(self, threats);
+}
+
+function visibleTargets(self: Entity, types: ReadonlySet<string>) {
   const nearby = self.nearbyEntities(castRadius, {
-    predicate: (target) => threats.has(target.typeId) && target.isAlive,
+    predicate: (target) => types.has(target.typeId) && target.isAlive,
   });
   if (!nearby.length) return [];
 
@@ -110,9 +117,24 @@ export function visibleThreats(self: Entity) {
 
 // 在出手帧重新查找，已经跑出范围或躲到墙后的怪物可以避开霜爆。
 function releaseFrost(self: Entity) {
-  for (const target of visibleThreats(self)) {
-    if (!target.damage(4, { cause: "magic", source: self }) || !target.isAlive) continue;
-    target.addEffect("minecraft:slowness", { duration: 60, amplifier: 1 });
-    target.emit(frostPulse);
+  self.emit(frostWave);
+  let dummies = 0;
+  let hits = 0;
+  for (const target of visibleTargets(self, frostTargets)) {
+    if (target.typeId === trainingGuardId) {
+      target.emit(frostPulse);
+      target.actions?.start("swing");
+      dummies++;
+      continue;
+    }
+    if (!target.damage(4, { cause: "magic", source: self })) continue;
+    hits++;
+    if (target.isAlive) {
+      target.addEffect("minecraft:slowness", { duration: 60, amplifier: 1 });
+      target.emit(frostPulse);
+    }
   }
+
+  if (dummies || hits) report(self, `霜爆 · 命中 ${dummies} 个练习靶，击中 ${hits} 只怪物`);
+  else report(self, `霜爆 · 未命中，请让铜甲站在 ${castRadius} 格内，保持视线无遮挡`);
 }

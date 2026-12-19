@@ -19,6 +19,8 @@ import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
 import type { Entity } from "../sdk/runtime.d.mts";
 import type { TickScope } from "../sdk/script.mts";
 import type { Files } from "../lib/build/artifacts.mts";
+import { guardHint, updateGuide, hintInterval } from "../examples/entity-visuals/src/guide.mts";
+import { visibleThreats } from "../examples/entity-visuals/src/frost.mts";
 import { frostGuardian, sentinel } from "../examples/entity-visuals/src/guards.mts";
 
 const base = { id: "guardian", health: 20, size: { width: 1, height: 2 } };
@@ -93,6 +95,7 @@ test("a sentinel checks line of sight again when the cast lands and spares bysta
   let scan!: () => void;
   const guard = {
     isAlive: true,
+    emit({ id }: { id: string }) { assert.equal(id, "winter_visuals:frost_wave"); },
     eyePosition: { x: 0, y: 1, z: 0 },
     actions: {
       isRunning: (name: string) => name === state,
@@ -126,6 +129,43 @@ test("a sentinel checks line of sight again when the cast lands and spares bysta
   const impact = cast.timeline!.find(cue => cue.tick === 14)!;
   impact.run!(guard, { state, tick: 14 });
   assert.deepEqual(hits, ["minecraft:spider:magic:4", "minecraft:slowness:60", "winter_visuals:frost_pulse"]);
+});
+
+test("a training guard responds to manual frost without taking damage or attracting patrols", () => {
+  const log: string[] = [];
+  const dummy = {
+    typeId: "winter_visuals:training_guard",
+    isAlive: true,
+    eyePosition: { x: 4, y: 1, z: 0 },
+    emit({ id }: { id: string }) { log.push(id); },
+    actions: { start(name: string) { log.push(name); } },
+    damage() { assert.fail("training targets must not take frost damage"); },
+  };
+  let blocked = false;
+  const guard = {
+    id: "practice",
+    typeId: "winter_visuals:sentinel",
+    eyePosition: { x: 0, y: 1, z: 0 },
+    dimension: { raycastBlock: () => blocked ? { distance: 2 } : undefined },
+    emit({ id }: { id: string }) { log.push(id); },
+    nearbyEntities(radius: number, { predicate }: { predicate: (entity: unknown) => boolean }) {
+      assert.equal(radius, 6);
+      return [dummy].filter(predicate);
+    },
+  } as unknown as Entity;
+  const impact = sentinel.stateMachine!.states.casting.timeline!.find(cue => cue.tick === 14)!;
+  assert.deepEqual(visibleThreats(guard), []);
+  assert.match(guardHint(guard)!, /空手/);
+  impact.run!(guard, { state: "casting", tick: 14 });
+  assert.deepEqual(log, ["winter_visuals:frost_wave", "winter_visuals:frost_pulse", "swing"]);
+  assert.match(guardHint(guard)!, /命中 1 个练习靶/);
+  blocked = true;
+  log.length = 0;
+  impact.run!(guard, { state: "casting", tick: 14 });
+  assert.deepEqual(log, ["winter_visuals:frost_wave"]);
+  assert.match(guardHint(guard)!, /未命中/);
+  for (let tick = 0; tick < 40; tick += hintInterval) updateGuide([]);
+  assert.match(guardHint(guard)!, /空手/);
 });
 
 test("guardian resistance starts when the shield is up and expires with the ward", async () => {

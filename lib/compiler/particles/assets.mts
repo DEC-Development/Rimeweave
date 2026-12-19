@@ -159,6 +159,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     "emitter_lifetime_expression",
     "emitter_shape_point",
     "emitter_shape_sphere",
+    "emitter_shape_disc",
     "emitter_shape_box",
     "particle_lifetime_expression",
     "particle_initial_speed",
@@ -200,25 +201,33 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
         "Java supports emitter_lifetime_expression only for always-active instant effects",
       );
   }
-  const shapes = ["point", "sphere", "box"].filter((name) =>
+  const shapes = ["point", "sphere", "disc", "box"].filter((name) =>
     Object.hasOwn(components, "minecraft:emitter_shape_" + name),
   );
   if (shapes.length > 1) throw Error("Choose one emitter shape");
   const shape = shapes[0] ?? "point";
+  const radial = shape === "sphere" || shape === "disc";
   const geometry = component("emitter_shape_" + shape, [
     "offset",
     "direction",
-    ...(shape === "sphere"
+    ...(shape === "disc" ? ["plane_normal"] : []),
+    ...(radial
       ? ["radius", "surface_only"]
       : shape === "box"
         ? ["half_dimensions", "surface_only"]
         : []),
   ]);
+  if (shape === "disc" && geometry.plane_normal !== undefined) {
+    const normal = geometry.plane_normal;
+    const vertical = Array.isArray(normal) && normal.length === 3 &&
+      normal[0] === 0 && normal[1] === 1 && normal[2] === 0;
+    if (normal !== "y" && !vertical) throw Error("Java disc emitters require a horizontal plane");
+  }
   const direction = geometry.direction ?? "outwards";
   if (typeof direction === "string" && !["outwards", "inwards"].includes(direction))
     throw Error("Unsupported emitter direction");
   const dims =
-    shape === "sphere" ? [geometry.radius ?? 1, 0, 0] : (geometry.half_dimensions ?? [0, 0, 0]);
+    radial ? [geometry.radius ?? 1, 0, 0] : (geometry.half_dimensions ?? [0, 0, 0]);
   const life = component("particle_lifetime_expression", ["max_lifetime"]).max_lifetime ?? 1;
   const motion = component("particle_motion_dynamic", [
     "linear_acceleration",

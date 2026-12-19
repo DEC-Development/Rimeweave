@@ -13,15 +13,17 @@ export function bedrockPlayerAnimations(
   if (!animations.length) return;
   const { entity, assets } = compilePlayerClips(c, animations);
   for (const asset of Object.values(assets)) {
+    delete asset.motionCues;
+    if (!asset.bones) continue;
     asset.bones = Object.fromEntries(
-      Object.entries(asset.bones ?? {}).map(([name, channels]) => [
+      Object.entries(asset.bones).map(([name, channels]) => [
         nativePlayerBones[playerBones.indexOf(name as (typeof playerBones)[number])],
         channels,
       ]),
     );
-    delete asset.motionCues;
   }
-  assets[`animation.${c.id}.player.stop`] = { animation_length: 0.05, loop: false, bones: {} };
+  // A one-tick clip replaces the active animation without overriding the player's pose.
+  assets[`animation.${c.id}.player.stop`] = { animation_length: 0.05, loop: false };
   files[prefix + "/animations/rw_player_motions.json"] = JSON.stringify(
     { format_version: "1.8.0", animations: bedrockMotionAssets(c, entity, assets) },
     null,

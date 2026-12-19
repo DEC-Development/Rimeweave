@@ -43,3 +43,36 @@ export const frostAura = defineParticle(
     },
   },
 );
+
+// 霜环从脚边向外扩散，结束时刚好抵达施法边界。
+export const castRadius = 6;
+const waveStart = 0.25;
+const waveLifetime = 0.5;
+
+export const frostWave = defineParticle(
+  "winter_visuals:frost_wave",
+  {},
+  {
+    texture: "textures/particle/snow",
+    material: "particles_blend",
+    emitter: {
+      rate: { kind: "instant", count: 96 },
+      duration: 0.05,
+      shape: {
+        kind: "disc",
+        radius: waveStart,
+        surface: true,
+        offset: [0, 0.25, 0],
+        direction: "outwards",
+      },
+    },
+    particle: {
+      lifetime: waveLifetime,
+      speed: (castRadius - waveStart) / waveLifetime,
+      appearance: {
+        size: [0.14, 0.14],
+        color: [0.38, 0.9, 1, ({ particle }) => 1 - particle.age],
+      },
+    },
+  },
+);

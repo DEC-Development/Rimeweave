@@ -60,7 +60,7 @@ export function bedrockEntityVisuals(
     animations[name] = id;
     return name;
   };
-  function effect(value: AnimationEffect) {
+  function effectReference(value: AnimationEffect) {
     const isParticle = "particle" in value,
       id = isParticle ? value.particle : value.sound,
       table = isParticle ? particleEffects : soundEffects;
@@ -72,8 +72,11 @@ export function bedrockEntityVisuals(
     return {
       effect: name,
       ...(value.locator ? { locator: value.locator } : {}),
-      ...(isParticle ? { bind_to_actor: false } : {}),
     };
+  }
+  function oneShot(value: AnimationEffect) {
+    const reference = effectReference(value);
+    return "particle" in value ? { ...reference, bind_to_actor: false } : reference;
   }
   let geometry = client.geometry;
   if (Object.keys(client.locators ?? {}).length) {
@@ -113,7 +116,7 @@ export function bedrockEntityVisuals(
           timeSounds: Record<string, unknown[]> = {};
         for (const cue of state.cues) {
           const table = "particle" in cue.effect ? timeParticles : timeSounds;
-          (table[String(cue.tick / 20)] ??= []).push(effect(cue.effect));
+          (table[String(cue.tick / 20)] ??= []).push(oneShot(cue.effect));
         }
         cueAnimations[cueId] = {
           loop: false,
@@ -123,8 +126,8 @@ export function bedrockEntityVisuals(
         };
         play.push(alias(cueId));
       }
-      const particles = (state.effects ?? []).filter((value) => "particle" in value).map(effect),
-        sounds = (state.effects ?? []).filter((value) => "sound" in value).map(effect);
+      const particles = (state.effects ?? []).filter((value) => "particle" in value).map(oneShot),
+        sounds = (state.effects ?? []).filter((value) => "sound" in value).map(oneShot);
       for (const attachment of state.attachments ?? []) {
         const variant = attachedParticle(c, particleDefinitions, attachment);
         const path = prefix + `particles/rimeweave/${variant.id.replace(":", "/")}.particle.json`;
@@ -132,10 +135,11 @@ export function bedrockEntityVisuals(
         if (Object.hasOwn(files, path) && files[path] !== serialized)
           throw Error("Duplicate attached particle asset: " + path);
         files[path] = serialized;
-        particles.push({
-          ...effect({ particle: variant.id as `${string}:${string}`, locator: attachment.locator }),
-          bind_to_actor: true,
-        });
+        // Controllers bind by default. Bedrock 26.32 rejects an explicit true.
+        particles.push(effectReference({
+          particle: variant.id as `${string}:${string}`,
+          locator: attachment.locator,
+        }));
       }
       states[name] = {
         ...(play.length ? { animations: play } : {}),
@@ -169,7 +173,7 @@ export function bedrockEntityVisuals(
     const particle_effects:Record<string,unknown[]>={},sound_effects:Record<string,unknown[]>={};
     for(const cue of motionCues??[]) {
       const table="particle" in cue.effect?particle_effects:sound_effects;
-      (table[String(cue.tick/20)]??=[]).push(effect(cue.effect));
+      (table[String(cue.tick/20)]??=[]).push(oneShot(cue.effect));
     }
     return [id,{...asset,...(Object.keys(particle_effects).length?{particle_effects}:{}),...(Object.keys(sound_effects).length?{sound_effects}:{})}];
   }));

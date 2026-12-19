@@ -41,7 +41,11 @@ export const frostGuardian = defineEntity({
   size: { width: 1, height: 1.8 },
   movement: 0.22,
   behaviors: patrol,
-  client: { ...model, texture: "textures/entity/guardian" },
+  client: {
+    ...model,
+    texture: "textures/entity/guardian",
+    spawnEgg: { base: "#874BB7", spots: "#FFCD64" },
+  },
   actions: {
     windup: {
       duration: 12,

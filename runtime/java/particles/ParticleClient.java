@@ -141,6 +141,11 @@ public final class ParticleClient {
             if (plan.shape.equals("sphere")) {
                 double radius = Math.max(0, extent.x) * (plan.surface ? 1 : Math.cbrt(random.nextDouble()));
                 relative = outward.scale(radius);
+            } else if (plan.shape.equals("disc")) {
+                double angle = random.nextDouble() * 2 * Math.PI;
+                double radius = Math.max(0, extent.x) * (plan.surface ? 1 : Math.sqrt(random.nextDouble()));
+                outward = new Vec3(Math.cos(angle), 0, Math.sin(angle));
+                relative = outward.scale(radius);
             } else if (plan.shape.equals("box")) {
                 double a = Math.abs(extent.x), b = Math.abs(extent.y), c = Math.abs(extent.z);
                 double px = particle.random(-a, a), py = particle.random(-b, b), pz = particle.random(-c, c);

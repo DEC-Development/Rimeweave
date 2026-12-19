@@ -16,12 +16,19 @@ node lib/cli.mts build bedrock -p examples/entity-visuals
 
 ## 进游戏试一试
 
-在允许使用命令的测试世界中依次执行。
+和平模式也能测。基岩版创造栏里，橙色蛋是铜甲训练守卫，蓝色蛋是冰霜哨兵，紫金色蛋是霜卫。先把橙色和蓝色的守卫放在相距约 4 格的空地，准星对准守卫时，快捷栏上方会显示操作提示。也可站定后依次执行下面两条命令。
 
 ```mcfunction
-/summon winter_visuals:training_guard ~ ~ ~3
-/summon winter_visuals:sentinel ~ ~ ~5
-/summon winter_visuals:frost_guardian ~ ~ ~8
+/summon winter_visuals:training_guard ~-2 ~ ~3
+/summon winter_visuals:sentinel ~2 ~ ~3
+```
+
+空手对蓝甲按使用键，观察霜环、命中数和铜甲的挥杖回应。铜甲不会受到伤害，也不会引发自动攻击。用两格高的实心墙隔开两者再试，应该显示未命中。霜环只标示施法半径，实际命中会检查遮挡。
+
+想看举盾和打断，再单独召唤紫甲霜卫。
+
+```mcfunction
+/summon winter_visuals:frost_guardian ~ ~ ~3
 ```
 
 1. 与铜色训练守卫交互。第 10 刻，杖尖的晶体同时发出钟声和雪花。手臂与法杖的旋转会共同改变挂点位置。

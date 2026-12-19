@@ -43,6 +43,8 @@ type Direction<V extends ParticleVariables> = "outwards" | "inwards" | Vector3<V
 export type ParticleShape<V extends ParticleVariables> = (
   | { kind: "point" }
   | { kind: "sphere"; radius: ParticleExpression<V>; surface?: boolean }
+  /** Horizontal disc. Set surface to emit only from the rim. */
+  | { kind: "disc"; radius: ParticleExpression<V>; surface?: boolean }
   | { kind: "box"; halfDimensions: Vector3<V>; surface?: boolean }
 ) & { offset?: Vector3<V>; direction?: Direction<V> };
 

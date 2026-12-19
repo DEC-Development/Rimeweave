@@ -2,7 +2,11 @@ import "./player-animation.mts";
 import "./guards.mts";
 import { defineEntity, motion } from "@dec-development/rimeweave/entity";
 import { model } from "./frost.mts";
-import { frostPulse } from "./particles.mts";
+import { system, world } from "@dec-development/rimeweave/runtime";
+import { frostPulse, frostWave } from "./particles.mts";
+import { hintInterval, updateGuide } from "./guide.mts";
+
+system.runInterval(() => updateGuide(world.getPlayers()), hintInterval);
 
 const chime = { java: "minecraft:block.note_block.chime", bedrock: "note.chime" };
 
@@ -32,6 +36,7 @@ export const trainingGuard = defineEntity({
   client: {
     geometry: model.geometry,
     texture: "textures/entity/training",
+    spawnEgg: { base: "#DC8742", spots: "#46EFE4" },
     locators: model.locators,
     hitboxes: ["body", "arm", "head", "staff", "crystal", "shield"],
     clips: { swing },
@@ -47,6 +52,7 @@ export const trainingGuard = defineEntity({
           run(self) {
             const tip = self.model?.locator("staff_tip");
             if (tip) self.dimension.playSound(chime, tip);
+            self.emit(frostWave);
           },
         },
       ],

@@ -67,7 +67,7 @@ export function motionAssets(
     assets[clipIdentifier(c, entity, name)] = {
       animation_length: clip.duration / 20,
       loop: clip.repeat === "loop" ? true : clip.repeat === "hold" ? "hold_on_last_frame" : false,
-      bones: channels,
+      ...(clip.tracks.length ? { bones: channels } : {}),
       motionCues: clip.cues,
     };
   }

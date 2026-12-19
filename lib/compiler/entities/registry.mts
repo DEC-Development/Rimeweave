@@ -92,6 +92,13 @@ function validateEntities(c: Config, definitions: EntityPlan[]): EntityPlan[] {
             !/^controller\.render\.[a-z0-9_.-]+$/.test(d.client.renderController)))
       )
         throw Error("Invalid client asset references for " + d.id);
+      const egg = d.client.spawnEgg;
+      if (egg !== undefined) {
+        if (d.spawnable === false) throw Error("Spawn egg on non-spawnable entity: " + d.id);
+        const color = /^#[0-9a-f]{6}$/i;
+        if (!egg || !color.test(egg.base) || !color.test(egg.spots))
+          throw Error("Expected #RRGGBB spawn egg colors for " + d.id);
+      }
       if (d.client.animations !== undefined) {
         if (!d.client.animations || typeof d.client.animations !== "object" || Array.isArray(d.client.animations) ||
           Object.entries(d.client.animations).some(([alias, id]) => !/^[a-z][a-z0-9_]*$/.test(alias) || typeof id !== "string" || !/^(animation|controller\.animation)\.[a-z0-9_.-]+$/.test(id)))

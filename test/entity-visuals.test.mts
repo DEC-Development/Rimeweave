@@ -23,6 +23,9 @@ test("typed animation controller uses native behavior state, shared geometry and
   const declarations = await discoverDeclarations(c),
     [entity] = await loadEntities(c, declarations.entities);
   const particles = loadJavaParticles(c, await loadParticleDefinitions(c, declarations.particles));
+  const wave = particles.find(particle => particle.id === "winter_visuals:frost_wave");
+  assert.ok(wave);
+  assert.match(wave.plan, /"disc"/);
   const visual = loadVisuals(c, entity);
   assert.deepEqual(visual.locators.get("staff_tip"), {
     bone: "crystal",
@@ -68,11 +71,30 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   const files = unzipSync(readFileSync(artifact)),
     prefix = "winter_visuals_RP/";
   const json = (name: string) => JSON.parse(strFromU8(files[prefix + name]));
+  const wave = json("particles/rimeweave/winter_visuals/frost_wave.particle.json");
+  assert.equal(wave.format_version, "1.10.0");
+  const components = wave.particle_effect.components;
+  const disc = components["minecraft:emitter_shape_disc"];
+  assert.equal(disc.surface_only, true);
+  assert.equal(disc.direction, "outwards");
+  const speed = components["minecraft:particle_initial_speed"];
+  const duration = components["minecraft:particle_lifetime_expression"].max_lifetime;
+  assert.equal(typeof speed, "number");
+  assert.equal(disc.radius + speed * duration, 6);
+  const colors = new Set<string>();
   for (const [entity, texture] of Object.entries({
     training_guard: "training", sentinel: "sentinel", frost_guardian: "guardian",
   })) {
     const description = json(`entity/${entity}.entity.json`)["minecraft:client_entity"].description;
     assert.equal(description.textures.default, "textures/entity/" + texture);
+    const egg = description.spawn_egg;
+    assert.match(egg.base_color, /^#[0-9A-F]{6}$/);
+    assert.match(egg.overlay_color, /^#[0-9A-F]{6}$/);
+    colors.add(egg.base_color);
+    for (const locale of ["zh_CN", "en_US"]) {
+      const names = strFromU8(files[prefix + "texts/" + locale + ".lang"]);
+      assert.ok(names.includes("item.spawn_egg.entity.winter_visuals:" + entity + ".name="));
+    }
     for (const path of Object.values(description.textures)) {
       const png = files[prefix + path + ".png"];
       assert.ok(png, String(path));
@@ -80,6 +102,7 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
       assert.deepEqual([header.getUint32(16), header.getUint32(20)], [128, 128]);
     }
   }
+  assert.equal(colors.size, 3);
   const controller = json("animation_controllers/rw_sentinel.json").animation_controllers;
   const behavior = controller["controller.animation.winter_visuals.sentinel.rw_behavior"];
   assert.equal(behavior.initial_state, "entry");
@@ -90,6 +113,7 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   ];
   assert.equal(cue.particle_effects["0.5"][0].locator, "staff_tip");
   assert.equal(cue.particle_effects["0.9"][0].locator, "staff_tip");
+  assert.equal(cue.particle_effects["0.5"][0].bind_to_actor, false);
   assert.equal(cue.particle_effects["0.7"], undefined);
   const geometry = json("models/entity/rw_sentinel.geo.json")["minecraft:geometry"][0];
   assert.deepEqual(
@@ -100,14 +124,19 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   assert.equal(client.geometry.default, "geometry.winter_visuals.sentinel.rw");
   assert.equal(client.particle_effects.rw_effect_0, "winter_visuals:frost_pulse");
   const attachments = behavior.states.behavior_casting.particle_effects;
-  assert.deepEqual(
-    attachments.map((effect: any) => [effect.locator, effect.bind_to_actor]),
-    [
-      ["staff_tip", true],
-      ["core_center", true],
-    ],
-  );
+  assert.deepEqual(attachments.map(({ locator }: { locator: string }) => locator), [
+    "staff_tip",
+    "core_center",
+  ]);
+  const guardian = json("animation_controllers/rw_frost_guardian.json").animation_controllers;
+  const boss = guardian["controller.animation.winter_visuals.frost_guardian.rw_behavior"];
+  for (const state of ["casting", "burst", "enrage"]) {
+    const effects = boss.states["behavior_" + state].particle_effects;
+    assert.equal(effects.length, state === "enrage" ? 1 : 2);
+    for (const effect of effects) assert.deepEqual(Object.keys(effect).sort(), ["effect", "locator"]);
+  }
   for (const effect of attachments) {
+    assert.ok(!Object.hasOwn(effect, "bind_to_actor"));
     const id: string = client.particle_effects[effect.effect];
     const components = json(`particles/rimeweave/${id.replace(":", "/")}.particle.json`)
       .particle_effect.components;
@@ -233,6 +262,9 @@ test("NetEase data backend emits client-only attachments and dynamic render pass
   ).animation_controllers;
   const visual = controller["controller.animation.winter_visuals.sentinel.rw_visual"];
   assert.equal(visual.states.idle.particle_effects.length, 2);
+  for (const effect of visual.states.idle.particle_effects) {
+    assert.ok(!Object.hasOwn(effect, "bind_to_actor"));
+  }
   assert.ok(
     Object.keys(files).some(
       (key) => key.startsWith("resource_pack/particles/rimeweave/") && key.includes("rw_attached"),

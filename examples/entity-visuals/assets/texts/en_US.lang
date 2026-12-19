@@ -1,0 +1,6 @@
+entity.winter_visuals:training_guard.name=Copper Training Guard
+item.spawn_egg.entity.winter_visuals:training_guard.name=Spawn Copper Training Guard
+entity.winter_visuals:sentinel.name=Frost Sentinel
+item.spawn_egg.entity.winter_visuals:sentinel.name=Spawn Frost Sentinel
+entity.winter_visuals:frost_guardian.name=Frost Guardian
+item.spawn_egg.entity.winter_visuals:frost_guardian.name=Spawn Frost Guardian

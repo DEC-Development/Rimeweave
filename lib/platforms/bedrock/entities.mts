@@ -212,12 +212,17 @@ export function bedrockEntities(
         ".entity.json";
       if (Object.keys(files).some((key) => key.toLowerCase() === clientPath.toLowerCase()))
         throw Error("Duplicate entity resource: " + clientPath);
+      // Missing colors render as a black silhouette on Bedrock.
+      const egg = d.client.spawnEgg ?? { base: "#61839F", spots: "#E6F6FF" };
       files[clientPath] = JSON.stringify(
         {
           format_version: "1.10.0",
           "minecraft:client_entity": {
             description: {
               identifier: c.id + ":" + d.id,
+              ...(d.spawnable === false ? {} : {
+                spawn_egg: { base_color: egg.base, overlay_color: egg.spots },
+              }),
               ...bedrockEntityVisuals(c,d,files,prefix,particleDefinitions),
             },
           },

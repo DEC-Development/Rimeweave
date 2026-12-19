@@ -102,7 +102,7 @@ export function lowerParticle(
     [`minecraft:emitter_shape_${shape?.kind ?? "point"}`]: {
       offset: shape?.offset,
       direction: shape?.direction,
-      ...(shape?.kind === "sphere"
+      ...(shape?.kind === "sphere" || shape?.kind === "disc"
         ? { radius: shape.radius, surface_only: shape.surface }
         : shape?.kind === "box"
           ? { half_dimensions: shape.halfDimensions, surface_only: shape.surface }

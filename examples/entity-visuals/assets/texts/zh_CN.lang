@@ -1,0 +1,6 @@
+entity.winter_visuals:training_guard.name=铜甲训练守卫
+item.spawn_egg.entity.winter_visuals:training_guard.name=铜甲训练守卫生成蛋
+entity.winter_visuals:sentinel.name=冰霜哨兵
+item.spawn_egg.entity.winter_visuals:sentinel.name=冰霜哨兵生成蛋
+entity.winter_visuals:frost_guardian.name=霜卫
+item.spawn_egg.entity.winter_visuals:frost_guardian.name=霜卫生成蛋
