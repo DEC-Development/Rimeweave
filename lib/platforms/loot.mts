@@ -18,7 +18,7 @@ export function lootResources(
   entities: EntityPlan[],
   files: Files,
 ) {
-  const java = target === "fabric" || target === "neoforge";
+  const java = target === "fabric" || target === "neoforge" || target==="forge";
   const prefix = java
     ? `data/${c.id}/loot_table/`
     : target === "bedrock"

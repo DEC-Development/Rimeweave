@@ -30,6 +30,22 @@ const fields: Record<Field, "boolean" | "number" | "behavior"> = {
   health: "number",
   elapsed: "number",
   finished: "boolean",
+  anyFinished: "boolean",
+  lookPitch: "number",
+  lookYaw: "number",
+  bodyYaw: "number",
+  sneaking: "boolean",
+  swimming: "boolean",
+  usingItem: "boolean",
+  baby: "boolean",
+  groundSpeed: "number",
+  distanceMoved: "number",
+  sprinting: "boolean",
+  jumping: "boolean",
+  attackProgress: "number",
+  hasTarget: "boolean",
+  targetPitch: "number",
+  targetYaw: "number",
 };
 const operators: Record<number, string> = {
   [ts.SyntaxKind.AmpersandAmpersandToken]: "&&",
@@ -107,6 +123,7 @@ export function parseVisualPredicate(
       destructured.set(element.name.text, key.text as Field);
     }
   else if (!objectName) return fail(binding);
+  const locals=new Map<string,Expr>();
   function lower(node: ts.Expression): Expr {
     if (ts.isParenthesizedExpression(node)) return lower(node.expression);
     if (ts.isNumericLiteral(node)) {
@@ -125,6 +142,7 @@ export function parseVisualPredicate(
     )
       return { field: node.name.text as Field };
     if (ts.isIdentifier(node)) {
+      const local=locals.get(node.text);if(local)return local;
       const field = destructured.get(node.text);
       if (field) return { field };
       if (node.text === "undefined") return { value: undefined };
@@ -153,17 +171,30 @@ export function parseVisualPredicate(
         arity: Record<string, number> = {
           sin: 1,
           cos: 1,
+          tan: 1,
+          asin: 1,
+          acos: 1,
+          atan: 1,
+          atan2: 2,
+          exp: 1,
+          log: 1,
+          round: 1,
           abs: 1,
           floor: 1,
           ceil: 1,
+          trunc: 1,
+          sign: 1,
           sqrt: 1,
           min: 2,
           max: 2,
           pow: 2,
+          hypot: 2,
         };
-      if (arity[name] !== node.arguments.length) return fail(node);
       const args = node.arguments.map(lower);
       if (args.some((arg) => expressionType(arg) !== "number")) return fail(node);
+      if (["min","max"].includes(name) && args.length>0)
+        return args.reduce((left,right)=>({call:name,args:[left,right]}));
+      if (arity[name] !== node.arguments.length) return fail(node);
       return { call: name, args };
     }
     if (ts.isConditionalExpression(node)) {
@@ -183,6 +214,11 @@ export function parseVisualPredicate(
         return { op: "-", left: { value: 0 }, right: operand };
     }
     if (ts.isBinaryExpression(node)) {
+      if (node.operatorToken.kind===ts.SyntaxKind.AsteriskAsteriskToken) {
+        const args=[lower(node.left),lower(node.right)];
+        if(args.every(arg=>expressionType(arg)==="number"))return {call:"pow",args};
+        return fail(node);
+      }
       const op = operators[node.operatorToken.kind],
         left = lower(node.left),
         right = lower(node.right),
@@ -199,17 +235,44 @@ export function parseVisualPredicate(
     }
     return fail(node);
   }
-  let body = fn.body;
-  if (ts.isBlock(body)) {
-    if (
-      body.statements.length !== 1 ||
-      !ts.isReturnStatement(body.statements[0]) ||
-      !body.statements[0].expression
-    )
-      return fail(body);
-    body = body.statements[0].expression;
+  const body=fn.body;
+  function block(statements: readonly ts.Statement[], fallback?:()=>Expr): Expr {
+    const saved=new Map(locals);
+    try {
+      for (const [index,statement] of statements.entries()) {
+        if(ts.isVariableStatement(statement)&&(statement.declarationList.flags&ts.NodeFlags.Const)) {
+          for(const declaration of statement.declarationList.declarations) {
+            if(!ts.isIdentifier(declaration.name)||!declaration.initializer)return fail(declaration);
+            locals.set(declaration.name.text,lower(declaration.initializer));
+          }
+          continue;
+        }
+        if(ts.isReturnStatement(statement)&&statement.expression)return lower(statement.expression);
+        if(ts.isIfStatement(statement)) {
+          const condition=lower(statement.expression);
+          if(expressionType(condition)!=="boolean")return fail(statement);
+          const outer=new Map(locals);
+          const rest=()=>{
+            const inner=new Map(locals);
+            locals.clear();
+            for(const [name,value] of outer)locals.set(name,value);
+            try{return block(statements.slice(index+1),fallback);}
+            finally{locals.clear();for(const [name,value] of inner)locals.set(name,value);}
+          };
+          const branch=(value:ts.Statement)=>block(ts.isBlock(value)?value.statements:[value],rest);
+          const yes=branch(statement.thenStatement),no=statement.elseStatement?branch(statement.elseStatement):rest();
+          if(expressionType(yes)!==expressionType(no))return fail(statement);
+          return {condition,yes,no};
+        }
+        return fail(statement);
+      }
+      return fallback?fallback():fail(body);
+    } finally {
+      locals.clear();
+      for(const [name,value] of saved)locals.set(name,value);
+    }
   }
-  const parsed = lower(body);
+  const parsed = ts.isBlock(body)?block(body.statements):lower(body);
   if (expressionType(parsed) !== expected) return fail(body);
   return parsed;
 }
@@ -244,10 +307,14 @@ export function normalizeVisualPredicates(
     for (const value of [...(material?.uv?.offset ?? []), ...(material?.uv?.scale ?? [])])
       numeric(value);
   }
+  for (const value of Object.values(entity.client?.parameters ?? {})) numeric(value);
+  for (const clip of Object.values(entity.client?.clips ?? {}))
+    for (const track of clip.tracks) for (const key of track.keys) for (const value of [...key.value,...(key.before??[])]) numeric(value);
   const poses = [
     ...Object.values(entity.stateMachine?.states ?? {}).map((state) => state.animation),
     ...Object.values(entity.parallelActions ?? {}).map(action => action.state.animation),
     ...Object.values(entity.client?.controller?.states ?? {}),
+    ...Object.values(entity.client?.controllers ?? {}).flatMap(controller=>Object.values(controller.states)),
   ];
   for (const pose of poses)
     for (const playback of pose?.play ?? [])
@@ -255,7 +322,10 @@ export function normalizeVisualPredicates(
         compile(playback.when);
         numeric(playback.weight);
       }
-  for (const state of Object.values(entity.client?.controller?.states ?? {}))
+  for (const state of [
+    ...Object.values(entity.client?.controller?.states ?? {}),
+    ...Object.values(entity.client?.controllers ?? {}).flatMap(controller=>Object.values(controller.states)),
+  ])
     for (const transition of state.transitions ?? []) compile(transition.when);
   for (const condition of Object.values(entity.client?.render?.visibility ?? {}))
     compile(condition);
@@ -295,6 +365,7 @@ export function visualNumber(
   target: "java" | "bedrock",
   inController = true,
   unitInterval = false,
+  clock: "state" | "clip" = "state",
 ) {
   if (typeof value === "number" && !Number.isFinite(value))
     throw Error("Visual number must be finite");
@@ -304,7 +375,7 @@ export function visualNumber(
       : ((value as CachedPredicate).$visualExpression ??
         parseVisualPredicate(value, undefined, "number"));
   if (expressionType(expression) !== "number") throw Error("Expected numeric visual expression");
-  const result = emitVisualExpression(expression, entity, namespace, target, inController);
+  const result = emitVisualExpression(expression, entity, namespace, target, inController, clock);
   return unitInterval
     ? target === "java"
       ? `clampVisual(${result})`
@@ -318,6 +389,7 @@ function emitVisualExpression(
   namespace: string,
   target: "java" | "bedrock",
   inController: boolean,
+  clock: "state" | "clip" = "state",
 ) {
   const java = target === "java";
   const names: Record<Exclude<Field, "behavior">, string> = java
@@ -332,6 +404,22 @@ function emitVisualExpression(
         health: "entity.getHealth()",
         elapsed: "elapsed",
         finished: "finished",
+        anyFinished: "anyFinished",
+        lookPitch: "entity.getXRot()",
+        lookYaw: "net.minecraft.util.Mth.wrapDegrees(entity.getYHeadRot()-entity.yBodyRot)",
+        bodyYaw: "entity.yBodyRot",
+        sneaking: "entity.isCrouching()",
+        swimming: "entity.isSwimming()",
+        usingItem: "entity.isUsingItem()",
+        baby: "entity.isBaby()",
+        groundSpeed: "(entity.getDeltaMovement().horizontalDistance()*20d)",
+        distanceMoved: "entity.walkAnimation.position()",
+        sprinting: "entity.isSprinting()",
+        jumping: "(!entity.onGround()&&entity.getDeltaMovement().y>0)",
+        attackProgress: "entity.getAttackAnim(0f)",
+        hasTarget: "visualTarget(entity)!=null",
+        targetPitch: "visualTargetAngle(entity,true)",
+        targetYaw: "visualTargetAngle(entity,false)",
       }
     : {
         moving: "query.is_moving",
@@ -342,13 +430,29 @@ function emitVisualExpression(
         onFire: "query.is_on_fire",
         hurt: "(query.hurt_time>0)",
         health: "query.health",
-        elapsed: "query.state_time",
+        elapsed: clock === "clip" ? "query.anim_time" : "query.state_time",
         finished: "query.all_animations_finished",
+        anyFinished: "query.any_animation_finished",
+        lookPitch: "query.head_x_rotation(0)",
+        lookYaw: "query.head_y_rotation(0)",
+        bodyYaw: "query.body_y_rotation",
+        sneaking: "query.is_sneaking",
+        swimming: "query.is_swimming",
+        usingItem: "query.is_using_item",
+        baby: "query.is_baby",
+        groundSpeed: "query.ground_speed",
+        distanceMoved: "query.modified_distance_moved",
+        sprinting: "query.is_sprinting",
+        jumping: "query.is_jumping",
+        attackProgress: "variable.attack_time",
+        hasTarget: "query.has_target",
+        targetPitch: "query.target_x_rotation",
+        targetYaw: "query.target_y_rotation",
       };
   function emit(node: Expr): string {
     if ("field" in node) {
       if (node.field === "behavior") throw Error("Compare behavior with a state name");
-      if (!inController && (node.field === "elapsed" || node.field === "finished"))
+      if (!inController && (node.field === "elapsed" || node.field === "finished" || node.field === "anyFinished"))
         throw Error("Render conditions cannot read animation-state time");
       return names[node.field];
     }
@@ -363,6 +467,14 @@ function emitVisualExpression(
       const args = node.args.map(emit);
       if (!java && (node.call === "sin" || node.call === "cos"))
         return `math.${node.call}((${args[0]})*${180 / Math.PI})`;
+      if(!java&&["asin","acos","atan","atan2"].includes(node.call))
+        return `(math.${node.call}(${args.join(",")})*${Math.PI/180})`;
+      if(!java&&node.call==="log")return `math.ln(${args[0]})`;
+      if(node.call==="trunc")return java?`((${args[0]})<0?Math.ceil(${args[0]}):Math.floor(${args[0]}))`:`math.trunc(${args[0]})`;
+      if(node.call==="sign")return java?`Math.signum(${args[0]})`:`((${args[0]})==0?0:math.sign(${args[0]}))`;
+      if(node.call==="tan"&&!java)return `(math.sin((${args[0]})*${180/Math.PI})/math.cos((${args[0]})*${180/Math.PI}))`;
+      if(node.call==="hypot"&&!java)return `math.sqrt(math.pow(${args[0]},2)+math.pow(${args[1]},2))`;
+      if(node.call==="round"&&!java)return `math.floor((${args[0]})+0.5)`;
       return `${java ? "Math" : "math"}.${node.call}(${args.join(",")})`;
     }
     if ("condition" in node) return `(${emit(node.condition)}?${emit(node.yes)}:${emit(node.no)})`;

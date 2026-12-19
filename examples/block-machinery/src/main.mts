@@ -1,4 +1,5 @@
 import "./machines.mts";
+import "./control-block.mts";
 import { defineBlock } from "@dec-development/rimeweave/block";
 import { world } from "@dec-development/rimeweave/runtime";
 import { defineMultiblock } from "@dec-development/rimeweave/multiblock";

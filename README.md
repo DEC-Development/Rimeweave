@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>自然语言写玩法，TypeScript 写代码。两种方式都能跨平台。</strong><br>
-  同一个 Minecraft 项目，生成 <strong>Fabric</strong>、<strong>NeoForge</strong> 模组和<strong>基岩版</strong>附加包。
+  同一个 Minecraft 项目，生成 <strong>Fabric</strong>、<strong>NeoForge</strong>、<strong>Forge</strong> 模组、<strong>基岩版</strong>附加包及 <strong>LeviLamina</strong> 插件。
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ npm run build -- bedrock
 
 [完整示例](examples/design)　·　[语法与缓存](docs/design.md)　·　[VS Code](tools/vscode)　·　[DSH](tools/dsh)　·　[Operit](tools/operit)　·　[编译 Skill](skills/rimeweave-design/SKILL.md)
 
-## 一份代码，三个世界
+## 一份代码，多平台运行
 
 比如，给你的服务器加一条规则：玩家进服时向全服打招呼，任何人都不能挖掉钻石块。
 
@@ -74,7 +74,7 @@ events.block.break.before.subscribe((event) => {
 });
 ```
 
-这段代码放在 `src/main.mts`。Rimeweave 负责接入各端的玩家和方块事件，构建后分别得到 Fabric、NeoForge 和基岩版的游戏包。
+这段代码放在 `src/main.mts`。Rimeweave 负责接入各端的玩家和方块事件；在 `rimeweave.json` 的 `targets` 中选择 `fabric`、`neoforge`、`forge`、`bedrock` 或 `levilamina`，即可构建相应的游戏包。
 
 ## 你可以用它做什么
 
@@ -91,6 +91,7 @@ events.block.break.before.subscribe((event) => {
 | **粒子特效** | TypeScript 表达式、类型化变量、贴图和 Snowstorm 导入 | [粒子示例](examples/particles/src/particles.mts) · [粒子 API](docs/particles.md) |
 | **玩家与实体运行时** | 原生装备槽、库存交换、经验、游戏模式、姿态、朝向与屏幕提示 | [玩家运行时](docs/player-runtime.md) |
 | **游戏事件与逻辑** | 玩家进出、方块与物品交互、同步取消、定时器、命令和世界接口 | [事件示例](examples/runtime/src/main.mts) · [事件 API](docs/events.md) |
+| **通用引擎工具** | 局部空间命中、运动回溯、多方块装配、大容量数据、时间轴和粒子管理 | [引擎 API](docs/engine.md) |
 
 框架还提供 **VS Code 游戏调试**、保存后自动构建、离线模拟预览与运行时性能基准。所有接口都带有 TypeScript 类型声明，可直接在编辑器中获得补全和类型提示。
 
@@ -166,8 +167,12 @@ npm run preview -- 300
 | --- | --- | --- | --- |
 | Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
 | NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
+| Forge | Java 1.21.1 · Forge 52.1.22 | `.jar` | 真实服务器运行 V8、持久化及自定义实体、方块、物品注册 |
 | 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，待实机验证 |
 | 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
+| LeviLamina | Bedrock 1.21.120 · 1.7.5 · LegacyScriptEngine Node.js 0.16.1 | `.zip` | 真实服务器加载插件与行为包，运行 TS、持久化及插件热重载 |
+
+Forge 和 LeviLamina 已加入现有 runtime 与 rules 示例的构建配置，直接选择对应目标即可构建。LeviLamina 默认使用 Script API。各端具体能力见 [编译架构](docs/compilation.md)。
 
 > **分发说明**　Java 脚本由框架内置的 V8 运行时执行。Java 包只包含构建机器对应的操作系统和 CPU 架构的原生库，文件名会标明平台。跨系统或架构分发时需要分别构建。Linux 和 macOS 仍待实机验证。
 
@@ -269,7 +274,7 @@ export const snowFox = defineEntity({
 
 在 SDK 根目录运行 `npm run extension`，通过 VS Code 的“从 VSIX 安装”安装 `dist/rimeweave.vsix`。插件依赖 Mojang 的 Minecraft Bedrock Debugger。新建运行时项目包含“Rimeweave: 基岩版游戏调试”配置：首次运行选择官方 Bedrock Dedicated Server 可执行文件，之后使用保存的 `rimeweave.bedrockServer` 路径。F5 或侧边栏调试会构建基岩包，启动项目目录下的独立开发服务器，然后使用 Mojang 调试器连接脚本调试端口。结束调试时通过项目专属本地控制通道请求服务器退出。此流程目前尚未在真实 BDS 中验证。已有项目需要重新生成或手动添加对应的任务和启动配置。
 
-新项目还包含 Fabric 和 NeoForge 游戏调试配置。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；框架在项目目录下启动独立客户端，请在客户端中创建或进入独立世界，以便游戏加载脚本并连接 V8 调试协议。启动配置为连接预留五分钟。Fabric 已在真实游戏中验证 V8 协议断点，但 VS Code 中的 TypeScript 源码断点和 NeoForge 真实游戏仍待验证。停止调试会断开调试桥；请自行关闭客户端以正常保存世界。网易游戏内调试尚未接入。项目中的预览命令用于离线查看逻辑，不是游戏调试。热编译更新构建产物，游戏内重新加载取决于目标平台。
+新项目包含 Fabric、NeoForge、Forge、基岩版及 LeviLamina 游戏调试配置。LeviLamina 由 Minecraft Bedrock Debugger 连接实际开发服务器。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；框架在项目目录下启动独立客户端，请在客户端中创建或进入独立世界，以便游戏加载脚本并连接 V8 调试协议。启动配置为连接预留五分钟。Fabric 已在真实游戏中验证 V8 协议断点，但 VS Code 中的 TypeScript 源码断点和 NeoForge 真实游戏仍待验证。停止调试会断开调试桥；请自行关闭客户端以正常保存世界。网易游戏内调试尚未接入。项目中的预览命令用于离线查看逻辑，不是游戏调试。热编译更新构建产物，游戏内重新加载取决于目标平台。
 
 </details>
 

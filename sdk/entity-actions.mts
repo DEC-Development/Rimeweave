@@ -77,7 +77,7 @@ export type ActionEntity<Name extends string> = EntityProperties & {
     hurt?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
     interact?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
     tick?: Decision<NoInfer<Name> | "idle">;
-    load?(entity: ActionActor<Name>): void;
+    load?(entity: ActionActor<Name>, resources: import("./scope.mts").EntityResources): void;
     unload?(entity: ActionActor<Name>, reason?: "unload" | "dispose"): void;
     change?(entity: ActionActor<Name>, previous?: string, current?: string): void;
   };
@@ -87,7 +87,8 @@ export type ActionEntity<Name extends string> = EntityProperties & {
 export type SimpleEntity = Omit<ActionEntity<never>, "actions" | "on" | "client"> & {
   actions?: never;
   client?: Omit<ActionModel, "locomotion">;
-  on?: Partial<Record<"hurt" | "interact" | "tick" | "load", (self: Entity) => void>> & {
+  on?: Partial<Record<"hurt" | "interact" | "tick", (self: Entity) => void>> & {
+    load?(self: Entity, resources: import("./scope.mts").EntityResources): void;
     unload?(entity: Entity, reason?: "unload" | "dispose"): void;
   };
 };
@@ -133,15 +134,15 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
     for (const [key, fn] of Object.entries(on ?? {})) {
       if (typeof fn !== "function") throw Error("Expected a script callback: " + key);
       if (key === "hurt" || key === "interact") {
-        (result.events ??= {})[key] = { run: fn };
+        (result.events ??= {})[key] = { run: on![key] };
         (result.triggers ??= {})[key] = key;
       } else if (!["tick", "load", "unload"].includes(key))
         throw Error("Unknown entity hook: " + key);
     }
     if (on?.tick || on?.load || on?.unload)
-      result.controller = (self) => ({
+      result.controller = (self, resources) => ({
         onTick: on.tick && (() => on.tick!(self)),
-        onAttach: on.load && (() => on.load!(self)),
+        onAttach: on.load && (() => on.load!(self, resources)),
         onDetach: on.unload && ((reason) => on.unload!(self, reason)),
       });
     return result;
@@ -313,8 +314,8 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
   };
   const change = on?.change;
   if (tick || change || on?.load || on?.unload)
-    result.controller = (entity) => ({
-      onAttach: on?.load && (() => on.load!(actor(entity))),
+    result.controller = (entity, resources) => ({
+      onAttach: on?.load && (() => on.load!(actor(entity), resources)),
       onDetach: on?.unload && ((reason) => on.unload!(actor(entity), reason)),
       onTick: tick && (() => decide(entity, tick)),
       onStateChange: change && ((previous, current) => change(actor(entity), previous, current)),

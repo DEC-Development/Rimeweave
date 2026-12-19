@@ -6,7 +6,7 @@ import { entityRuntimePath } from "../../project/paths.mts";
 
 const path = (value: string) => JSON.stringify(value.replaceAll("\\", "/"));
 
-export function entityEntry(c: Config, nativeEntityIds?: string[]): { inject: string[]; plugins: Plugin[] } {
+export function entityEntry(c: Config, nativeEntityIds?: string[], rigs?: import("../content.mts").ContentDefinitions["modelRigs"]): { inject: string[]; plugins: Plugin[] } {
   return {
     inject: c.entities ? ["rimeweave:entity-bindings"] : [],
     plugins: [
@@ -18,10 +18,13 @@ export function entityEntry(c: Config, nativeEntityIds?: string[]): { inject: st
           }));
           build.onLoad({ filter: /.*/, namespace: "rimeweave-entity-api" }, () => ({
             contents: `export {ai} from ${path(fileURLToPath(new URL("../../../sdk/entity-ai.mts",import.meta.url)))};
+export {surface} from ${path(fileURLToPath(new URL("../../../sdk/surface.mts",import.meta.url)))};
+export {motion,definePlayerAnimation} from ${path(fileURLToPath(new URL("../../../sdk/motion.mts",import.meta.url)))};
 import {bindEntityDefinitions} from ${path(entityRuntimePath)};
 import {lowerEntityActions} from ${path(fileURLToPath(new URL("../../../sdk/entity-actions.mts",import.meta.url)))};
 import {entities} from "@dec-development/rimeweave/runtime";
 const registered=new Map();
+const rigs=new Map(Object.entries(${JSON.stringify(rigs??{})}));
 const nativeIds=${nativeEntityIds ? `new Set(${JSON.stringify(nativeEntityIds)})` : "undefined"};
 export function registerEntityDefinitions(definitions) {
   for(const definition of definitions) {
@@ -31,7 +34,7 @@ export function registerEntityDefinitions(definitions) {
     const previous=registered.get(definition.id);
     if(previous===definition) continue;
     if(previous) throw Error("Duplicate entity id: " + definition.id);
-    bindEntityDefinitions(${JSON.stringify(c.id)},[definition],entities);
+    bindEntityDefinitions(${JSON.stringify(c.id)},[definition],entities,rigs.get(definition.id));
     registered.set(definition.id,definition);
   }
 }

@@ -1,22 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { zipSync, strToU8 } from "fflate";
-import { java } from "../../platforms/java/pack.mts";
-import { bundleJavaRuntime } from "../../platforms/java/script.mts";
-import { javaV8Runtime } from "../../platforms/java/v8.mts";
-import { javaStatusResources } from "../../platforms/java/status.mts";
-import { loadEntities } from "../../compiler/entities/registry.mts";
-import { loadJavaParticles } from "../../compiler/particles/assets.mts";
-import { loadParticleDefinitions } from "../../compiler/particles/registry.mts";
-import { validateContent } from "../../compiler/content.mts";
-import { validateHuds } from "../../compiler/ui/validate.mts";
-import { discoverDeclarations } from "../../compiler/declarations.mts";
-import { applyFabricEntities } from "../../platforms/fabric/entities.mts";
-import { applyNeoForgeEntities } from "../../platforms/neoforge/entities.mts";
-import { resources } from "../../build/resources.mts";
-import { check } from "../../project/check.mts";
-import { isDesign, withDesign } from "../../compiler/design/compile.mts";
+import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
+import { build } from "../../build/build.mts";
 import { startV8DebugBridge } from "../inspector/v8.mts";
 import { createJavaControl } from "./control.mts";
 import { launchJavaGame } from "./launcher.mts";
@@ -33,20 +19,14 @@ export type JavaDevOptions = {
 /** Build a debug-only V8 mod, start a loopback inspector, and launch an installed 1.21.1 client. */
 export async function runJavaDebug(
   c: Config,
-  target: "fabric" | "neoforge",
+  target: "fabric" | "neoforge" | "forge",
   options: JavaDevOptions,
 ) {
   if (c.mode !== "runtime") throw Error("Java game debugging requires runtime mode");
-  if (!isDesign(c)) check(c.root);
-  return withDesign(c, project => launchDebug(project,target,options));
+  return launchDebug(c,target,options);
 }
 
-async function launchDebug(c: Config, target: "fabric" | "neoforge", options: JavaDevOptions) {
-  const declarations = await discoverDeclarations(c);
-  const content = validateContent(c,declarations);
-  const huds=validateHuds(c,declarations.huds);
-  const entities = await loadEntities(c, declarations.entities);
-  const particles = loadJavaParticles(c, await loadParticleDefinitions(c, declarations.particles));
+async function launchDebug(c: Config, target: "fabric" | "neoforge" | "forge", options: JavaDevOptions) {
   let game: ReturnType<typeof launchJavaGame> | undefined;
   let bridge: Awaited<ReturnType<typeof startV8DebugBridge>> | undefined;
   let stopped = false;
@@ -62,7 +42,12 @@ async function launchDebug(c: Config, target: "fabric" | "neoforge", options: Ja
     const dir = join(c.root, ".rimeweave", "java-debug", target);
     mkdirSync(dir, { recursive: true });
     const debugFile = join(dir, "rimeweave-bundle.js");
-    const compiled = await bundleJavaRuntime(c, entities.map(entity => entity.id),content);
+    const outputs=await build(c.root,target);
+    if(outputs.length!==1)throw Error("Select one Minecraft version for debugging");
+    const entries=unzipSync(readFileSync(outputs[0]));
+    const entry="data/"+c.id+"/rimeweave/main.js";
+    if(!entries[entry])throw Error("Built mod is missing its gameplay script");
+    const compiled=strFromU8(entries[entry]);
     const pattern = /\/\/# sourceMappingURL=data:application\/json;base64,([^\s]+)/;
     const match = compiled.match(pattern);
     if (!match) throw Error("Debug source map missing");
@@ -75,14 +60,7 @@ async function launchDebug(c: Config, target: "fabric" | "neoforge", options: Ja
       "//# sourceMappingURL=data:application/json;base64," +
         Buffer.from(JSON.stringify(map)).toString("base64"),
     );
-    const files = { ...java(c, { schema: 1, rules: [] }, target, true), ...javaV8Runtime(c, code) };
-    if (target === "fabric") applyFabricEntities(c, entities, files, undefined, particles,content,!!huds.length);
-    if (target === "neoforge") applyNeoForgeEntities(c, entities, files, true, particles,content,!!huds.length);
-    javaStatusResources(c,content,files);
-    resources(c, target, files);
-    const entries = Object.fromEntries(
-      Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]),
-    );
+    entries[entry]=strToU8(code);
     const jar = join(dir, c.id + "-debug.jar");
     writeFileSync(debugFile, code);
     writeFileSync(jar, zipSync(entries));

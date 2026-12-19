@@ -18,9 +18,14 @@ const precedence: Record<string, number> = {
 };
 
 /** Import legacy Snowstorm/Molang expressions into the neutral particle expression tree. */
-export function parseMolang(source: string): Expression {
+export interface MolangBindings {
+  reference?(name: string): Expression | undefined;
+  call?(name: string, args: Expression[]): Expression | undefined;
+  literal?(value: string): Expression;
+}
+export function parseMolang(source: string, bindings?: MolangBindings): Expression {
   const lexer =
-    /\s*((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*|\?\?|\|\||&&|==|!=|<=|>=|[()+*/%!?<>:;,\-])/giy;
+    /\s*((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|'[^'\r\n]*'|[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*|\?\?|\|\||&&|==|!=|<=|>=|[()+*/%!?<>:;,\-])/giy;
   let position = 0;
   const tokens: string[] = [];
   while (position < source.length) {
@@ -28,7 +33,7 @@ export function parseMolang(source: string): Expression {
     lexer.lastIndex = position;
     const token = lexer.exec(source);
     if (!token) throw Error("Unsupported Molang expression near " + source.slice(position));
-    tokens.push(token[1].toLowerCase());
+    tokens.push(token[1].startsWith("'") ? token[1] : token[1].toLowerCase());
     position = lexer.lastIndex;
   }
   let index = 0;
@@ -37,6 +42,8 @@ export function parseMolang(source: string): Expression {
     if (tokens[index++] !== token) throw Error("Expected '" + token + "' in Molang expression");
   }
   function reference(name: string): Expression {
+    const bound = bindings?.reference?.(name);
+    if (bound) return bound;
     if (/^(v|variable)\.particle_random_[1-4]$/.test(name))
       return { kind: "particle", field: `random${name.at(-1) as "1" | "2" | "3" | "4"}` };
     if (/^(v|variable)\.particle_age$/.test(name)) return { kind: "particle", field: "age" };
@@ -50,6 +57,10 @@ export function parseMolang(source: string): Expression {
   function primary(): Expression {
     const token = tokens[index++];
     if (!token) throw Error("Incomplete Molang expression");
+    if (token.startsWith("'")) {
+      if (!bindings?.literal) throw Error("Unsupported Molang string");
+      return bindings.literal(token.slice(1,-1));
+    }
     if (["+", "-", "!"].includes(token))
       return { kind: "unary", operator: token, operand: primary() };
     if (token === "(") {
@@ -74,12 +85,15 @@ export function parseMolang(source: string): Expression {
         }
       }
       expect(")");
+      const bound = bindings?.call?.(token,args);
+      if (bound) return bound;
       const name = token.slice(5);
-      if (!token.startsWith("math.") || functions[name] !== args.length)
+      const functionName = name==="ln"?"log":["sin","cos","acos","asin","atan","atan2"].includes(name)?name+"Degrees":name;
+      if (!token.startsWith("math.") || functions[functionName] !== args.length)
         throw Error("Unsupported Molang function: " + token);
       return {
         kind: "call",
-        name: name === "sin" ? "sinDegrees" : name === "cos" ? "cosDegrees" : name,
+        name: functionName,
         args,
       };
     }

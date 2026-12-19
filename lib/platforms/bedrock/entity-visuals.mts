@@ -1,3 +1,4 @@
+import { prepareVisualEntity, legacyBindings } from "../../compiler/entities/legacy-client.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
@@ -10,6 +11,7 @@ import {
   transitionCondition,
   zero,
 } from "../../compiler/entities/visuals.mts";
+import { bedrockMotionAssets, clipIdentifier } from "../../compiler/entities/motion.mts";
 import { visualCondition, visualNumber } from "../../compiler/entities/visual-condition.mts";
 import { attachedParticle } from "../../compiler/particles/attachments.mts";
 import {
@@ -25,6 +27,7 @@ export function bedrockEntityVisuals(
   prefix: string,
   particleDefinitions: ParticleDocument[] = [],
 ) {
+  entity=prepareVisualEntity(c,entity);
   const client = entity.client!;
   if (!hasTypedVisuals(entity))
     return {
@@ -46,7 +49,9 @@ export function bedrockEntityVisuals(
     if (Object.hasOwn(files, full)) throw Error("Duplicate visual asset: " + full);
     files[full] = JSON.stringify(value, null, 2);
   };
-  const alias = (id: string) => {
+  const alias = (clipName: string) => {
+    const controller = plan.controllers.find(candidate=>candidate.name===clipName && candidate.nested);
+    const id = controller ? `controller.animation.${stem}.rw_${controller.name}` : clipIdentifier(c, entity, clipName);
     if (Object.hasOwn(animations, id)) return id;
     const existing = Object.entries(animations).find(([, value]) => value === id)?.[0];
     if (existing) return existing;
@@ -148,12 +153,30 @@ export function bedrockEntityVisuals(
     }
     const id = `controller.animation.${stem}.rw_${controller.name}`;
     controllers[id] = { initial_state: controller.initial, states };
-    animate.push(alias(id));
+    if (!controller.nested) animate.push(alias(id));
   }
   if (Object.keys(controllers).length)
     write(`animation_controllers/rw_${entity.id}.json`, {
       format_version: "1.10.0",
       animation_controllers: controllers,
+    });
+  for (const [name, value] of Object.entries(client.effects ?? {})) {
+    if ("particle" in value) particleEffects[name] = value.particle;
+    else soundEffects[name] = value.sound;
+  }
+  const authoredAnimations = Object.fromEntries(Object.entries(plan.authored).map(([id,clip])=>{
+    const {motionCues,...asset}=clip;
+    const particle_effects:Record<string,unknown[]>={},sound_effects:Record<string,unknown[]>={};
+    for(const cue of motionCues??[]) {
+      const table="particle" in cue.effect?particle_effects:sound_effects;
+      (table[String(cue.tick/20)]??=[]).push(effect(cue.effect));
+    }
+    return [id,{...asset,...(Object.keys(particle_effects).length?{particle_effects}:{}),...(Object.keys(sound_effects).length?{sound_effects}:{})}];
+  }));
+  if (Object.keys(plan.authored).length)
+    write(`animations/rw_${entity.id}_motion.json`, {
+      format_version: "1.8.0",
+      animations: bedrockMotionAssets(c, entity, authoredAnimations),
     });
   if (Object.keys(cueAnimations).length)
     write(`animations/rw_${entity.id}_cues.json`, {
@@ -183,21 +206,31 @@ export function bedrockEntityVisuals(
           : spec.blend === "translucent" || spec.blend === "additive"
             ? "entity_alphablend"
             : "entity_alphatest";
+      // Plain cutout and glow layers can use stock material names. Keep their
+      // aliases valid even on clients that do not load custom material files.
+      const stock = !value?.uv && spec.depthTest === "lessEqual" && !spec.cull
+        ? spec.blend === "cutout" && spec.depthWrite && !value?.tint
+          ? "entity_alphatest"
+          : spec.blend === "additive" && spec.emissive && !spec.depthWrite
+            ? "entity_beam_additive"
+            : undefined
+        : undefined;
       const addStates = [
           ...(spec.cull ? [] : ["DisableCulling"]),
           ...(spec.depthWrite ? [] : ["DisableDepthWrite"]),
+          ...(spec.depthTest === "always" ? ["DisableDepthTest"] : []),
         ],
         removeStates = [
           ...(spec.cull ? ["DisableCulling"] : []),
           ...(spec.depthWrite ? ["DisableDepthWrite"] : []),
         ];
-      materialDefs[`${name}:${parent}`] = {
+      if (!stock) materialDefs[`${name}:${parent}`] = {
         ...(addStates.length ? { "+states": addStates } : {}),
         ...(removeStates.length ? { "-states": removeStates } : {}),
         "+defines": ["COLOR_BASED", ...(value?.uv ? ["USE_UV_ANIM"] : [])],
         ...(spec.blend === "additive" ? { blendSrc: "SourceAlpha", blendDst: "One" } : {}),
       };
-      materials[key] = name;
+      materials[key] = stock ?? name;
       textures[key] = texture.replace(/\.png$/, "");
       const selected = new Set(mask ?? plan.bones.keys());
       const visibility = Array.from(plan.bones.keys(), (bone) => ({
@@ -251,14 +284,34 @@ export function bedrockEntityVisuals(
       format_version: "1.8.0",
       render_controllers: definitions,
     });
-    write(`materials/rw_${entity.id}.material`, { materials: materialDefs });
+    // Bedrock resolves the entity material table at a fixed path. All entities
+    // in this resource pack share that table, including custom render layers.
+    if (Object.keys(materialDefs).length > 1) {
+      const path = prefix + "materials/entity.material";
+      const existing = files[path];
+      const table = existing === undefined ? { materials: {} }
+        : JSON.parse(typeof existing === "string" ? existing : new TextDecoder().decode(existing));
+      for (const [key, definition] of Object.entries(materialDefs)) {
+        if (key !== "version" && Object.hasOwn(table.materials, key))
+          throw Error("Duplicate entity material: " + key);
+        table.materials[key] = definition;
+      }
+      files[path] = JSON.stringify(table, null, 2);
+    }
   } else renderControllers.push(client.renderController ?? "controller.render.default");
+  const imports=legacyBindings(entity);
+  const parameters = Object.entries(client.parameters ?? {}).map(([name,value]) => {
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) throw Error("Invalid animation parameter: " + name);
+    return `variable.${name}=${visualNumber(value,entity,c.id,"bedrock",false)};`;
+  });
+  const preAnimation=[...(imports?.preAnimation??[]),...parameters];
+  const initialize=imports?.initialize??[];
   return {
     materials,
     textures,
     geometry: { default: geometry },
     ...(Object.keys(animations).length ? { animations } : {}),
-    ...(animate.length ? { scripts: { animate } } : {}),
+    ...((animate.length || preAnimation.length || initialize.length) ? { scripts: { ...(animate.length ? {animate} : {}), ...(preAnimation.length ? {pre_animation:preAnimation} : {}), ...(initialize.length?{initialize}:{}) } } : {}),
     ...(Object.keys(particleEffects).length ? { particle_effects: particleEffects } : {}),
     ...(Object.keys(soundEffects).length ? { sound_effects: soundEffects } : {}),
     render_controllers: renderControllers,

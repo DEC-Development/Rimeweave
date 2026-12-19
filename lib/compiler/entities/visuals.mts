@@ -1,3 +1,6 @@
+import ts from "typescript";
+import { modelGeometries } from "../models/geometry-format.mts";
+import { prepareVisualEntity } from "./legacy-client.mts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
@@ -14,6 +17,7 @@ import type { Config } from "../../project/types.mts";
 import { projectAssets } from "../../project/assets.mts";
 import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+import { motionAssets, clipIdentifier } from "./motion.mts";
 import { visualCondition, visualNumber } from "./visual-condition.mts";
 
 export type FaceName = "north" | "south" | "east" | "west" | "up" | "down";
@@ -57,6 +61,7 @@ export type AnimationAsset = {
   animation_length?: number;
   loop?: boolean | string;
   bones?: Record<string, Record<string, unknown>>;
+  motionCues?: readonly {tick:number;effect:AnimationEffect}[];
   timeline?: unknown;
   particle_effects?: unknown;
   sound_effects?: unknown;
@@ -70,6 +75,7 @@ export type VisualController = {
   states: Record<string, VisualState>;
   behavior?: boolean;
   channel?: string;
+  nested?: boolean;
 };
 
 export const zero: VisualVector = [0, 0, 0];
@@ -81,9 +87,14 @@ export function readVisualJson(directory: string): unknown[] {
     entry.isDirectory()
       ? readVisualJson(join(directory, entry.name))
       : entry.name.endsWith(".json")
-        ? [JSON.parse(readFileSync(join(directory, entry.name), "utf8").replace(/^\uFEFF/, ""))]
+        ? [readModelJson(join(directory, entry.name))]
         : [],
   );
+}
+function readModelJson(path: string): unknown {
+  const result=ts.parseConfigFileTextToJson(path,readFileSync(path,"utf8"));
+  if(result.error)throw Error("Invalid visual asset: "+path);
+  return result.config;
 }
 const identifier = (value: string) => /^[a-z][a-z0-9_]*$/.test(value);
 const texturePath = (value: string) =>
@@ -91,7 +102,12 @@ const texturePath = (value: string) =>
 const fileTexture = (value: string) => (value.endsWith(".png") ? value : value + ".png");
 export function hasTypedVisuals(entity: EntityPlan) {
   return !!(
+    entity.client?.importFrom ||
+    entity.client?.clips ||
+    entity.client?.parameters ||
+    entity.client?.effects ||
     entity.client?.controller ||
+    entity.client?.controllers ||
     entity.client?.locators ||
     entity.client?.render ||
     Object.values(entity.stateMachine?.states ?? {}).some((state) => state.animation) ||
@@ -101,8 +117,13 @@ export function hasTypedVisuals(entity: EntityPlan) {
 
 export function getVisualControllers(entity: EntityPlan): VisualController[] {
   const result: VisualController[] = [];
-  const authored = entity.client?.controller;
-  if (authored) {
+  const definitions = { ...(entity.client?.controller ? { visual: entity.client.controller } : {}), ...entity.client?.controllers };
+  for (const [name, authored] of Object.entries(definitions)) {
+    if (!identifier(name) || name === "behavior" || name.startsWith("action_") ||
+      (name === "visual" && entity.client?.controller && entity.client.controllers?.visual))
+      throw Error("Reserved or invalid visual controller name: " + name);
+    if (Object.hasOwn(entity.client?.clips ?? {}, name) || Object.hasOwn(entity.client?.animations ?? {}, name))
+      throw Error("Conflicting animation and controller name: " + name);
     if (!Object.hasOwn(authored.states, authored.initial))
       throw Error("Invalid initial animation state: " + entity.id);
     const states = Object.fromEntries(
@@ -114,7 +135,7 @@ export function getVisualControllers(entity: EntityPlan): VisualController[] {
         return [name, { ...state, transitions: state.transitions ?? [] }];
       }),
     );
-    result.push({ name: "visual", initial: authored.initial, states });
+    result.push({ name, initial: authored.initial, states });
   }
   const machine = entity.stateMachine;
   if (machine && Object.values(machine.states).some((state) => state.animation)) {
@@ -157,6 +178,20 @@ export function getVisualControllers(entity: EntityPlan): VisualController[] {
     }
     result.push({ name: "action_" + channel, initial: "idle", states, channel });
   }
+  const userControllers = new Map(result.filter(controller=>Object.hasOwn(definitions,controller.name)).map(controller=>[controller.name,controller]));
+  const visited = new Set<string>(), active = new Set<string>();
+  function visit(controller: VisualController) {
+    if (active.has(controller.name)) throw Error("Recursive visual controller: " + controller.name);
+    if (visited.has(controller.name)) return;
+    active.add(controller.name);
+    for (const state of Object.values(controller.states)) for (const play of state.play ?? []) {
+      const child = userControllers.get(typeof play === "string" ? play : play.clip);
+      if (child) { child.nested = true; visit(child); }
+    }
+    active.delete(controller.name);
+    visited.add(controller.name);
+  }
+  result.forEach(visit);
   return result;
 }
 
@@ -182,7 +217,8 @@ export function material(value: EntityMaterial | undefined): Required<EntityMate
     blend: "cutout" as const,
     cull: false,
     emissive: false,
-    depthWrite: value?.blend !== "additive",
+    depthWrite: value?.blend !== "additive" && value?.depthTest !== "always",
+    depthTest: "lessEqual" as const,
     tint: [1, 1, 1, 1] as const,
     uv: { offset: [0, 0] as const, scale: [1, 1] as const },
     ...value,
@@ -192,6 +228,8 @@ export function material(value: EntityMaterial | undefined): Required<EntityMate
     typeof data.cull !== "boolean" ||
     typeof data.emissive !== "boolean" ||
     typeof data.depthWrite !== "boolean" ||
+    !["lessEqual", "always"].includes(data.depthTest) ||
+    (data.depthTest === "always" && data.depthWrite) ||
     !Array.isArray(data.tint) ||
     data.tint.length !== 4 ||
     data.tint.some(
@@ -216,14 +254,13 @@ export function layers(entity: EntityPlan): readonly EntityRenderLayer[] {
 }
 
 export function loadVisuals(c: Config, entity: EntityPlan) {
+  entity=prepareVisualEntity(c,entity);
   const client = entity.client,
     assets = projectAssets(c);
   if (!client || !assets || assets.legacy)
     throw Error("Shared model assets required for entity: " + entity.id);
   const geometry = readVisualJson(join(assets.root, "models"))
-    .flatMap(
-      (value) => (value as { "minecraft:geometry"?: ModelGeometry[] })["minecraft:geometry"] ?? [],
-    )
+    .flatMap(value=>modelGeometries(value) as ModelGeometry[])
     .find((value) => value.description?.identifier === client.geometry);
   if (!geometry?.bones?.length) throw Error("Missing model geometry: " + client.geometry);
   const bones = new Map(geometry.bones.map((bone) => [bone.name, bone]));
@@ -275,6 +312,11 @@ export function loadVisuals(c: Config, entity: EntityPlan) {
       (value) => (value as { animations?: Record<string, AnimationAsset> }).animations ?? {},
     ),
   ) as Record<string, AnimationAsset>;
+  const authored = motionAssets(c, entity, bones);
+  for (const [id, asset] of Object.entries(authored)) {
+    if (animations[id]) throw Error("Duplicate animation clip: " + id);
+    animations[id] = asset;
+  }
   const controllers = getVisualControllers(entity);
   const checkEffect = (effect: AnimationEffect) => {
     if (
@@ -288,6 +330,8 @@ export function loadVisuals(c: Config, entity: EntityPlan) {
     if (effect.locator && !locators.has(effect.locator))
       throw Error("Unknown animation locator: " + effect.locator);
   };
+  for (const clip of Object.values(authored)) for (const cue of clip.motionCues ?? []) checkEffect(cue.effect);
+  for (const effect of Object.values(client.effects ?? {})) checkEffect(effect);
   for (const controller of controllers)
     for (const [name, state] of Object.entries(controller.states)) {
       if (
@@ -297,8 +341,9 @@ export function loadVisuals(c: Config, entity: EntityPlan) {
         throw Error("Invalid animation blend time: " + name);
       for (const value of state.play ?? []) {
         const playback = typeof value === "string" ? { clip: value } : value;
-        const id = client.animations?.[playback.clip] ?? playback.clip;
-        if (!animations[id]) throw Error("Unknown animation clip: " + playback.clip);
+        const id = clipIdentifier(c, entity, playback.clip);
+        if (!animations[id] && !controllers.some(candidate=>candidate.name===playback.clip&&candidate.nested))
+          throw Error("Unknown animation clip or controller: " + playback.clip);
         if (
           playback.weight !== undefined &&
           typeof playback.weight !== "function" &&
@@ -359,5 +404,5 @@ export function loadVisuals(c: Config, entity: EntityPlan) {
       }
     }
   }
-  return { geometry, bones, locators, animations, controllers };
+  return { geometry, bones, locators, animations, authored, controllers };
 }

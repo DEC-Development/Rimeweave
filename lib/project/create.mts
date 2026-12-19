@@ -28,7 +28,7 @@ export function create(dir: string, explicitId?: string, rules = false, design =
     name,
     version: "0.1.0",
     entry: design ? "design" : "src/main.mts",
-    targets: rules ? targets : ["fabric", "neoforge", "bedrock"],
+    targets: rules ? targets : ["fabric", "neoforge", "forge", "bedrock", "levilamina"],
     mode: rules ? "rules" : "runtime",
   });
   const path = relative(dir, framework).replaceAll("\\", "/");
@@ -129,7 +129,28 @@ export const welcome = defineFeature(({ firstSeen }) => {
         options: { cwd: "${workspaceFolder}" },
         problemMatcher: [],
       },
-      ...(["fabric", "neoforge"] as const).flatMap((target) => [
+      {
+        label: "Rimeweave: 启动 LeviLamina 开发服务器",
+        type: "process",
+        command: "node",
+        args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "levilamina-dev", "--server", "${command:rimeweave.levilaminaServer}"],
+        options: { cwd: "${workspaceFolder}" },
+        isBackground: true,
+        problemMatcher: {
+          owner: "rimeweave-levilamina",
+          pattern: {regexp: "^(.*):(\\d+):(\\d+):\\s+(error|warning):\\s+(.*)$",file:1,line:2,column:3,severity:4,message:5},
+          background: {activeOnStart:true,beginsPattern:".",endsPattern:"^RIMEWEAVE_LEVILAMINA_DEBUG_READY$"},
+        },
+      },
+      {
+        label: "Rimeweave: 停止 LeviLamina 开发服务器",
+        type: "process",
+        command: "node",
+        args: ["${workspaceFolder}/node_modules/@dec-development/rimeweave/lib/cli.mts", "levilamina-stop"],
+        options: { cwd: "${workspaceFolder}" },
+        problemMatcher: [],
+      },
+      ...(["fabric", "neoforge", "forge"] as const).flatMap((target) => [
         {
           label: `Rimeweave: 启动 ${target} 游戏`,
           type: "process",
@@ -188,13 +209,28 @@ export const welcome = defineFeature(({ firstSeen }) => {
             type: "minecraft-js",
             request: "attach",
             mode: "connect",
+              host: "127.0.0.1",
             port: 19144,
             preLaunchTask: "Rimeweave: 启动基岩版开发服务器",
             postDebugTask: "Rimeweave: 停止基岩版开发服务器",
             sourceMapRoot: "${workspaceFolder}/.rimeweave/bedrock-debug/scripts/",
             generatedSourceRoot: "${workspaceFolder}/.rimeweave/bedrock-debug/scripts/",
+              localRoot: "${workspaceFolder}/.rimeweave/bedrock-debug/scripts/",
           },
-          ...(["fabric", "neoforge"] as const).map((target) => ({
+          {
+            name: "Rimeweave: LeviLamina 游戏调试",
+            type: "minecraft-js",
+            request: "attach",
+            mode: "connect",
+              host: "127.0.0.1",
+            port: 19144,
+            preLaunchTask: "Rimeweave: 启动 LeviLamina 开发服务器",
+            postDebugTask: "Rimeweave: 停止 LeviLamina 开发服务器",
+            sourceMapRoot: "${workspaceFolder}/.rimeweave/levilamina-debug/scripts/",
+            generatedSourceRoot: "${workspaceFolder}/.rimeweave/levilamina-debug/scripts/",
+              localRoot: "${workspaceFolder}/.rimeweave/levilamina-debug/scripts/",
+          },
+          ...(["fabric", "neoforge", "forge"] as const).map((target) => ({
             name: `Rimeweave: ${target} 游戏调试`,
             type: "pwa-node",
             request: "attach",

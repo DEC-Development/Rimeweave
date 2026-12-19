@@ -1,6 +1,6 @@
 import { javaStatusOperations } from "./status.mts";
 /** Compiled with each loader's actual game dependencies, then called by the V8 host. */
-export function javaGameSource(modId: string) { return `package rimeweave.mod_${modId};
+export function javaGameSource(modId: string, playerMotions=false) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -23,6 +23,7 @@ import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 public final class GameAccess {
+  public interface Animated { long rimeweaveStateAge(); }
   private static final Gson GSON = new Gson();
   private static final String DATA_ID = "${modId}_rimeweave_data";
   private static final class Data extends SavedData {
@@ -75,7 +76,7 @@ public final class GameAccess {
       if(!held||token==null)throw new IllegalStateException("Item no longer held");
       String key="${modId}:data."+str(a,"key");
       if(op.equals("itemData.get"))return tag.contains(key)?tag.getString(key):null;
-      net.minecraft.world.item.component.CustomData.update(component,stack,value->value.putString(key,str(a,"value")));
+      String encoded=str(a,"value");net.minecraft.world.item.component.CustomData.update(component,stack,value->{if(encoded==null)value.remove(key);else value.putString(key,encoded);});
       return null;
     }
     if(op.startsWith("data.")){
@@ -99,7 +100,7 @@ public final class GameAccess {
           Vec3 pos=vector(a.getAsJsonObject("position"));
           var sound=a.get("sound");
           var key=ResourceLocation.parse(sound.isJsonObject()?str(sound.getAsJsonObject(),"java"):sound.getAsString());
-          level.playSound(null,pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.getOptional(key).orElseThrow(),net.minecraft.sounds.SoundSource.NEUTRAL,1f,1f);
+          level.playSound(null,pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.getOptional(key).orElseThrow(),net.minecraft.sounds.SoundSource.NEUTRAL,a.has("volume")?a.get("volume").getAsFloat():1f,a.has("pitch")?a.get("pitch").getAsFloat():1f);
           return null;
         }
         case "dimension.entities":{
@@ -170,6 +171,7 @@ public final class GameAccess {
     if(op.equals("entity.eye"))return point(e.getEyePosition());
     if(op.startsWith("attribute.")||op.startsWith("effect.")||op.startsWith("enchantment.")){if(!(e instanceof LivingEntity living))return null;return statusOperation(server,living,op,a);}
     switch(op){
+      case "entity.pose":return Map.of("position",point(e.position()),"yaw",e instanceof LivingEntity living?living.yBodyRot:e.getYRot(),"age",e instanceof Animated animated?animated.rimeweaveStateAge():0L);
       case "entity.rotation.get":return Map.of("pitch",e.getXRot(),"yaw",e.getYRot());
       case "entity.rotation.set":{
         float pitch=(float)num(a,"pitch"),yaw=(float)num(a,"yaw");
@@ -211,6 +213,8 @@ public final class GameAccess {
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());
       case "player.experience.add":player.giveExperiencePoints(integer(args,"amount",0));return null;
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
+      case "player.animation.play":{${playerMotions?'PlayerMotionPackets.send(player,str(args,"name"));return null;':'throw new IllegalArgumentException("No player animations registered");'}}
+      case "player.animation.stop":{${playerMotions?'PlayerMotionPackets.send(player,"");return null;':'return null;'}}
       case "player.actionBar":player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));return null;
       case "player.title":{
         player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(integer(args,"fadeInTicks",10),integer(args,"stayTicks",70),integer(args,"fadeOutTicks",20)));

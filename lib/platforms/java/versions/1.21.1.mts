@@ -5,6 +5,7 @@ export const java1211 = {
   packFormat: 48,
   fabric: { loom: "1.10.5", loader: "0.16.14", api: "0.116.12+1.21.1" },
   neoforge: { plugin: "1.0.11", version: "21.1.172", range: "[21.1,21.2)", loaderRange: "[4,)" },
+  forge: { version: "52.1.22", range: "[52.1.22,53)", loaderRange: "[52,)", gradle: "9.3.1" },
   loaders: {
     fabric: [
       "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.14/fabric-loader-0.16.14.jar",

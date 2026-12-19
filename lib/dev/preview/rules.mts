@@ -12,6 +12,8 @@ export function preview(ir: Program, ticks: number) {
       switch (action.op) {
         case "hud":log("HUD "+action.definition.id+" "+JSON.stringify(action.state));break;
         case "hideHud":log("hide HUD");break;
+        case "playerAnimation":log("play animation "+action.id);break;
+        case "stopPlayerAnimation":log("stop animation");break;
         case "message":
           log(action.text);
           break;

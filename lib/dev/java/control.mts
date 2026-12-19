@@ -11,7 +11,7 @@ import {
 import { createConnection, createServer } from "node:net";
 import { join, resolve } from "node:path";
 
-type Target = "fabric" | "neoforge";
+type Target = "fabric" | "neoforge" | "forge";
 type Descriptor = { version: 1; project: string; target: Target; port: number; token: string };
 function file(root: string, target: Target) {
   return join(root, ".rimeweave", "java-debug", target, "control.json");

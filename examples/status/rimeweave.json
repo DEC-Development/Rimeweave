@@ -5,9 +5,5 @@
   "version": "1.0.0",
   "mode": "runtime",
   "entry": "src/main.mts",
-  "targets": [
-    "fabric",
-    "neoforge",
-    "bedrock"
-  ]
+  "targets": ["fabric", "neoforge", "bedrock", "forge", "levilamina"]
 }

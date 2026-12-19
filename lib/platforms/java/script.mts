@@ -5,7 +5,7 @@ import type { Config } from "../../project/types.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
 import { projectSources } from "../../compiler/source.mts";
-import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, particleManagerRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
 
 const path = (value: string) => JSON.stringify(value.replaceAll("\\", "/"));
 
@@ -13,6 +13,7 @@ export function javaRuntimeFacade(global: string, modId="preview", plans:unknown
   return `import {createEntityBindings} from ${path(entityRuntimePath)};
 import {createGameEvents} from ${path(eventRuntimePath)};
 import {resolveParticle} from ${path(particleRuntimePath)};
+import {createParticleManager} from ${path(particleManagerRuntimePath)};
 import {createContentBindings,createItemAPI} from ${path(contentRuntimePath)};
 import {createHudRuntime} from ${path(hudRuntimePath)};
 export {action} from ${path(gameRuntimePath)};
@@ -35,13 +36,14 @@ export const world = {...nativeWorld, data:gameAccess.data,getDimension:gameAcce
   if (!["overworld","nether","end"].includes(dimension)||![x,y,z].every(Number.isFinite)) throw Error("Invalid particle location");
   nativeWorld.spawnParticle(id,location,variables);
 }};
-export const particles = Object.freeze({spawn: world.spawnParticle});
 const itemSource={
   held(playerId,hand){const value=nativeWorld.__held(playerId,hand);return value?JSON.parse(value):undefined;},
   changeHeld(playerId,hand,amount,repair){return nativeWorld.__changeHeld(playerId,hand,amount,repair);}
 };
 export const items=createItemAPI(itemSource);
 export const system = ${global}.system;
+export const particles = createParticleManager({spawn:world.spawnParticle},system);
+world.spawnParticle=particles.spawn;
 export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
 export const entities = createEntityBindings({world, system}, {watch(typeId) { world.__watchEntityEvents(typeId,true); return {
   drain() { return world.__entityEvents(typeId).map(record => {const [entityId,eventId]=record.split('\\t');return {entityId,eventId};}); },
@@ -81,18 +83,22 @@ globalThis.__rimeweaveDispatch = (name,payload) => {
   dispatch(data,name.endsWith(".before") ? ()=>{canceled=true;} : undefined);
   return canceled;
 };
-globalThis.__rimeweaveDispose = () => {try {__scripts.dispose();__status.dispose();combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
+globalThis.__rimeweaveDispose = () => {try {particles.dispose();__scripts.dispose();__status.dispose();combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
 }
 
 /** Bundle the SDK facade against the Java host supplied by ServerAdapter. */
 export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[],content:ContentDefinitions={blocks:[],items:[]}): Promise<string> {
-  const registry = entityEntry(c, nativeEntityIds);
+  return bundleNativeRuntime(c,nativeEntityIds,content,"java");
+}
+
+export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|undefined,content:ContentDefinitions,host:"java"|"levilamina"):Promise<string>{
+  const registry = entityEntry(c, nativeEntityIds, content.modelRigs);
   const result = await build({
     entryPoints: [c.entry],
     bundle: true,
     write: false,
     format: "iife",
-    platform: "neutral",
+    platform: host==="levilamina"?"node":"neutral",
     target: "es2020",
     sourcemap: "inline",
     logLevel: "silent",

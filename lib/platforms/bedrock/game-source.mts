@@ -22,6 +22,8 @@ function playerOperation(player,op,a){
     case "player.experience":return {level:player.level,points:player.xpEarnedAtCurrentLevel,nextLevelPoints:player.totalXpNeededForNextLevel};
     case "player.experience.add":player.addExperience(a.amount);return;
     case "player.levels.add":player.addLevels(a.amount);return;
+    case "player.animation.play":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player."+a.name,{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:a.repeat==="once"?"query.all_animations_finished":"0.0"});return;
+    case "player.animation.stop":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player.stop",{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:"query.all_animations_finished"});return;
     case "player.actionBar":player.onScreenDisplay.setActionBar(a.text);return;
     case "player.title":player.onScreenDisplay.setTitle(a.text,{subtitle:a.subtitle,fadeInDuration:a.fadeInTicks,stayDuration:a.stayTicks,fadeOutDuration:a.fadeOutTicks});return;
     case "player.equipment.get":
@@ -59,7 +61,7 @@ function gameOperation(op,a){
     if(!held||!a.token)throw Error("Item no longer held");
     const key="__RIMEWEAVE_MOD_ID__"+":data."+a.key;
     if(op==="itemData.get")return stack.getDynamicProperty(key)??null;
-    stack.setDynamicProperty(key,a.value);slot.setItem(stack);return;
+    stack.setDynamicProperty(key,a.value===null?undefined:a.value);slot.setItem(stack);return;
   }
   if(op.startsWith('data.')){
     const owner=a.id?nativeEntity(a.id):nativeWorld;
@@ -77,7 +79,7 @@ function gameOperation(op,a){
   if(op.startsWith('dimension.')){
     const dim=nativeDimension(a.dimension);
     switch(op){
-      case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position);return;
+      case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position,{volume:a.volume??1,pitch:a.pitch??1});return;
       case 'dimension.entities':return dim.getEntities({...a.typeId&&{type:a.typeId},...a.location&&{location:a.location},...a.radius!==undefined&&{maxDistance:a.radius}}).map(identity);
       case 'dimension.spawn':return identity(dim.spawnEntity(a.typeId,a.position));
       case 'dimension.block':return blockInfo(dim.getBlock(a.position));
@@ -149,6 +151,7 @@ function gameOperation(op,a){
     case 'entity.eye':return value.getHeadLocation();
     case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
     case 'entity.dismount':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;vehicle?.getComponent('minecraft:rideable')?.ejectRider(value);return;}
+    case 'entity.pose':return {position:value.location,yaw:value.getRotation().y};
     case 'entity.rotation.get':{const r=value.getRotation();return {pitch:r.x,yaw:r.y};}
     case 'entity.rotation.set':value.setRotation({x:a.pitch,y:a.yaw});return;
     case 'entity.tags':return value.getTags().sort();

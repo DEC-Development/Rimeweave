@@ -40,7 +40,9 @@
           "fabric",
           "neoforge",
           "bedrock",
-          "netease"
+          "netease",
+          "forge",
+          "levilamina"
         ]
       }
     },
@@ -50,6 +52,11 @@
         "rules"
       ],
       "description": "runtime 执行游戏内脚本，rules 兼容旧规则编译"
+    },
+    "levilaminaRuntime": {
+      "enum": ["script-api", "node"],
+      "default": "script-api",
+      "description": "LeviLamina 游戏脚本运行时。script-api 使用原生基岩脚本能力，node 使用 LSE Node.js。"
     },
     "entities": {
       "type": "string",
@@ -80,6 +87,14 @@
           "minLength": 1
         },
         "netease": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "levilamina": {
           "type": "string",
           "minLength": 1
         }

@@ -1,6 +1,7 @@
 import type { Config } from "../../project/types.mts";
-export function javaHudSources(c: Config, target: "fabric" | "neoforge") {
+export function javaHudSources(c: Config, target: "fabric" | "neoforge" | "forge") {
   const neo = target === "neoforge",
+    forge = target === "forge",
     pkg = "rimeweave.mod_" + c.id;
   const common = `package ${pkg};
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -9,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import java.util.function.Consumer;
-${neo ? "import net.neoforged.bus.api.IEventBus;import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;import net.neoforged.neoforge.network.PacketDistributor;" : "import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;"}
+${forge ? "import net.minecraftforge.eventbus.api.IEventBus;import net.minecraftforge.network.*;" : neo ? "import net.neoforged.bus.api.IEventBus;import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;import net.neoforged.neoforge.network.PacketDistributor;" : "import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;"}
 public final class HudPackets {
   static Consumer<String> receiver=frame->{};
   public record Frame(String json) implements CustomPacketPayload {
@@ -18,7 +19,11 @@ public final class HudPackets {
     public Type<Frame> type(){return TYPE;}
   }
   ${
-    neo
+    forge
+      ? `private static final SimpleChannel CHANNEL=ChannelBuilder.named(Frame.TYPE.id()).networkProtocolVersion(1).simpleChannel();
+  public static void register(IEventBus bus){CHANNEL.messageBuilder(Frame.class,NetworkDirection.PLAY_TO_CLIENT).codec(Frame.CODEC).consumerMainThread((packet,context)->receiver.accept(packet.json())).add();CHANNEL.build();net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e)->e.getDispatcher().register(net.minecraft.commands.Commands.literal("rimeweave_${c.id}_hud").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.argument("frame",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx->{send(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frame"));return 1;}))));}
+  public static void send(ServerPlayer player,String frame){CHANNEL.send(new Frame(frame),player.connection.getConnection());}`
+      : neo
       ? `public static void register(IEventBus bus){bus.addListener(HudPackets::payloads);}
   private static void payloads(RegisterPayloadHandlersEvent event){event.registrar("1").playToClient(Frame.TYPE,Frame.CODEC,(packet,context)->context.enqueueWork(()->receiver.accept(packet.json())));}
   public static void send(ServerPlayer player,String frame){PacketDistributor.sendToPlayer(player,new Frame(frame));}`
@@ -31,14 +36,15 @@ import com.google.gson.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
-${neo ? "import net.neoforged.neoforge.common.NeoForge;import net.neoforged.neoforge.client.event.RenderGuiEvent;import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;" : "import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;"}
+${forge ? "import net.minecraftforge.eventbus.api.IEventBus;import net.minecraftforge.common.MinecraftForge;import net.minecraftforge.client.event.AddGuiOverlayLayersEvent;import net.minecraftforge.client.event.ClientPlayerNetworkEvent;" : neo ? "import net.neoforged.neoforge.common.NeoForge;import net.neoforged.neoforge.client.event.RenderGuiEvent;import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;" : "import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;"}
 public final class HudClient {
   private static JsonObject frame;
   private static long opened;
-  public static void register(){
+  public static void register(${forge ? "IEventBus bus" : ""}){
     HudPackets.receiver=HudClient::receive;
     ${
-      neo
+      forge ? `bus.addListener((AddGuiOverlayLayersEvent event)->event.getLayeredDraw().add(ResourceLocation.fromNamespaceAndPath("${c.id}","hud"),(graphics,tick)->render(graphics)));
+    MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->frame=null);` : neo
         ? `NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event)->render(event.getGuiGraphics()));
     NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->frame=null);`
         : `ClientPlayNetworking.registerGlobalReceiver(HudPackets.Frame.TYPE,(packet,context)->context.client().execute(()->receive(packet.json())));

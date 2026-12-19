@@ -24,6 +24,12 @@ export const functions: Readonly<Record<string, number>> = {
   cos: 1,
   sinDegrees: 1,
   cosDegrees: 1,
+  acosDegrees: 1,
+  asinDegrees: 1,
+  atanDegrees: 1,
+  atan2Degrees: 2,
+  exp: 1,
+  log: 1,
   pow: 2,
   min: 2,
   max: 2,
@@ -64,14 +70,15 @@ export function emitMolang(node: Expression): string {
       if (node.name === "sin" || node.name === "cos")
         return `math.${node.name}((${args[0]}) * ${180 / Math.PI})`;
       const name =
-        node.name === "sinDegrees" ? "sin" : node.name === "cosDegrees" ? "cos" : node.name;
+        node.name.endsWith("Degrees") ? node.name.slice(0,-7) : node.name==="log"?"ln":node.name;
       return `math.${name}(${args.join(",")})`;
     }
   }
 }
 
 /** The Java backend consumes the same tree directly. */
-export function emitJava(node: Expression): string {
+export function emitJava(node: Expression, binding?: (name: string, fallback?: string) => string): string {
+  const emit = (value: Expression) => emitJava(value,binding);
   switch (node.kind) {
     case "number":
       return `(${node.value}d)`;
@@ -80,34 +87,35 @@ export function emitJava(node: Expression): string {
         ? `p.randoms[${Number(node.field.at(-1)) - 1}]`
         : `p.${node.field}`;
     case "variable":
-      return `p.variable(${JSON.stringify(node.name)},${node.fallback ? emitJava(node.fallback) : "0d"})`;
+      return binding ? binding(node.name, node.fallback ? emit(node.fallback) : undefined) : `p.variable(${JSON.stringify(node.name)},${node.fallback ? emit(node.fallback) : "0d"})`;
     case "group":
-      return `(${emitJava(node.expression)})`;
+      return `(${emit(node.expression)})`;
     case "unary": {
-      const operand = emitJava(node.operand);
+      const operand = emit(node.operand);
       if (node.operator === "+") return operand;
       if (node.operator === "-") return `(-${operand})`;
       return `(${operand}==0?1d:0d)`;
     }
     case "binary": {
-      const a = emitJava(node.left),
-        b = emitJava(node.right),
+      const a = emit(node.left),
+        b = emit(node.right),
         op = node.operator;
       if (["+", "-", "*", "/", "%"].includes(op)) return `(${a}${op}${b})`;
       if (["<", "<=", ">", ">=", "==", "!="].includes(op)) return `((${a}${op}${b})?1d:0d)`;
       return `((${a}!=0${op}${b}!=0)?1d:0d)`;
     }
     case "conditional":
-      return `(${emitJava(node.condition)}!=0?${emitJava(node.yes)}:${emitJava(node.no)})`;
+      return `(${emit(node.condition)}!=0?${emit(node.yes)}:${emit(node.no)})`;
     case "call": {
-      const args = node.args.map(emitJava),
+      const args = node.args.map(emit),
         name = node.name;
-      if (name === "random") return `p.random(${args.join(",")})`;
+      if (name === "random") return binding?`(${args[0]}+Math.random()*(${args[1]}-${args[0]}))`:`p.random(${args.join(",")})`;
       if (name === "mod") return `(${args[0]}%${args[1]})`;
       if (name === "clamp") return `Math.max(${args[1]},Math.min(${args[2]},${args[0]}))`;
       if (name === "lerp") return `(${args[0]}+(${args[1]}-${args[0]})*${args[2]})`;
       if (name === "sinDegrees" || name === "cosDegrees")
         return `Math.${name.slice(0, 3)}(Math.toRadians(${args[0]}))`;
+      if(name.endsWith("Degrees"))return `Math.toDegrees(Math.${name.slice(0,-7)}(${args.join(",")}))`;
       return `(double)Math.${name}(${args.join(",")})`;
     }
   }

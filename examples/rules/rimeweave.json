@@ -4,5 +4,5 @@
   "name": "冬之纪行诗 · 示例",
   "version": "1.0.0",
   "entry": "src/main.mts",
-  "targets": ["fabric", "neoforge", "bedrock", "netease"]
+  "targets": ["fabric", "neoforge", "bedrock", "netease", "forge", "levilamina"]
 }

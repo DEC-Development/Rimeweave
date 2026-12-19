@@ -1,3 +1,5 @@
+import type { MotionClip } from "./motion.mts";
+
 /** Values available to animation controllers on a game client. Times are in seconds. */
 export interface AnimationContext {
   readonly behavior: string | undefined;
@@ -14,6 +16,25 @@ export interface AnimationContext {
   readonly elapsed: number;
   /** Every animation in this state has played through at least once. */
   readonly finished: boolean;
+  /** At least one active animation in the current state has played through once. */
+  readonly anyFinished: boolean;
+  /** Look angles relative to the body, in degrees. */
+  readonly lookPitch: number;
+  readonly lookYaw: number;
+  readonly bodyYaw: number;
+  readonly sneaking: boolean;
+  readonly swimming: boolean;
+  readonly usingItem: boolean;
+  readonly baby: boolean;
+  readonly groundSpeed: number;
+  /** Distance travelled by the walk animation, in blocks. */
+  readonly distanceMoved: number;
+  readonly sprinting: boolean;
+  readonly jumping: boolean;
+  readonly attackProgress: number;
+  readonly hasTarget: boolean;
+  readonly targetPitch: number;
+  readonly targetYaw: number;
 }
 
 export type AnimationPredicate = (state: AnimationContext) => boolean;
@@ -22,6 +43,7 @@ export type AnimationClip = `animation.${string}`;
 export type VisualVector = readonly [number, number, number];
 
 export interface AnimationPlayback {
+  /** A named clip or a named visual controller. */
   readonly clip: string;
   readonly weight?: VisualNumber;
   readonly when?: AnimationPredicate;
@@ -93,6 +115,7 @@ export interface EntityMaterial {
   /** Full-bright rendering, independent of ambient light. */
   readonly emissive?: boolean;
   readonly depthWrite?: boolean;
+  readonly depthTest?: "lessEqual" | "always";
   /** Each channel supports a compiled TS expression. */
   readonly tint?: readonly [
     red: VisualNumber,
@@ -127,11 +150,23 @@ export interface EntityRendering {
 }
 
 export interface EntityClientDefinition {
+  /** Bones whose animated model cubes are available through entity.model on the server. */
+  readonly hitboxes?: readonly string[];
   readonly texture: string;
   readonly geometry: string;
+  /** Import animation aliases, effect names and client parameters from an existing asset. */
+  readonly importFrom?: `imports/${string}.json`;
   /** Imported native material identifier. New projects can use render.material. */
   readonly material?: string;
   readonly renderController?: string;
+  /** Shared animation clips authored in TypeScript. Names can be used directly by actions. */
+  /** Named client-side quantities shared by imported animation expressions. */
+  /** Map effects referenced by imported clip files to portable resource identifiers. */
+  readonly effects?: Readonly<Record<string, AnimationEffect>>;
+  readonly parameters?: Readonly<Record<string, VisualNumber>>;
+  readonly clips?: Readonly<Record<string, MotionClip>>;
+  /** Independent visual state machines. Refer to their names in play to nest machines or bind actions. */
+  readonly controllers?: Readonly<Record<string, AnimationController>>;
   readonly animations?: Readonly<Record<string, AnimationClip | `controller.animation.${string}`>>;
   /** Legacy Bedrock playback aliases and weight expressions. */
   readonly animate?: (string | Record<string, string>)[];

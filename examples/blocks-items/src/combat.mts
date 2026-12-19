@@ -58,6 +58,22 @@ export const frostShard = defineProjectile({
   speed: 1.8,
   gravity: 0.04,
 });
+
+export const recallWand = defineItem({
+  id: "recall_wand",
+  displayName: "Recall Wand",
+  texture: "textures/item/wand",
+  cooldown: 80,
+  onUse(_self, caster) {
+    caster.run(async player => {
+      const snapshot = player.motion.capture();
+      player.sendMessage("Return in three seconds");
+      await player.waitTicks(60);
+      if (player.isAlive) player.motion.restore(snapshot);
+    }, { channel: "recall" });
+  },
+});
+
 export const airborneGuard = defineEntity({
   id: "airborne_guard",
   health: 30,

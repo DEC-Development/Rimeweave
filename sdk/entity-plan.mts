@@ -10,7 +10,7 @@ export interface EntityPlan extends EntityProperties {
   /** Native sources routed to named events in this definition. */
   triggers?: { hurt?: string; interact?: string };
   /** Called once for each loaded instance. The SDK owns attachment and cleanup. */
-  controller?: (entity: Entity) => EntityController;
+  controller?: (entity: Entity, resources: import("./scope.mts").EntityResources) => EntityController;
   /** Shared model, animation controller, locators, and materials. */
   client?: EntityClientDefinition;
 }

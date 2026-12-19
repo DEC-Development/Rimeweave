@@ -20,9 +20,9 @@ export const emptyContent: ContentDefinitions = { blocks: [], items: [] };
 export function javaContentSources(
   c: Config,
   content: ContentDefinitions,
-  target: "fabric" | "neoforge",
+  target: "fabric" | "neoforge" | "forge",
 ) {
-  const neo = target === "neoforge",
+  const neo = target !== "fabric",
     pkg = "rimeweave.mod_" + c.id;
   const fields: string[] = [],
     classes: string[] = [],
@@ -90,7 +90,7 @@ export function javaContentSources(
   }
   const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
   for (const [index, item] of content.items.entries()) {
-    const generated = javaItemSource(c.id, item, index, neo,c.mode==="runtime");
+    const generated = javaItemSource(c.id, item, index, neo,c.mode==="runtime",target==="forge");
     const tool=toolProfile(item);
     const entries = item.equipment||item.ranged||item.throwable||tool?.kind==="sword" ? equipmentEntries : tool ? toolEntries : item.food ? foodEntries : itemEntries;
     entries.push("ITEM_" + index + (neo ? ".get()" : ""));

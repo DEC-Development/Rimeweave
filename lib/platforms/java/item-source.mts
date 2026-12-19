@@ -22,6 +22,7 @@ export function javaItemSource(
   index: number,
   neo: boolean,
   runtime = false,
+  forge = false,
 ) {
   const cls = "CustomItem" + index;
   const tool = toolProfile(item),
@@ -154,6 +155,8 @@ export function javaItemSource(
     );
   }
   const methods: string[] = [];
+  if (forge && armor?.geometry)
+    methods.push(`@Override public void initializeClient(java.util.function.Consumer<net.minecraftforge.client.extensions.common.IClientItemExtensions> consumer){consumer.accept(ContentArmorClient.extension${index}());}`);
   if (offhand)
     methods.push(
       "@Override public EquipmentSlot getEquipmentSlot(){return EquipmentSlot.OFFHAND;}",

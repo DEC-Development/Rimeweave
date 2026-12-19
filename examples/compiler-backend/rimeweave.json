@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "entry": "src/main.mts",
   "mode": "rules",
-  "targets": ["bedrock"],
+  "targets": ["bedrock", "forge", "levilamina"],
   "minecraft": { "bedrock": ">=1.21.50 <1.22" },
   "compilerModules": ["./compilers/bedrock.mts"]
 }

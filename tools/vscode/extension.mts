@@ -38,7 +38,7 @@ export function activate(context: vscode.ExtensionContext) {
     return remember("javaRoot", chosen[0].fsPath);
   }
   context.subscriptions.push(vscode.commands.registerCommand("rimeweave.javaRoot", gameRoot));
-  for (const target of ["fabric", "neoforge"] as const) context.subscriptions.push(vscode.commands.registerCommand("rimeweave." + target + "Profile", async () => {
+  for (const target of ["fabric", "neoforge", "forge"] as const) context.subscriptions.push(vscode.commands.registerCommand("rimeweave." + target + "Profile", async () => {
     const root = await gameRoot();
     const key = target + "Profile";
     const old = settings().get<string>(key);
@@ -64,6 +64,13 @@ export function activate(context: vscode.ExtensionContext) {
     if (!selected?.[0]) throw Error("未选择 Bedrock Dedicated Server");
     await settings.update("bedrockServer",selected[0].fsPath,folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
     return selected[0].fsPath;
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("rimeweave.levilaminaServer", async () => {
+    const current = settings().get<string>("levilaminaServer");
+    if(current&&existsSync(current))return current;
+    const selected=await vscode.window.showOpenDialog({canSelectFiles:true,canSelectFolders:false,canSelectMany:false,title:"选择 LeviLamina 的 bedrock_server_mod.exe"});
+    if(!selected?.[0])throw Error("请选择 LeviLamina 修改后的服务器可执行文件");
+    return remember("levilaminaServer",selected[0].fsPath);
   }));
   context.subscriptions.push(vscode.languages.registerCodeLensProvider(
     [{language:"typescript",scheme:"file"},{language:"typescriptreact",scheme:"file"}],
@@ -162,7 +169,7 @@ export function activate(context: vscode.ExtensionContext) {
             const target =
               selectedTarget ??
               (await vscode.window.showQuickPick(
-                ["按项目配置", "fabric", "neoforge", "bedrock", "netease"],
+                ["按项目配置", "fabric", "neoforge", "forge", "bedrock", "netease", "levilamina"],
                 { title: "选择构建目标" },
               ));
             if (!target) return;

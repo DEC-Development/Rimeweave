@@ -61,10 +61,19 @@ export interface BlockEntityAccess {
   readonly inventory?: Inventory;
 }
 
+export type Sound = string | { readonly java: string; readonly bedrock: string };
+export interface SoundOptions {
+  /** Linear volume multiplier. */
+  readonly volume?: number;
+  /** Playback pitch multiplier, 1 for the original pitch. */
+  readonly pitch?: number;
+}
+
 export interface Dimension {
   readonly id: DimensionId;
   getEntities(query?: EntityQuery): Entity[];
   spawnEntity(typeId: string, position: Vector3): Entity;
+  playSound(sound: Sound, position: Vector3, options?: SoundOptions): void;
   getBlock(position: Vector3): WorldBlock | undefined;
   /** Native block storage, including registered custom containers. */
   getInventory(position: Vector3): Inventory | undefined;
@@ -110,6 +119,11 @@ export interface Rotation {
 }
 
 export interface EntityAccess {
+  readonly model?: import("./entity-model.mts").EntityModel;
+  readonly motion: {
+    capture(): import("./spatial.mts").MotionSnapshot;
+    restore(snapshot: import("./spatial.mts").MotionSnapshot): void;
+  };
   rotation: Rotation;
   lookAt(target: Vector3): void;
   readonly tags: readonly string[];
@@ -118,6 +132,7 @@ export interface EntityAccess {
   readonly position: Vector3;
   readonly dimension: Dimension;
   velocity: Vector3;
+  readonly eyePosition: Vector3;
   readonly viewDirection: Vector3;
   readonly isAlive: boolean;
   setState(state:string):void;

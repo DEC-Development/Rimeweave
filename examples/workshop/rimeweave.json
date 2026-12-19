@@ -8,6 +8,5 @@
   "targets": [
     "fabric",
     "neoforge",
-    "bedrock"
-  ]
+    "bedrock", "forge", "levilamina"]
 }

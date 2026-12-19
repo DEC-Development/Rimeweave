@@ -3,17 +3,19 @@ import { join } from "node:path";
 import type { Config } from "../project/types.mts";
 import type { Files } from "./artifacts.mts";
 import type { Target } from "../../sdk/index.mts";
+import { isJavaTarget } from "../project/config.mts";
 import { projectAssets } from "../project/assets.mts";
 import { uuid as packUuid } from "../platforms/bedrock/pack.mts";
 import { bedrockEngine } from "../platforms/bedrock/version.mts";
 
 // Resource paths are relative to the mod JAR or the behavior pack root.
 export function resources(c: Config, target: Target, files: Files) {
-  const java = target === "fabric" || target === "neoforge";
+  const java = isJavaTarget(target);
   const prefix = java ? "" : target === "bedrock" ? c.id + "_BP/" : "behavior_pack/";
   const used = new Set(Object.keys(files).map((key) => key.toLowerCase()));
-  function visit(dir: string, path: string) {
+  function visit(dir: string, path: string, sharedRoot = false) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if(sharedRoot&&entry.isDirectory()&&entry.name==="imports")continue;
       const src = join(dir, entry.name);
       if (entry.name.includes("\\") || entry.isSymbolicLink())
         throw Error("Unsupported resource " + src);
@@ -86,7 +88,7 @@ export function resources(c: Config, target: Target, files: Files) {
         throw Error("Duplicate resource pack dependency");
       manifest.dependencies.push({ uuid, version });
       files[manifestKey] = JSON.stringify(manifest, null, 2);
-      if (assets) visit(assets.root, resourcePrefix);
+      if (assets) visit(assets.root, resourcePrefix,!assets.legacy);
       if (!existingManifest) files[resourcePrefix + "manifest.json"] = JSON.stringify(rp, null, 2);
     }
   }

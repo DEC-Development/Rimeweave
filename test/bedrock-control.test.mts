@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createConnection, createServer } from "node:net";
@@ -127,6 +127,8 @@ test(
         process.platform === "win32" ? "bedrock_server.exe" : "bedrock_server",
       );
       copyFileSync(process.execPath, program);
+      mkdirSync(join(template, "behavior_packs", "server_library"), { recursive: true });
+      writeFileSync(join(template, "behavior_packs", "server_library", "manifest.json"), "{}");
       const preload = join(root, "fake-server.cjs");
       writeFileSync(
         preload,
@@ -140,6 +142,7 @@ test(
       await new Promise<void>((ok) => listener.close(() => ok()));
       const manifest = JSON.stringify({
         header: { uuid: "af0b2e43-84ec-4a32-8eee-708132c11907", version: [1, 0, 0] },
+        dependencies: [{ module_name: "@minecraft/server", version: "1.16.0" }],
       });
       writeFileSync(
         join(dist, "sample-1.0.0-bedrock.mcaddon"),
@@ -175,6 +178,10 @@ test(
         }, 15000);
       });
       const exit = new Promise<number | null>((ok) => child.once("exit", (code) => ok(code)));
+      const debugDirectory = join(project, ".rimeweave/bedrock-debug");
+      const serverDirectory = join(debugDirectory, readdirSync(debugDirectory).find(name => name.startsWith("server-"))!);
+      assert.ok(existsSync(join(serverDirectory, "behavior_packs/server_library/manifest.json")));
+      assert.deepEqual(JSON.parse(readFileSync(join(serverDirectory, "config/default/permissions.json"), "utf8")).allowed_modules, ["@minecraft/server"]);
       assert.equal(await stopBedrockDebug(project), true);
       assert.equal(await exit, 0);
       assert.equal(existsSync(join(project, ".rimeweave/bedrock-debug/control.json")), false);

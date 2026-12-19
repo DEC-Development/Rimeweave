@@ -11,7 +11,7 @@ public final class InspectorTcpBridge implements AutoCloseable {
   private final PrintWriter writer;
   public InspectorTcpBridge(V8Runtime runtime,int port) throws Exception {
     socket=new Socket();
-    socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(),port),5000);
+    socket.connect(new InetSocketAddress("127.0.0.1",port),5000);
     writer=new PrintWriter(new OutputStreamWriter(socket.getOutputStream(),StandardCharsets.UTF_8),true);
     inspector=runtime.createV8Inspector("rimeweave",true);
     inspector.addListeners(new IV8InspectorListener(){

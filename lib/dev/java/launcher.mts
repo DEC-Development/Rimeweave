@@ -14,7 +14,7 @@ import { join, resolve, delimiter, basename } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 
 export interface JavaGameLaunch {
-  target: "fabric" | "neoforge";
+  target: "fabric" | "neoforge" | "forge";
   minecraftRoot: string;
   versionId: string;
   projectRoot: string;
@@ -39,7 +39,8 @@ export function launchJavaGame(options: JavaGameLaunch) {
     /[\\/:\0]/.test(options.versionId)
   )
     throw Error("Invalid version profile name");
-  if (options.target !== "fabric" && options.target !== "neoforge") throw Error("Invalid target");
+  if (options.target !== "fabric" && options.target !== "neoforge" && options.target !== "forge")
+    throw Error("Invalid target");
   if (
     options.world &&
     (basename(options.world) !== options.world ||
@@ -51,13 +52,28 @@ export function launchJavaGame(options: JavaGameLaunch) {
     throw Error("Invalid debug port");
   const mc = resolve(options.minecraftRoot),
     vd = join(mc, "versions", options.versionId);
-  const meta = JSON.parse(
-    readFileSync(join(vd, options.versionId + ".json"), "utf8").replace(/^\uFEFF/, ""),
-  );
-  if (meta.inheritsFrom)
-    throw Error(
-      "Inherited launcher profiles are not yet supported; select a fully resolved profile",
+  const seen = new Set<string>();
+  function profile(id: string): any {
+    if (!id || id === "." || id === ".." || /[\\/:\0]/.test(id) || seen.has(id))
+      throw Error("Invalid inherited version profile: " + id);
+    seen.add(id);
+    const own = JSON.parse(
+      readFileSync(join(mc, "versions", id, id + ".json"), "utf8").replace(/^\uFEFF/, ""),
     );
+    if (!own.inheritsFrom) return { ...own, clientId: own.jar ?? id };
+    const parent = profile(own.inheritsFrom);
+    return {
+      ...parent,
+      ...own,
+      clientId: own.jar ?? parent.clientId,
+      libraries: [...parent.libraries, ...(own.libraries ?? [])],
+      arguments: {
+        game: [...(parent.arguments?.game ?? []), ...(own.arguments?.game ?? [])],
+        jvm: [...(parent.arguments?.jvm ?? []), ...(own.arguments?.jvm ?? [])],
+      },
+    };
+  }
+  const meta = profile(options.versionId);
   if (
     typeof meta.mainClass !== "string" ||
     !Array.isArray(meta.libraries) ||
@@ -67,9 +83,20 @@ export function launchJavaGame(options: JavaGameLaunch) {
   const profileMatches =
     options.target === "fabric"
       ? meta.mainClass.includes("fabricmc")
-      : meta.libraries.some((x: { name?: string }) => x.name?.startsWith("net.neoforged:"));
+      : meta.libraries.some((x: { name?: string }) =>
+          x.name?.startsWith(
+            options.target === "forge" ? "net.minecraftforge:forge:" : "net.neoforged:",
+          ),
+        );
   if (!profileMatches) throw Error("Installed profile does not match " + options.target);
-  const client = join(vd, options.versionId + ".jar");
+  if (
+    typeof meta.clientId !== "string" ||
+    meta.clientId === "." ||
+    meta.clientId === ".." ||
+    /[\\/:\0]/.test(meta.clientId)
+  )
+    throw Error("Invalid client version name");
+  const client = join(mc, "versions", meta.clientId, meta.clientId + ".jar");
   if (!existsSync(client)) throw Error("Missing profile client JAR: " + client);
   const jarEntries = unzipSync(readFileSync(client), { filter: (f) => f.name === "version.json" });
   if (!jarEntries["version.json"]) throw Error("Missing Minecraft version.json in client JAR");
@@ -127,10 +154,12 @@ export function launchJavaGame(options: JavaGameLaunch) {
     if (info.isDirectory()) for (const name of readdirSync(path)) safeTree(join(path, name));
   }
   safeTree(join(dir, "natives"));
-  const installedNatives = join(vd, options.versionId + "-natives");
-  if (!existsSync(installedNatives))
-    throw Error("Selected profile does not include an extracted natives directory");
-  cpSync(installedNatives, join(dir, "natives"), { recursive: true });
+  const native = safeDir(dir, "natives");
+  const installedNatives = [
+    join(vd, options.versionId + "-natives"),
+    join(mc, "versions", meta.clientId, meta.clientId + "-natives"),
+  ].find(existsSync);
+  if (installedNatives) cpSync(installedNatives, native, { recursive: true });
   const modDestination = join(mods, options.modId + ".jar");
   safeFile(modDestination);
   copyFileSync(options.modJar, modDestination);
@@ -149,12 +178,11 @@ export function launchJavaGame(options: JavaGameLaunch) {
         : process.platform === "linux"
           ? "linux"
           : "unknown";
-  const selected = new Map<string, string>();
-  for (const lib of meta.libraries) {
-    let allow = !lib.rules;
-    for (const rule of lib.rules ?? []) {
+  function allowed(rules: any[] | undefined) {
+    let allow = !rules;
+    for (const rule of rules ?? []) {
       const osRule = rule.os ?? {};
-      if (rule.features && Object.keys(rule.features).length) continue;
+      if (rule.features && Object.values(rule.features).some(Boolean)) continue;
       if (osRule.name && osRule.name !== os) continue;
       if (
         osRule.arch &&
@@ -164,7 +192,11 @@ export function launchJavaGame(options: JavaGameLaunch) {
       if (osRule.version) throw Error("Version-specific launcher rules are not supported");
       allow = rule.action === "allow";
     }
-    if (!allow) continue;
+    return allow;
+  }
+  const selected = new Map<string, string>();
+  for (const lib of meta.libraries) {
+    if (!allowed(lib.rules)) continue;
     const parts = String(lib.name).split(":");
     const p =
       lib.downloads?.artifact?.path ??
@@ -185,6 +217,19 @@ export function launchJavaGame(options: JavaGameLaunch) {
     const file = join(mc, "libraries", p);
     if (!existsSync(file)) throw Error("Missing library " + file);
     selected.set(parts[0] + ":" + parts[1] + ":" + (parts[3] ?? ""), file);
+    if (!installedNatives && lib.natives?.[os]) {
+      const classifier = lib.natives[os].replace("${arch}", process.arch === "ia32" ? "32" : "64");
+      const archive = lib.downloads?.classifiers?.[classifier]?.path;
+      if (archive) {
+        const entries = unzipSync(readFileSync(join(mc, "libraries", archive)));
+        for (const [name, bytes] of Object.entries(entries)) {
+          if (!/\.(dll|so|dylib)$/i.test(name)) continue;
+          const destination = join(native, basename(name));
+          safeFile(destination);
+          writeFileSync(destination, bytes);
+        }
+      }
+    }
   }
   const values: Record<string, string> = {
     auth_player_name: "RimeTest",
@@ -198,17 +243,40 @@ export function launchJavaGame(options: JavaGameLaunch) {
     auth_xuid: "0",
     user_type: "legacy",
     version_type: "RimeweaveDev",
+    library_directory: join(mc, "libraries"),
+    classpath_separator: delimiter,
+    classpath: [...selected.values(), client].join(delimiter),
+    natives_directory: native,
+    launcher_name: "rimeweave",
+    launcher_version: "1",
   };
-  const gameArgs: string[] = meta.arguments.game
-    .filter((v: unknown) => typeof v === "string")
-    .map((arg: string) =>
-      arg.replace(/\$\{([^}]+)\}/g, (_, key: string) => {
-        if (!(key in values)) throw Error("Unsupported game argument " + key);
-        return values[key];
-      }),
-    );
+  function expand(argumentsList: any[]): string[] {
+    return argumentsList
+      .flatMap((arg) =>
+        typeof arg === "string"
+          ? [arg]
+          : allowed(arg.rules)
+            ? Array.isArray(arg.value)
+              ? arg.value
+              : [arg.value]
+            : [],
+      )
+      .map((arg: string) =>
+        arg.replace(/\$\{([^}]+)\}/g, (_, key: string) => {
+          if (!(key in values)) throw Error("Unsupported game argument " + key);
+          return values[key];
+        }),
+      );
+  }
+  const gameArgs = expand(meta.arguments.game);
   if (options.world) gameArgs.push("--quickPlaySingleplayer", options.world);
-  const native = join(dir, "natives");
+  const jvmArgs = expand(meta.arguments.jvm ?? []);
+  if (
+    !jvmArgs.includes("-cp") &&
+    !jvmArgs.includes("-classpath") &&
+    !jvmArgs.includes("--class-path")
+  )
+    jvmArgs.push("-cp", values.classpath);
   const args = [
     "-Xmx2G",
     `-Drimeweave.debug.modid=${options.modId}`,
@@ -220,8 +288,7 @@ export function launchJavaGame(options: JavaGameLaunch) {
     `-Dio.netty.native.workdir=${native}`,
     "-Dminecraft.launcher.brand=rimeweave",
     "-Dminecraft.launcher.version=1",
-    "-cp",
-    [...selected.values(), client].join(delimiter),
+    ...jvmArgs,
     meta.mainClass,
     ...gameArgs,
   ];

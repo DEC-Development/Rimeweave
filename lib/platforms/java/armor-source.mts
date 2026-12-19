@@ -10,7 +10,7 @@ const partNames = ["head", "hat", "body", "right_arm", "left_arm", "right_leg", 
 export function javaArmorClient(
   c: Config,
   content: ContentDefinitions,
-  target: "fabric" | "neoforge",
+  target: "fabric" | "neoforge" | "forge",
 ): string | undefined {
   const neo = target === "neoforge",
     builders: string[] = [],
@@ -44,7 +44,12 @@ export function javaArmorClient(
       return new HumanoidModel<>(LayerDefinition.create(mesh,${geometry.description.texture_width},${geometry.description.texture_height}).bakeRoot());
     }`);
     const field = "ContentInit.ITEM_" + index;
-    if (neo)
+    if (target === "forge")
+      registrations.push(`public static IClientItemExtensions extension${index}(){return new IClientItemExtensions(){
+      private HumanoidModel<LivingEntity> model;
+      @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){if(model==null)model=${method}();return model;}
+    };}`);
+    else if (neo)
       registrations.push(`event.registerItem(new IClientItemExtensions(){
       private final HumanoidModel<LivingEntity> model=${method}();
       @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){return model;}
@@ -67,10 +72,10 @@ export function javaArmorClient(
     }
   }
   if (!builders.length) return;
-  const loader = neo
+  const loader = target === "forge" ? "import net.minecraftforge.client.extensions.common.IClientItemExtensions;" : neo
     ? "import net.neoforged.bus.api.IEventBus;import net.neoforged.neoforge.client.extensions.common.*;"
     : "import net.fabricmc.fabric.api.client.rendering.v1.ArmorRenderer;import com.mojang.blaze3d.vertex.PoseStack;import net.minecraft.client.renderer.MultiBufferSource;";
-  const registration = neo
+  const registration = target === "forge" ? registrations.join("\n") : neo
     ? `public static void register(IEventBus bus){bus.addListener(ContentArmorClient::extensions);}public static void extensions(RegisterClientExtensionsEvent event){${registrations.join("\n")}}`
     : `public static void register(){${registrations.join("\n")}}`;
   return `package rimeweave.mod_${c.id};

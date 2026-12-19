@@ -81,14 +81,19 @@ export function javaEntitySource(
   public String rimeweaveAction(String channel){return switch(channel){${channels.map((name,index)=>`case "${name}" -> entityData.get(RW_ACTION_${index});`).join("")}default->"idle";};}
   public long rimeweaveActionAge(String channel){return Math.max(0L,level().getGameTime()-switch(channel){${channels.map((name,index)=>`case "${name}" -> entityData.get(RW_ACTION_SINCE_${index});`).join("")}default->level().getGameTime();});}
   ` : 'public String rimeweaveAction(String channel){return "idle";} public long rimeweaveActionAge(String channel){return 0L;}';
+  const targetData=e.client?`private static final EntityDataAccessor<Integer> RW_VISUAL_TARGET=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.INT);
+  @Override public void setTarget(LivingEntity target){super.setTarget(target);if(!level().isClientSide){LivingEntity actual=super.getTarget();entityData.set(RW_VISUAL_TARGET,actual==null?-1:actual.getId());}}
+  @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}`:"";
+  const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);":"";
   const stateCode = machine
     ? `
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
   private static final EntityDataAccessor<Long> RW_STATE_START=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.LONG);
   ${trackFields}
+  ${targetData}
   private int rimeweaveTimer;
   ${timelineSource}
-  @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(RW_STATE,"${initial}");builder.define(RW_STATE_START,0L);${trackDefaults}}
+  @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(RW_STATE,"${initial}");builder.define(RW_STATE_START,0L);${targetDefault}${trackDefaults}}
   public String rimeweaveState(){return entityData.get(RW_STATE);}
   public long rimeweaveStateAge(){return Math.max(0L,level().getGameTime()-entityData.get(RW_STATE_START));}
   private void rimeweaveSetState(String state){
@@ -116,7 +121,7 @@ export function javaEntitySource(
   }
   @Override protected void registerGoals(){rimeweaveGoals("${initial}");}
   `
-    : `public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${javaGoals(e.behaviors ?? [],e.navigation)}}`;
+    : `${targetData}${e.client?`@Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);${targetDefault}}`:""}public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${javaGoals(e.behaviors ?? [],e.navigation)}}`;
   const parent = e.breeding ? "net.minecraft.world.entity.animal.Animal" : "PathfinderMob";
   const breeding = e.breeding
     ? `@Override public boolean isFood(net.minecraft.world.item.ItemStack stack){return ${foodPredicate(e.breeding.foods)};}
@@ -138,7 +143,7 @@ export function javaEntitySource(
     @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
     @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player,net.minecraft.world.phys.Vec3 input){return new net.minecraft.world.phys.Vec3(player.xxa,0,player.zza);}
     @Override protected float getRiddenSpeed(Player player){return (float)getAttributeValue(Attributes.MOVEMENT_SPEED);}`:""}`:"";
-  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${hasRanged?"implements net.minecraft.world.entity.monster.RangedAttackMob":""}{
+  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${e.client?.hitboxes ? "implements rimeweave.mod_"+namespace+".GameAccess.Animated"+(hasRanged?", net.minecraft.world.entity.monster.RangedAttackMob":"") : hasRanged?"implements net.minecraft.world.entity.monster.RangedAttackMob":""}{
   ${javaGoalWrapper}
   ${javaGoalExtras([...e.behaviors??[],...states.flatMap(state=>state.behaviors)],namespace)}
   private ArrayList<Goal> rimeweaveOwnedGoals;

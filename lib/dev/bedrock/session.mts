@@ -38,17 +38,27 @@ function hashFile(path: string) {
 }
 
 /** Create a project-owned dedicated server installation and install the built add-on. */
-export function prepareBedrockDebug(c: Config, executable: string, port = 19144) {
+export function prepareBedrockDebug(
+  c: Config,
+  executable: string,
+  port = 19144,
+  artifactPath?: string,
+) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid debug port");
+  const levi = c.targets.includes("levilamina");
+  if (levi && c.levilaminaRuntime === "node")
+    throw Error("Select levilaminaRuntime: script-api for the Minecraft script debugger");
   const serverExecutable = resolve(executable);
   if (
-    !/^(bedrock_server|bedrock_server.exe)$/i.test(basename(serverExecutable)) ||
+    !(levi ? /^bedrock_server_mod\.exe$/i : /^(bedrock_server|bedrock_server.exe)$/i).test(
+      basename(serverExecutable),
+    ) ||
     !existsSync(serverExecutable)
   )
     throw Error("Expected an existing Bedrock Dedicated Server executable");
   const template = dirname(serverExecutable);
   const selectedHash = hashFile(serverExecutable);
-  const debug = join(c.root, ".rimeweave", "bedrock-debug");
+  const debug = join(c.root, ".rimeweave", levi ? "levilamina-debug" : "bedrock-debug");
   // Each server release owns a separate test world. Upgrading does not alter
   // or delete the old world's files.
   const server = join(debug, "server-" + selectedHash.slice(0, 20));
@@ -73,6 +83,28 @@ export function prepareBedrockDebug(c: Config, executable: string, port = 19144)
         files.push(item.name);
     }
     const directories = ["definitions", "treatments"];
+    if (levi) {
+      files.push("bedrock_runtime_data");
+      for (const name of [
+        "LeviLamina",
+        "LegacyMoney",
+        "LegacyRemoteCall",
+        "legacy-script-engine-nodejs",
+      ]) {
+        const src = join(template, "plugins", name);
+        if (!existsSync(join(src, "manifest.json")))
+          throw Error("Missing LeviLamina development dependency: " + name);
+        cpSync(src, join(server, "plugins", name), {
+          recursive: true,
+          filter: (path) => {
+            const parts = relative(src, path).split(sep);
+            return !parts.some((part) =>
+              ["data", "config", "logs", "worlds"].includes(part.toLowerCase()),
+            );
+          },
+        });
+      }
+    }
     for (const name of [...files, ...directories]) {
       const src = join(template, name),
         dest = join(server, name);
@@ -129,8 +161,36 @@ export function prepareBedrockDebug(c: Config, executable: string, port = 19144)
         JSON.stringify({ ...owner, executable: basename(serverExecutable), sha256: selectedHash }),
       );
   }
-  const artifact = join(c.root, "dist", `${c.id}-${c.version}-bedrock.mcaddon`);
-  const archive = readFileSync(artifact);
+  // BDS resolves native script modules through its bundled server library packs.
+  for (const name of ["server_library", "server_ui_library", "server_editor_library"]) {
+    const src = join(template, "behavior_packs", name);
+    const destination = join(server, "behavior_packs", name);
+    if (existsSync(src) && !existsSync(destination)) cpSync(src, destination, { recursive: true });
+  }
+  const artifact =
+    artifactPath ??
+    join(c.root, "dist", `${c.id}-${c.version}-${levi ? "levilamina.zip" : "bedrock.mcaddon"}`);
+  const outer = unzipSync(readFileSync(artifact));
+  const archive = levi ? outer[c.id + ".mcaddon"] : readFileSync(artifact);
+  if (!archive) throw Error("Missing LeviLamina companion Addon");
+  if (levi) {
+    const prefix = "plugins/" + c.id + "/";
+    const runtime = JSON.parse(strFromU8(outer[prefix + "rimeweave-runtime.json"]));
+    if (runtime.engine !== "script-api")
+      throw Error("Project was not compiled for the Script API debugger");
+    for (const [name, bytes] of Object.entries(outer)) {
+      if (!name.startsWith(prefix) || name.endsWith("/")) continue;
+      const rest = name.slice(prefix.length);
+      if (
+        rest.split("/").some((part) => !part || part === ".." || part === ".") ||
+        rest.includes("\\")
+      )
+        throw Error("Unsafe LeviLamina plugin entry");
+      const destination = join(server, prefix, ...rest.split("/"));
+      mkdirSync(dirname(destination), { recursive: true });
+      writeFileSync(destination, bytes);
+    }
+  }
   const entries = unzipSync(archive);
   const digest = createHash("sha256").update(archive).digest("hex").slice(0, 16);
   const bpPrefix = c.id + "_BP/",
@@ -185,6 +245,29 @@ export function prepareBedrockDebug(c: Config, executable: string, port = 19144)
   }
   const bp = deploy(bpPrefix, "behavior_packs");
   if (!bp) throw Error("Missing behavior pack in " + artifact);
+  const manifest = JSON.parse(strFromU8(entries[bpPrefix + "manifest.json"]));
+  const scriptPermissions = join(server, "config", "default");
+  mkdirSync(scriptPermissions, { recursive: true });
+  const permissionFile = join(scriptPermissions, "permissions.json");
+  const permissions = existsSync(permissionFile)
+    ? JSON.parse(readFileSync(permissionFile, "utf8"))
+    : {};
+  const requiredModules = (manifest.dependencies ?? [])
+    .map((dependency: { module_name?: string }) => dependency.module_name)
+    .filter((name: unknown) => typeof name === "string" && name.startsWith("@minecraft/"));
+  writeFileSync(
+    permissionFile,
+    JSON.stringify(
+      {
+        ...permissions,
+        allowed_modules: [...new Set([...(permissions.allowed_modules ?? []), ...requiredModules])],
+      },
+      null,
+      2,
+    ),
+  );
+  if (!existsSync(join(server, "allowlist.json")))
+    writeFileSync(join(server, "allowlist.json"), "[]");
   const rp = deploy(rpPrefix, "resource_packs");
   const world = join(server, "worlds", WORLD);
   mkdirSync(world, { recursive: true });
@@ -201,6 +284,11 @@ export function prepareBedrockDebug(c: Config, executable: string, port = 19144)
     "script-debugger-auto-attach": "listen",
     "script-debugger-auto-attach-timeout": "120",
   };
+  if (levi) {
+    updates["server-port"] = String(port === 19146 ? 19148 : 19146);
+    updates["server-portv6"] = String(port === 19147 ? 19149 : 19147);
+    updates["enable-lan-visibility"] = "false";
+  }
   const lines = current
     .split(/\r?\n/)
     .filter((line) => !Object.keys(updates).some((key) => line.startsWith(key + "=")));
@@ -214,27 +302,32 @@ export async function runBedrockDebug(
   c: Config,
   executable: string,
   port = 19144,
-  options: { startupTimeoutMs?: number } = {},
+  options: { startupTimeoutMs?: number; artifact?: string } = {},
 ) {
+  const target = c.targets.includes("levilamina") ? "levilamina" : "bedrock";
   let child: ChildProcessWithoutNullStreams | undefined;
   let stopped: Promise<void> | undefined;
-  const control = await createBedrockControl(c.root, async () => {
-    if (!child || !stopped) throw Error("Bedrock server is still starting");
-    if (child.exitCode === null && child.signalCode === null) child.stdin.write("stop\n");
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([
-        stopped,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(Error("Server stop timed out")), 15000);
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  });
+  const control = await createBedrockControl(
+    c.root,
+    async () => {
+      if (!child || !stopped) throw Error("Bedrock server is still starting");
+      if (child.exitCode === null && child.signalCode === null) child.stdin.write("stop\n");
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          stopped,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(Error("Server stop timed out")), 15000);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    },
+    target,
+  );
   try {
-    const env = prepareBedrockDebug(c, executable, port);
+    const env = prepareBedrockDebug(c, executable, port, options.artifact);
     await new Promise<void>((resolvePromise, reject) => {
       const test = createServer();
       test.once("error", () => reject(Error(`Debug port ${port} is already in use`)));
@@ -257,8 +350,26 @@ export async function runBedrockDebug(
         ready = false,
         startupError: Error | undefined,
         attempt: NodeJS.Timeout | undefined;
-      proc.stdout.on("data", (chunk) => process.stdout.write(chunk));
-      proc.stderr.on("data", (chunk) => process.stderr.write(chunk));
+      let startupLog = "";
+      function markReady() {
+        if (done || ready) return;
+        ready = true;
+        if (attempt) clearTimeout(attempt);
+        console.log(
+          target === "levilamina"
+            ? "RIMEWEAVE_LEVILAMINA_DEBUG_READY"
+            : "RIMEWEAVE_BEDROCK_DEBUG_READY",
+        );
+      }
+      function logOutput(chunk: Buffer, stream: NodeJS.WriteStream) {
+        stream.write(chunk);
+        if (ready) return;
+        startupLog = (startupLog + chunk.toString()).slice(-4096);
+        // On Windows a second bind can succeed even while BDS is listening.
+        if (/Debugger auto-attach (?:waiting|did not connect)/i.test(startupLog)) markReady();
+      }
+      proc.stdout.on("data", (chunk) => logOutput(chunk, process.stdout));
+      proc.stderr.on("data", (chunk) => logOutput(chunk, process.stderr));
       proc.once("error", (error) => {
         done = true;
         if (attempt) clearTimeout(attempt);
@@ -289,8 +400,7 @@ export async function runBedrockDebug(
             proc.stdin.write("stop\n");
             return;
           }
-          ready = true;
-          console.log("RIMEWEAVE_BEDROCK_DEBUG_READY");
+          markReady();
         });
         probe.listen(port, "127.0.0.1", () =>
           probe.close(() => {

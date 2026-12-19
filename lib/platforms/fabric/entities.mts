@@ -1,3 +1,4 @@
+import { javaPlayerMotionSources } from "../java/player-motion.mts";
 import { java1211 } from "../java/versions/1.21.1.mts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -30,7 +31,7 @@ import {
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
 export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
   if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
-  const gameSource=c.mode==="runtime"?javaGameSource(c.id):undefined;
+  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
@@ -43,6 +44,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
+  const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
   const hudSources=hud?javaHudSources(c,"fabric"):undefined;
   const containerSources=javaContainerSources(c,content,false);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
@@ -65,6 +67,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
+        playerMotion,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
@@ -111,6 +114,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         version: "1.0.0",
         environment: "*",
         entrypoints: { main: [pkg + ".EntityInit"], client: [pkg + ".EntityClient"] },
+        ...(playerMotion?{mixins:[playerMotion.mixinName]}:{}),
         depends: {
           fabricloader: ">=" + java1211.fabric.loader,
           minecraft: java1211.minecraft,
@@ -127,6 +131,15 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
     writeFileSync(join(bridge,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
+    if(playerMotion){
+      const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});
+      writeFileSync(join(bridge,"PlayerMotionPackets.java"),playerMotion.packet);
+      writeFileSync(join(clientBridge,"PlayerMotionClient.java"),playerMotion.client);
+      writeFileSync(join(clientBridge,"PlayerMotionModelMixin.java"),playerMotion.modelMixin);
+      writeFileSync(join(clientBridge,"PlayerMotionHandMixin.java"),playerMotion.handMixin);
+      writeFileSync(join(clientBridge,"PlayerMotionItemMixin.java"),playerMotion.itemMixin);
+      writeFileSync(join(dir,"src","main","resources",playerMotion.mixinName),playerMotion.mixin);
+    }
     if(hudSources){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(bridge,"HudPackets.java"),hudSources.common);writeFileSync(join(clientBridge,"HudClient.java"),hudSources.client);}
     if(containerSources||uiMotion){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});if(containerSources){writeFileSync(join(bridge,"ContainerMenus.java"),containerSources.common);writeFileSync(join(clientBridge,"ContainerClient.java"),containerSources.client);}if(uiMotion)writeFileSync(join(clientBridge,"UiMotion.java"),uiMotion);}
     if(projectileClient){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(clientBridge,"ProjectileClient.java"),projectileClient);}
@@ -163,11 +176,11 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     }
     writeFileSync(
       join(main, "EntityInit.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${hudSources ? `rimeweave.mod_${c.id}.HudPackets.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerMenus.register();`:""}${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${hudSources ? `rimeweave.mod_${c.id}.HudPackets.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionPackets.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerMenus.register();`:""}${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
     );
     writeFileSync(
       join(client, "EntityClient.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${hudSources ? `rimeweave.mod_${c.id}.HudClient.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerClient.register();`:""}${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${projectileClient?`rimeweave.mod_${c.id}.ProjectileClient.register();`:""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${hudSources ? `rimeweave.mod_${c.id}.HudClient.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionClient.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerClient.register();`:""}${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${projectileClient?`rimeweave.mod_${c.id}.ProjectileClient.register();`:""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
     );
     const args = [
       "-classpath",
@@ -193,6 +206,8 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         name === "rimeweave/mod_" + c.id + "/RWBlockData.class" ||
         name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/PlayerMotion") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/mixin/PlayerMotion") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Container") ||
         name.startsWith("rimeweave/mod_" + c.id + "/UiMotion") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Content") ||
@@ -202,6 +217,14 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       name.endsWith(".class")
     )
       out[name] = bytes;
+  if(playerMotion){
+    const archive=unzipSync(readFileSync(artifact));
+    const entry=Object.entries(archive).find(([name,bytes])=>name.endsWith("refmap.json")&&Buffer.from(bytes).toString().includes("PlayerMotionModelMixin"));
+    if(!entry)throw Error("Fabric player motion mixin reference map is missing");
+    const unique=c.id+".player-motion.refmap.json";
+    out[unique]=entry[1];
+    out[playerMotion.mixinName]=JSON.stringify({...JSON.parse(playerMotion.mixin),refmap:unique});
+  }
   if (!out[packagePath + "/EntityInit.class"] || !out[packagePath + "/EntityClient.class"])
     throw Error("Fabric entity JAR missing generated classes");
   if (projectileClient && !out["rimeweave/mod_" + c.id + "/ProjectileClient.class"])
@@ -231,6 +254,7 @@ export function applyFabricEntities(
   metadata.entrypoints.client ??= [];
   metadata.entrypoints.client.push(`rimeweave.generated_${c.id}.EntityClient`);
   metadata.depends["fabric-api"] = ">=" + java1211.fabric.api;
+  if(content.playerAnimations?.length)metadata.mixins=[...(metadata.mixins??[]),c.id+".player-motion.mixins.json"];
   files["fabric.mod.json"] = JSON.stringify(metadata, null, 2);
   javaParticleResources(particles, files);
   javaContentResources(c,content,files);

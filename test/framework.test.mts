@@ -45,9 +45,9 @@ test("reject invalid ticks and multiline commands", () => {
     /single command/,
   );
 });
-test("four packages include entry points and executable functions", async () => {
+test("six packages include entry points and executable functions", async () => {
   const paths = await build(resolve("examples/rules"), "all", false);
-  assert.equal(paths.length, 4);
+  assert.equal(paths.length, 6);
   for (const path of paths) {
     const files = unzipSync(readFileSync(path));
     const read = (key: string) => strFromU8(files[key]);
@@ -61,10 +61,16 @@ test("four packages include entry points and executable functions", async () => 
           JSON.parse(read("fabric.mod.json")).entrypoints.main[0],
           "rimeweave.mod_winter_demo.Entry",
         );
-      else assert.match(read("META-INF/neoforge.mods.toml"), /modId="winter_demo"/);
+      else assert.match(read(path.endsWith("-forge.jar")?"META-INF/mods.toml":"META-INF/neoforge.mods.toml"), /modId="winter_demo"/);
       assert.match(read("data/minecraft/tags/function/tick.json"), /dispatch_first_seen/);
       assert.match(read("data/winter_demo/function/load.mcfunction"), /100t replace/);
       assert.match(read("data/winter_demo/function/first_seen.mcfunction"), /minecraft:snowball 3/);
+    } else if (path.endsWith("-levilamina.zip")) {
+      const manifest = JSON.parse(read("plugins/winter_demo/manifest.json"));
+      assert.equal(manifest.type, "lse-nodejs");
+      assert.match(read("plugins/winter_demo/main.js"), /mc.listen\("onTick"/);
+      const companion = unzipSync(files["winter_demo.mcaddon"]);
+      assert.match(strFromU8(companion["winter_demo_BP/functions/winter_demo/first_seen.mcfunction"]), /rawtext/);
     } else {
       const cn = path.endsWith(".zip");
       const bp = cn ? "behavior_pack/" : "winter_demo_BP/";

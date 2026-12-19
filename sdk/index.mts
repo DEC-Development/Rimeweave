@@ -1,10 +1,13 @@
+import type { PlayerAnimation } from "./motion.mts";
 import type { HudDefinition, HudState, HudPatch } from "./ui/index.mts";
-export type Target = "fabric" | "neoforge" | "bedrock" | "netease";
+export type Target = "fabric" | "neoforge" | "forge" | "bedrock" | "netease" | "levilamina";
 export type Command = string | { java: string; bedrock: string };
 export interface Player {
   message(text: string): void;
   showHud<S extends HudState>(definition: HudDefinition<S>, state?: HudPatch<NoInfer<S>>): void;
   hideHud(): void;
+  playAnimation(animation: PlayerAnimation): void;
+  stopAnimation(): void;
   give(item: string, count?: number): void;
   tag(name: string, enabled?: boolean): void;
   /** Checks the tag once before running the nested actions. */
@@ -35,6 +38,12 @@ function actions(callback: Actions): Action[] {
     },
     hideHud() {
       list.push({ op: "hideHud" });
+    },
+    playAnimation(animation) {
+      list.push({op:"playerAnimation",id:animation.id,repeat:animation.clip.repeat});
+    },
+    stopAnimation() {
+      list.push({op:"stopPlayerAnimation"});
     },
     message(text) {
       list.push({ op: "message", text });
@@ -77,6 +86,8 @@ export function defineMod(...features: Feature[]): Program {
 export type Action =
   | { op: "hud"; definition: HudDefinition; state: HudState }
   | { op: "hideHud" }
+  | { op: "playerAnimation"; id:string; repeat:"once"|"loop"|"hold" }
+  | { op: "stopPlayerAnimation" }
   | { op: "message"; text: string }
   | { op: "give"; item: string; count: number }
   | { op: "run"; command: Command }

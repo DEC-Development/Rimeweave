@@ -43,8 +43,8 @@ export function createScriptRuntime(
         if (typeof effect === "string") spawn(effect, at);
         else spawn(effect, at);
       },
-      playSound(sound) {
-        invoke("dimension.sound", { sound, dimension: self.dimension.id, position: self.position });
+      playSound(sound, options) {
+        self.dimension.playSound(sound, self.position, options);
       },
       nearbyEntities(radius, query) {
         return self.dimension.getEntities({ ...query, location: self.position, radius });
@@ -146,7 +146,7 @@ export function createScriptRuntime(
     self.raycast = (distance) => {
       const dimension = self.dimension,
         direction = self.viewDirection;
-      const origin = invoke("entity.eye", { id: self.id }) as Vector3;
+      const origin = self.eyePosition;
       const block = dimension.raycastBlock(origin, direction, distance);
       const hit =
         dimension

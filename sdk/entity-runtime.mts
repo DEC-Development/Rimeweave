@@ -1,3 +1,5 @@
+import { Scope } from "./scope.mts";
+import { attachModel } from "./entity-model.mts";
 import { bindActions, registerStaticActions } from "./entity-action-runtime.mts";
 import type { Entity, EntityController } from "./runtime.d.mts";
 import type { EntityPlan } from "./entity-plan.mts";
@@ -64,7 +66,11 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
           if (bindings.get(typeId) !== binding) break;
           instance = { entity, controller, state: entity.state };
           binding.instances.set(entity.id, instance);
-          controller.onAttach?.();
+          try { controller.onAttach?.(); }
+          catch (error) {
+            if (binding.instances.delete(entity.id)) controller.onDetach?.("dispose");
+            throw error;
+          }
         }
         if (bindings.get(typeId) !== binding) break;
         const notify = () => {
@@ -97,6 +103,12 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
   }
   return {
     currentTick: () => tickNumber,
+    resources(scope: Scope) {
+      return {
+        own: (dispose: () => void) => scope.own(dispose),
+        interval: (callback: () => void, ticks: number) => scope.interval(system, callback, ticks),
+      };
+    },
     defineStaticActions(typeId: string, definition: EntityPlan) {
       const release = registerStaticActions(typeId, definition);
       const dispose = () => { release(); disposers.delete(dispose); };
@@ -171,6 +183,7 @@ export function bindEntityDefinitions(
   namespace: string,
   definitions: EntityPlan[],
   bindings: ReturnType<typeof createEntityBindings>,
+  rig?: import("./entity-model.mts").ModelRig,
 ) {
   for (const definition of definitions) {
     bindings.defineStates(
@@ -178,7 +191,7 @@ export function bindEntityDefinitions(
       Object.keys(definition.stateMachine?.states ?? {}),
     );
     const needsCode =
-      definition.parallelActions || definition.controller ||
+      rig || definition.parallelActions || definition.controller ||
       Object.values(definition.events ?? {}).some((event) => event.run) ||
       Object.values(definition.stateMachine?.states ?? {}).some(state =>
         state.run || state.onEnter || state.onExit || state.onTick || nativeAnimationCues(state).length);
@@ -191,7 +204,10 @@ export function bindEntityDefinitions(
     bindings.bind(namespace + ":" + definition.id, (nativeEntity) => {
       const actionBinding = definition.stateMachine ? bindActions(nativeEntity, definition, bindings.currentTick) : undefined;
       const entity = actionBinding?.self ?? nativeEntity;
-      const controller = definition.controller?.(entity) ?? {};
+      const scope = new Scope();
+      const pose = rig && attachModel(entity, rig, bindings.currentTick);
+      if (pose) scope.own(pose.dispose);
+      const controller = definition.controller?.(entity, bindings.resources(scope)) ?? {};
       const states = definition.stateMachine?.states;
       const cueCallbacks = new Map(
         Object.entries(states ?? {}).flatMap(([state, definition]) =>
@@ -212,6 +228,7 @@ export function bindEntityDefinitions(
           actionBinding?.tick();
         },
         onStateChange(previous, current) {
+          pose?.change(current);
           entity.cancelAction?.("main");
           if (previous) states?.[previous]?.onExit?.(entity);
           if (current) {
@@ -224,7 +241,9 @@ export function bindEntityDefinitions(
         onEvent(eventId) {
           const cue = cueCallbacks.get(eventId);
           if (cue) {
-            cue.run(entity, { state: cue.state, tick: cue.tick });
+            const run = () => cue.run(entity, { state: cue.state, tick: cue.tick });
+            if (pose) pose.cue(cue.state, cue.tick, run);
+            else run();
             return;
           }
           const prefix = namespace + ":";
@@ -233,7 +252,11 @@ export function bindEntityDefinitions(
           controller.onEvent?.(eventId);
         },
         onDetach(reason) {
-          try { controller.onDetach?.(reason); } finally { actionBinding?.dispose(reason === "dispose"); }
+          try { controller.onDetach?.(reason); }
+          finally {
+            try { actionBinding?.dispose(reason === "dispose"); }
+            finally { scope.close(); }
+          }
         },
       };
     });

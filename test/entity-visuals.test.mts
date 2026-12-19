@@ -49,7 +49,7 @@ test("typed animation controller uses native behavior state, shared geometry and
     /state time/,
   );
   const model = javaEntityModel(c, entity, 0, particles)!;
-  assert.match(model.source, /WeakHashMap<T,Clock\[\]>/);
+  assert.match(model.source, /WeakHashMap<T,GraphNode\[\]>/);
   assert.match(model.source, /behaviorAge.applyAsLong\(entity\)/);
   assert.match(model.source, /renderOriginInverse.transformPosition\(locator/);
   assert.match(model.source, /LightTexture.FULL_BRIGHT/);
@@ -136,11 +136,14 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
     layer.part_visibility.find((part: object) => Object.hasOwn(part, "head")),
     { head: "0.0" },
   );
-  const material = json("materials/rw_sentinel.material").materials[
+  const material = json("materials/entity.material").materials[
     "winter_visuals_sentinel_rw_layer_1:entity_alphablend"
   ];
+  const table = json("materials/entity.material").materials;
+  assert.ok(table["winter_visuals_frost_guardian_rw_layer_1:entity_alphablend"]);
   assert.equal(material.blendDst, "One");
   assert.ok(material["+states"].includes("DisableDepthWrite"));
+  assert.ok(material["+states"].includes("DisableDepthTest"));
   assert.ok(material["+defines"].includes("USE_UV_ANIM"));
   assert.match(layer.color.r, /math\.sin/);
   assert.match(layer.uv_anim.offset[0], /query\.life_time/);

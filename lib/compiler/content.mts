@@ -1,3 +1,4 @@
+import type { PlayerAnimation } from "../../sdk/motion.mts";
 import type { BlockPlan, ItemPlan, ProjectilePlan } from "../../sdk/content-plan.mts";
 import { validateStatus } from "./status/validate.mts";
 import type { AttributeDefinition } from "../../sdk/attributes.mts";
@@ -20,8 +21,10 @@ import { validateContainerScreen } from "./ui/container.mts";
 import { compareVersions } from "../project/versions.mts";
 
 export interface ContentDefinitions {
+  modelRigs?: Record<string, import("../../sdk/entity-model.mts").ModelRig>;
   blocks: BlockPlan[];
   items: ItemPlan[];
+  playerAnimations?: PlayerAnimation[];
   projectiles?: ProjectilePlan[];
   recipes?: RecipeDefinition[];
   attributes?: AttributeDefinition[];
@@ -109,7 +112,7 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         throw Error("Missing or invalid block inventory icon: " + block.id);
     }
     for(const variant of block.variants??[])if(variant.texture){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
-    for(const model of [block.model,...(block.variants??[]).map(variant=>variant.model)])if(model){const geometry=loadItemGeometry(c,model);if(c.targets.some(target=>target==="fabric"||target==="neoforge"))javaItemElements(geometry,[8,0,8]);}
+    for(const model of [block.model,...(block.variants??[]).map(variant=>variant.model)])if(model){const geometry=loadItemGeometry(c,model);if(c.targets.some(target=>target==="fabric"||target==="neoforge"||target==="forge"))javaItemElements(geometry,[8,0,8]);}
     if(c.targets.includes("netease")&&(block.states||block.variants||block.events?.onRandomTick||block.events?.onTick))throw Error("Block state permutations and TS ticks require a newer NetEase backend: "+block.id);
     if(c.targets.includes("netease")&&block.container?.loot)throw Error("Container loot initialization is unavailable on the current NetEase backend: "+block.id);
     if(c.targets.includes("netease")&&block.blockEntity&&(block.container||Object.keys(block.blockEntity.initialData??{}).length))throw Error("Block entity initial data is unavailable on the current NetEase backend: "+block.id);
@@ -131,7 +134,7 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       throw Error("Invalid block light: " + block.id);
     if (block.dropsSelf !== undefined && typeof block.dropsSelf !== "boolean")
       throw Error("Invalid block drops: " + block.id);
-    if (block.events?.afterBreak && c.targets.includes("neoforge"))
+    if (block.events?.afterBreak && (c.targets.includes("neoforge")||c.targets.includes("forge")))
       throw Error("afterBreak is unavailable on NeoForge: " + block.id);
   }
   for (const item of definitions.items) {
@@ -277,7 +280,7 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         requireTexture(gear.texture);
         if (gear.geometry) {
           const geometry = loadItemGeometry(c, { geometry: gear.geometry });
-          if (c.targets.some((target) => target === "fabric" || target === "neoforge"))
+          if (c.targets.some((target) => target === "fabric" || target === "neoforge" || target === "forge"))
             javaArmorMesh(geometry, gear.slot);
         }
         if (!Number.isInteger(gear.protection) || gear.protection < 0 || gear.protection > 20)
@@ -315,11 +318,11 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (item.model) {
       if (item.model.texture) requireTexture(item.model.texture);
       const geometry = loadItemGeometry(c, item.model);
-      if (c.targets.some((target) => target === "fabric" || target === "neoforge"))
+      if (c.targets.some((target) => target === "fabric" || target === "neoforge" || target === "forge"))
         javaItemElements(geometry);
     }
   }
   validateRecipes(c,definitions);
   validateStatus(c,definitions);
-  return { blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
+  return { playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

@@ -93,7 +93,7 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
+      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev | levilamina-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge|forge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
     );
   if (extra.length) throw Error("Unexpected arguments");
   if (values.agent) process.env.RIMEWEAVE_AGENT = agentChoice(values.agent);
@@ -125,23 +125,27 @@ async function main() {
     case "create":
       if (!arg) throw Error("Missing directory");
       return create(resolve(arg), values.id, values.rules, values.design);
-    case "bedrock-dev": {
+    case "bedrock-dev":
+    case "levilamina-dev": {
       if (!values.server) throw Error("Set --server to the Bedrock Dedicated Server executable");
-      const c = config(root, "bedrock");
+      const target=cmd==="levilamina-dev"?"levilamina":"bedrock";
+      const c = config(root, target);
       if (c.mode !== "runtime") throw Error("Game debugging requires runtime mode");
-      await build(root, "bedrock");
-      await runBedrockDebug(c, values.server, Number(values.port ?? 19144));
+      const outputs=await build(root,target);
+      if(outputs.length!==1)throw Error("Select one Minecraft version for debugging");
+      await runBedrockDebug(c, values.server, Number(values.port ?? 19144),{artifact:outputs[0]});
       return;
     }
     case "bedrock-stop":
-      await stopBedrockDebug(root);
+    case "levilamina-stop":
+      await stopBedrockDebug(root,cmd==="levilamina-stop"?"levilamina":"bedrock");
       return;
     case "java-stop":
-      if (arg !== "fabric" && arg !== "neoforge") throw Error("Choose fabric or neoforge");
+      if (arg !== "fabric" && arg !== "neoforge" && arg !== "forge") throw Error("Choose fabric, neoforge or forge");
       await stopJavaDebug(root, arg);
       return;
     case "java-dev": {
-      if (arg !== "fabric" && arg !== "neoforge") throw Error("Choose fabric or neoforge");
+      if (arg !== "fabric" && arg !== "neoforge" && arg !== "forge") throw Error("Choose fabric, neoforge or forge");
       if (!values["game-root"] || !values["game-version"])
         throw Error("Set --game-root and --game-version to an installed Minecraft 1.21.1 profile");
       const game = await runJavaDebug(config(root, arg), arg, {
@@ -197,7 +201,7 @@ async function main() {
       });
       if (cmd === "profile") throw Error("Profile requires runtime mode");
       const ir = await compile(c);
-      for (const java of new Set(c.targets.map(target=>target==="fabric"||target==="neoforge"))) lower(c.id, ir, java);
+      for (const target of c.targets) lower(c.id, ir, target==="fabric"||target==="neoforge"||target==="forge",target==="forge");
       if (cmd === "preview") console.log(preview(ir, Number(arg ?? 200)).join("\n"));
       else console.log("Checked " + ir.rules.length + " rules");
       return;

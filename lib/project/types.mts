@@ -6,6 +6,8 @@ export interface Config {
   resolvedMinecraft?: string;
   compilerModules?: string[];
   mode?: "runtime" | "rules";
+  /** LeviLamina supports the native Bedrock Script API and LSE Node.js hosts. */
+  levilaminaRuntime?: "script-api" | "node";
   entities?: string;
   particles?: string;
   root: string;

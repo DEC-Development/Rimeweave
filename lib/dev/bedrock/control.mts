@@ -12,12 +12,13 @@ import { createConnection, createServer } from "node:net";
 import { join, resolve } from "node:path";
 
 type Descriptor = { version: 1; project: string; port: number; token: string };
-function file(root: string) {
-  return join(root, ".rimeweave", "bedrock-debug", "control.json");
+type BedrockDebugTarget = "bedrock" | "levilamina";
+function file(root: string, target: BedrockDebugTarget) {
+  return join(root, ".rimeweave", target+"-debug", "control.json");
 }
-function read(root: string): { value: Descriptor; raw: string } | undefined {
-  if (!existsSync(file(root))) return;
-  const raw = readFileSync(file(root), "utf8");
+function read(root: string,target:BedrockDebugTarget): { value: Descriptor; raw: string } | undefined {
+  if (!existsSync(file(root,target))) return;
+  const raw = readFileSync(file(root,target), "utf8");
   const value = JSON.parse(raw) as Descriptor;
   if (
     value.version !== 1 ||
@@ -31,9 +32,9 @@ function read(root: string): { value: Descriptor; raw: string } | undefined {
     throw Error("Invalid Bedrock control file");
   return { value, raw };
 }
-function removeIfSame(root: string, raw: string) {
+function removeIfSame(root: string, raw: string,target:BedrockDebugTarget) {
   try {
-    if (readFileSync(file(root), "utf8") === raw) unlinkSync(file(root));
+    if (readFileSync(file(root,target), "utf8") === raw) unlinkSync(file(root,target));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
@@ -74,8 +75,8 @@ function query(descriptor: Descriptor, action: "status" | "stop"): Promise<boole
   });
 }
 /** Stops only a server whose token matches this project's own running control endpoint. */
-export async function stopBedrockDebug(root: string): Promise<boolean> {
-  const descriptor = read(root);
+export async function stopBedrockDebug(root: string,target:BedrockDebugTarget="bedrock"): Promise<boolean> {
+  const descriptor = read(root,target);
   if (!descriptor) return false;
   try {
     if (!(await query(descriptor.value, "stop")))
@@ -84,7 +85,7 @@ export async function stopBedrockDebug(root: string): Promise<boolean> {
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ECONNREFUSED" || code === "ECONNRESET") {
-      removeIfSame(root, descriptor.raw);
+      removeIfSame(root, descriptor.raw,target);
       return false;
     }
     throw error;
@@ -92,8 +93,8 @@ export async function stopBedrockDebug(root: string): Promise<boolean> {
 }
 
 /** One exclusive control endpoint per project. No PID-based signalling is used. */
-export async function createBedrockControl(root: string, stop: () => Promise<void>) {
-  mkdirSync(join(root, ".rimeweave", "bedrock-debug"), { recursive: true });
+export async function createBedrockControl(root: string, stop: () => Promise<void>,target:BedrockDebugTarget="bedrock") {
+  mkdirSync(join(root, ".rimeweave", target+"-debug"), { recursive: true });
   const token = randomBytes(32).toString("hex");
   const server = createServer((socket) => {
     let request = "",
@@ -156,7 +157,7 @@ export async function createBedrockControl(root: string, stop: () => Promise<voi
   try {
     for (let attempts = 0; ; attempts++) {
       try {
-        const fd = openSync(file(root), "wx", 0o600);
+        const fd = openSync(file(root,target), "wx", 0o600);
         try {
           writeFileSync(fd, raw);
         } finally {
@@ -165,7 +166,7 @@ export async function createBedrockControl(root: string, stop: () => Promise<voi
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempts > 1) throw error;
-        const old = read(root);
+        const old = read(root,target);
         if (!old) continue;
         let live = false;
         try {
@@ -175,7 +176,7 @@ export async function createBedrockControl(root: string, stop: () => Promise<voi
           if (code !== "ECONNREFUSED" && code !== "ECONNRESET") throw e;
         }
         if (live) throw Error("A Bedrock debug server is already running for this project");
-        removeIfSame(root, old.raw);
+        removeIfSame(root, old.raw,target);
       }
     }
   } catch (error) {
@@ -184,7 +185,7 @@ export async function createBedrockControl(root: string, stop: () => Promise<voi
   }
   return {
     close: async () => {
-      removeIfSame(root, raw);
+      removeIfSame(root, raw,target);
       await new Promise<void>((ok, fail) => server.close((error) => (error ? fail(error) : ok())));
     },
   };

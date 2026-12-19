@@ -2,7 +2,7 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Markdown 玩法编译、游戏调试与 Minecraft 跨平台构建",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -110,6 +110,11 @@
         "title": "选择 NeoForge 配置"
       },
       {
+        "command": "rimeweave.forgeProfile",
+        "category": "Rimeweave",
+        "title": "选择 Forge 配置"
+      },
+      {
         "command": "rimeweave.fabricApi",
         "category": "Rimeweave",
         "title": "选择 Fabric API"
@@ -118,6 +123,11 @@
         "command": "rimeweave.hud-preview",
         "category": "Rimeweave",
         "title": "HUD 预览"
+      },
+      {
+        "command": "rimeweave.levilaminaServer",
+        "category": "Rimeweave",
+        "title": "选择 LeviLamina 开发服务器"
       }
     ],
     "viewsContainers": {
@@ -177,6 +187,18 @@
           "default": "",
           "scope": "resource",
           "description": "Fabric API JAR 路径"
+        },
+        "rimeweave.forgeProfile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Minecraft 1.21.1 Forge 配置名"
+        },
+        "rimeweave.levilaminaServer": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "LeviLamina bedrock_server_mod.exe 路径"
         }
       }
     }

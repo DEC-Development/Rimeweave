@@ -73,7 +73,7 @@ export interface ScriptLocation {
   readonly dimension: Dimension;
   nearbyEntities(radius: number, query?: Omit<EntityQuery, "location" | "radius">): Entity[];
   emit(effect: ParticleId | ParticleEffect<ParticleId, ParticleVariables>): void;
-  playSound(sound: string | { java: string; bedrock: string }): void;
+  playSound(sound: import("./game.mts").Sound, options?: import("./game.mts").SoundOptions): void;
 }
 export type ScriptHit = ScriptLocation & { distance: number } & (
     { entity: Entity; block?: never } | { block: WorldBlock; entity?: never }

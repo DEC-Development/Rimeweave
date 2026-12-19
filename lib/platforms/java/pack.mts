@@ -78,10 +78,10 @@ function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean)
   return { [path]: readFileSync(file) };
 }
 
-export function java(c: Config, ir: Program, target: keyof typeof loaders, runtime = false) {
+export function java(c: Config, ir: Program, target: keyof typeof loaders | "forge", runtime = false) {
   const { id, name, version } = c;
-  const { files, timers } = lower(id, ir, true);
-  const out = compileEntry(c, target, runtime);
+  const { files, timers } = lower(id, ir, true, target === "forge");
+  const out:Files = target==="forge"?{}:compileEntry(c, target, runtime);
   if (target === "fabric") {
     out["fabric.mod.json"] = JSON.stringify(
       {
@@ -102,10 +102,11 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders, runti
       2,
     );
   } else {
-    out["META-INF/neoforge.mods.toml"] =
+    const loader=target==="forge"?java1211.forge:java1211.neoforge;
+    out[target==="forge"?"META-INF/mods.toml":"META-INF/neoforge.mods.toml"] =
       [
         'modLoader="javafml"',
-        'loaderVersion=' + JSON.stringify(java1211.neoforge.loaderRange),
+        'loaderVersion=' + JSON.stringify(loader.loaderRange),
         'license="All Rights Reserved"',
         "[[mods]]",
         'modId="' + id + '"',
@@ -113,11 +114,11 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders, runti
         "displayName=" + JSON.stringify(name),
         ...[
           ["minecraft", "[" + java1211.minecraft + "]"],
-          ["neoforge", java1211.neoforge.range],
+          [target, loader.range],
         ].flatMap(([dep, range]) => [
           "[[dependencies." + id + "]]",
           "modId=" + JSON.stringify(dep),
-          'type="required"',
+          target==="forge"?'mandatory=true':'type="required"',
           'versionRange="' + range + '"',
           'ordering="NONE"',
           'side="BOTH"',

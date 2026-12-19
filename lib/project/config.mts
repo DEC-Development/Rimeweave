@@ -3,8 +3,11 @@ import type { Config } from "./types.mts";
 import { readFileSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { versionRange } from "./versions.mts";
+import type { Target } from "../../sdk/index.mts";
 
-export const targets = ["fabric", "neoforge", "bedrock", "netease"];
+export const targets: Target[] = ["fabric", "neoforge", "forge", "bedrock", "netease", "levilamina"];
+export const isJavaTarget = (target:Target):target is "fabric"|"neoforge"|"forge" => target==="fabric"||target==="neoforge"||target==="forge";
+const isTarget = (value:unknown):value is Target => targets.some(target=>target===value);
 export function config(root: string, requested?: string): Config {
   const c = JSON.parse(
     readFileSync(resolve(root, "rimeweave.json"), "utf8").replace(/^\uFEFF/, ""),
@@ -22,18 +25,20 @@ export function config(root: string, requested?: string): Config {
   if (
     !Array.isArray(c.targets) ||
     !c.targets.length ||
-    c.targets.some((t: string) => !targets.includes(t))
+    c.targets.some((t: unknown) => !isTarget(t))
   )
     throw Error("Invalid targets: " + targets.join(", "));
-  if (requested && requested !== "all" && !targets.includes(requested))
+  if (requested && requested !== "all" && !isTarget(requested))
     throw Error("Unknown target: " + requested);
   if (c.mode !== undefined && c.mode !== "runtime" && c.mode !== "rules")
     throw Error("Invalid mode");
+  if (c.levilaminaRuntime !== undefined && !["script-api", "node"].includes(c.levilaminaRuntime))
+    throw Error("Invalid levilaminaRuntime: choose script-api or node");
   if (c.minecraft !== undefined) {
     if (!c.minecraft || typeof c.minecraft !== "object" || Array.isArray(c.minecraft))
       throw Error("minecraft must map targets to Minecraft version ranges");
     for (const [target, range] of Object.entries(c.minecraft)) {
-      if (!targets.includes(target) || typeof range !== "string") throw Error("Invalid minecraft target/range: " + target);
+      if (!isTarget(target) || typeof range !== "string") throw Error("Invalid minecraft target/range: " + target);
       versionRange(range);
     }
   }

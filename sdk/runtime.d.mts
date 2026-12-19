@@ -2,6 +2,7 @@ import type { GameEventBus } from "./events.mts";
 import type { DataStore, Dimension, DimensionId, EntityAccess, Vector3 } from "./game.mts";
 export type { Vector3, Rotation, Dimension, DimensionId, EntityQuery, WorldBlock, BlockEntityAccess, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack, SlotExchange } from "./game.mts";
 export { vec } from "./game.mts";
+export type { Sound, SoundOptions } from "./game.mts";
 export type {
   BlockDefinition,
   ScriptBlock,
@@ -46,7 +47,7 @@ export type {
 } from "./item.mts";
 import type { ItemAPI } from "./item.mts";
 export declare const items: ItemAPI;
-import type { ParticleAPI } from "./particles.mts";
+import type { ParticleAPI, ParticleManager } from "./particles.mts";
 export type {
   ParticleAPI,
   ParticleId,
@@ -57,7 +58,7 @@ export type {
   ParticleExpression,
   ParticleVariables,
 } from "./particles.mts";
-export declare const particles: ParticleAPI;
+export declare const particles: ParticleManager;
 export type {
   GameEventBus,
   GameEvents,
@@ -75,6 +76,9 @@ export type {
 } from "./events.mts";
 export declare const events: GameEventBus;
 
+export type { EntityResources } from "./scope.mts";
+export type { EntityModel, ModelHit, ModelPart, ModelCube } from "./entity-model.mts";
+export type { MotionSnapshot } from "./spatial.mts";
 export interface Entity extends EntityAccess, ScriptActor {
   readonly id: string;
   readonly typeId: string;

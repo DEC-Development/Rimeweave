@@ -1,0 +1,10 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "server_demo",
+  "name": "Forge and LeviLamina server demo",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "levilaminaRuntime": "node",
+  "entry": "src/main.mts",
+  "targets": ["forge", "levilamina"]
+}

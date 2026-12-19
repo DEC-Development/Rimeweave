@@ -86,6 +86,9 @@ export function javaV8Runtime(c: Config, js: string): Files {
   }
   const pkg = "rimeweave.mod_" + c.id;
   const prefix = "rimeweave-v8/" + c.id + "/";
+  // Forge SecureJarHandler scans .class entries as module packages.
+  const classSuffix=c.targets.includes("forge")?".rwclass":".class";
+  const enginePath=(name:string)=>prefix+(name.endsWith(".class")?name.slice(0,-6)+classSuffix:name);
   const java = `package ${pkg};
 public final class Bootstrap {
  public static void register(String target,String id) throws Exception {
@@ -97,13 +100,13 @@ public final class Bootstrap {
     Class<?> value=findLoadedClass(name);if(value==null)value=findClass(name);if(resolve)resolveClass(value);return value;
    }
    @Override protected Class<?> findClass(String name) throws ClassNotFoundException {
-    try(java.io.InputStream in=getParent().getResourceAsStream("${prefix}"+name.replace('.','/')+".class")){
+    try(java.io.InputStream in=getParent().getResourceAsStream("${prefix}"+name.replace('.','/')+"${classSuffix}")){
      if(in==null)throw new ClassNotFoundException(name);byte[] b=in.readAllBytes();return defineClass(name,b,0,b.length);
     } catch(java.io.IOException e){throw new ClassNotFoundException(name,e);}
    }
-   @Override public java.net.URL getResource(String name){java.net.URL own=getParent().getResource("${prefix}"+name);return own!=null?own:getParent().getResource(name);}
+   @Override public java.net.URL getResource(String name){String resource=name.endsWith(".class")?name.substring(0,name.length()-6)+"${classSuffix}":name;java.net.URL own=getParent().getResource("${prefix}"+resource);return own!=null?own:getParent().getResource(name);}
   };
-  Class.forName("dev.rimeweave.ServerAdapter",true,engine).getMethod("register",String.class,String.class).invoke(null,target,id);
+  Class.forName(target.equals("forge")?"dev.rimeweave.ForgeServerAdapter":"dev.rimeweave.ServerAdapter",true,engine).getMethod("register",String.class,String.class).invoke(null,target,id);
  }
 }`;
   const boot = join(cache, "bootstrap-" + digest(Buffer.from(java)).slice(0, 20));
@@ -127,14 +130,14 @@ public final class Bootstrap {
       }
       if (name.startsWith("META-INF/") || name.endsWith("/") || name === "module-info.class")
         continue;
-      if (out[prefix + name]) throw Error("Duplicate V8 entry " + name);
-      out[prefix + name] = value;
+      if (out[enginePath(name)]) throw Error("Duplicate V8 entry " + name);
+      out[enginePath(name)] = value;
     }
   }
   const dir = join(classes, "dev/rimeweave");
   for (const name of readdirSync(dir))
     if (name.endsWith(".class"))
-      out[prefix + "dev/rimeweave/" + name] = readFileSync(join(dir, name));
+      out[enginePath("dev/rimeweave/" + name)] = readFileSync(join(dir, name));
   out[pkg.replaceAll(".", "/") + "/Bootstrap.class"] = readFileSync(bootClass);
   out[pkg.replaceAll(".", "/") + "/Bootstrap$1.class"] = readFileSync(
     bootClass.replace("Bootstrap.class", "Bootstrap$1.class"),

@@ -1,4 +1,5 @@
 /** Namespaced identifier of a resource-pack particle effect. */
+export type { ParticleLimits, ParticleEstimate } from "./particle-manager.mts";
 export type ParticleId = `${string}:${string}`;
 
 export interface ParticleLocation {
@@ -46,6 +47,8 @@ export type ParticleShape<V extends ParticleVariables> = (
 ) & { offset?: Vector3<V>; direction?: Direction<V> };
 
 export interface ParticleDefinition<V extends ParticleVariables> {
+  /** Optional conservative cost for effects whose expressions cannot be bounded statically. */
+  readonly estimate?: import("./particle-manager.mts").ParticleEstimate;
   readonly texture: `textures/${string}`;
   readonly material?: "particles_alpha" | "particles_blend" | "particles_opaque";
   readonly emitter: {
@@ -130,6 +133,11 @@ export interface ParticleAPI {
     location: ParticleLocation,
     variables?: Readonly<ParticleVariables>,
   ): void;
+}
+
+export interface ParticleManager extends ParticleAPI {
+  setLimits(options: import("./particle-manager.mts").ParticleLimits): void;
+  readonly stats: { reserved: number; pending: number; active: number; dropped: number };
 }
 
 /** Shared argument normalization used by all runtime facades. */

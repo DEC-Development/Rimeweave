@@ -1,3 +1,6 @@
+import { compileModelRigs } from "../compiler/entities/model-rig.mts";
+import { compilePlayerClips } from "../compiler/entities/player-animation.mts";
+import { bedrockPlayerAnimations } from "../platforms/bedrock/player-animation.mts";
 import { validateDamageType } from "../../sdk/combat.mts";
 import { bedrockRuntime } from "../platforms/bedrock/runtime.mts";
 import { bundleJavaRuntime } from "../platforms/java/script.mts";
@@ -25,11 +28,13 @@ import { recipeResources } from "../platforms/recipes.mts";
 import { lootResources } from "../platforms/loot.mts";
 import { validateLootTables } from "../compiler/loot/validate.mts";
 import { resources } from "./resources.mts";
+import { isJavaTarget } from "../project/config.mts";
+import { leviArtifact } from "../platforms/levilamina/pack.mts";
 
-import type { CompileContext, CompilerBackend } from "./backend.mts";
+import type { CompileContext, CompilerBackend, CompiledArtifact } from "./backend.mts";
 
 // These implementations own their native API family, dependency pins and resource formats.
-const releases = { fabric: "1.21.1", neoforge: "1.21.1", bedrock: "1.21.50", netease: "1.19.50" } as const;
+const releases = { fabric: "1.21.1", neoforge: "1.21.1", forge:"1.21.1", bedrock: "1.21.50", netease: "1.19.50", levilamina:"1.21.120" } as const;
 export const builtinBackends: readonly CompilerBackend[] = Object.entries(releases).map(([target, minecraft]) => ({
   apiVersion: 1,
   id: target + "-" + minecraft,
@@ -39,18 +44,21 @@ export const builtinBackends: readonly CompilerBackend[] = Object.entries(releas
   compile: compileBuiltin,
 }));
 
-async function compileBuiltin({ config: c, target: t, minecraft, declarations, rules: ir }: CompileContext) {
+async function compileBuiltin({ config: c, target: t, minecraft, declarations, rules: ir }: CompileContext,scheduleRules=true):Promise<CompiledArtifact> {
   if (minecraft !== releases[t] && !(t==="bedrock"&&["1.21.120","1.26.32","1.26.50","1.26.70"].includes(minecraft))) throw Error("Built-in backend does not implement " + t + " " + minecraft);
   c={...c,resolvedMinecraft:minecraft};
+  if(t==="levilamina")return leviArtifact(c,declarations,ir,(config,declarations,rules)=>compileBuiltin({config,target:"bedrock",minecraft,cacheDirectory:"",declarations,rules},false));
   if (c.mode === "runtime") {
     const unavailable = c.targets.filter((t) => t === "netease");
     if (unavailable.length) throw Error("Runtime not yet available for: " + unavailable.join(", "));
   }
   const content = validateContent(c,declarations);
+  if(content.playerAnimations?.length)compilePlayerClips(c,content.playerAnimations);
   const damageIds=new Set<string>();
   for(const type of declarations.damageTypes){validateDamageType(type);if(damageIds.has(type.id))throw Error("Duplicate damage type: "+type.id);damageIds.add(type.id);}
   const huds=validateHuds(c,declarations.huds);
   const entities = await loadEntities(c, declarations.entities);
+  content.modelRigs = compileModelRigs(c, entities);
   validateLootTables(c,declarations.lootTables,content,entities);
   for (const entity of entities) for (const goal of [...entity.behaviors??[],...Object.values(entity.stateMachine?.states??{}).flatMap(state=>state.behaviors??[])]) {
     if ("targets" in goal) for (const target of goal.targets) if (target.includes(":") && !entities.some(candidate=>`${c.id}:${candidate.id}`===target)) throw Error("Namespaced AI targets must be registered entities: "+target);
@@ -62,11 +70,11 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
   const entityIds=new Set([...entities.map(entity=>entity.id),...(content.projectiles??[]).map(projectile=>projectile.id)]);
   for(const block of content.blocks)if((block.container||block.blockEntity)&&entityIds.has("rw_storage_"+block.id))throw Error("Block entity identifier conflicts: "+block.id);
   const particleDefinitions = await loadParticleDefinitions(c, declarations.particles);
-  const particles = c.targets.some(t => t === "fabric" || t === "neoforge") ? loadJavaParticles(c, particleDefinitions) : [];
+  const particles = c.targets.some(isJavaTarget) ? loadJavaParticles(c, particleDefinitions) : [];
   const nativeEntityIds = entities.map(entity => entity.id);
   const generatedFabric =
     c.targets.includes("fabric") && (c.mode === "runtime" || entities.length || particles.length || hasContent(content) || huds.length) ? fabricEntities(c, entities, particles,content,!!huds.length) : undefined;
-  const isJava = t === "fabric" || t === "neoforge";
+  const isJava = isJavaTarget(t);
   const files =
     c.mode === "runtime"
       ? isJava
@@ -79,7 +87,7 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
         ? java(c, ir!, t)
         : t === "netease"
           ? netease(c, ir!,huds,content)
-          : bedrock(c, ir!, "bedrock");
+          : bedrock(c, ir!, "bedrock",scheduleRules);
   if (t === "bedrock" || t === "netease") {
     bedrockEntities(c, entities, files, t,particleDefinitions);
     if(t==="bedrock"){
@@ -93,6 +101,7 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
     }
     else neteaseContent(c,content,files);
     bedrockHuds(c,huds,files,t==="bedrock"?c.id+"_RP":"resource_pack");
+    bedrockPlayerAnimations(c,content.playerAnimations??[],files,t==="bedrock"?c.id+"_RP":"resource_pack");
     if(t==="bedrock")bedrockContainerScreens(c,content,files);
     if(t==="netease")neteaseStorageResources(c,content,files);
     for (const definition of particleDefinitions) {
@@ -104,6 +113,7 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
   if (t === "fabric" && (c.mode === "runtime" || entities.length || particles.length || hasContent(content) || huds.length))
     applyFabricEntities(c, entities, files, generatedFabric, particles,content,!!huds.length);
   if (t === "neoforge") applyNeoForgeEntities(c, entities, files, c.mode === "runtime", particles,content,!!huds.length);
+  if (t === "forge") applyNeoForgeEntities(c,entities,files,c.mode==="runtime",particles,content,!!huds.length,"forge");
   recipeResources(c,content,t,files);
   lootResources(c,t,declarations.lootTables,content,entities,files);
   if(isJava){javaDamageTypes(c,declarations.damageTypes,files);javaStatusResources(c,content,files);}

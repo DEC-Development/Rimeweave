@@ -1,0 +1,8 @@
+{
+  "id": "lanternwake",
+  "name": "夜航鲸 · Lanternwake",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/main.mts",
+  "targets": ["bedrock", "fabric", "neoforge"]
+}

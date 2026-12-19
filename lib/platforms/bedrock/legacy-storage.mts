@@ -135,9 +135,18 @@ function installStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi,na
   resolve.owner=(dimension,position)=>{
     const pos=at(position),block=dimension.getBlock(pos),plan=block&&byBlock.get(block.typeId);if(!plan)return;
     const id=key(dimension,pos);
-    return {getDynamicProperty(name){return record(dimension,pos,plan).data[name];},setDynamicProperty(name,value){
-      const state=record(dimension,pos,plan);if(value===undefined)delete state.data[name];else state.data[name]=value;
-      world.setDynamicProperty(id,JSON.stringify(state));const entry=cache.get(id);if(entry)entry.state=state;
+    const property=name=>id+':data:'+name;
+    return {getDynamicProperty(name){
+      const state=record(dimension,pos,plan);
+      return world.getDynamicProperty(property(name))??state.data[name];
+    },setDynamicProperty(name,value){
+      const state=record(dimension,pos,plan);
+      if(!world.getDynamicProperty(id))world.setDynamicProperty(id,JSON.stringify(state));
+      world.setDynamicProperty(property(name),value);
+      if(Object.hasOwn(state.data,name)){
+        delete state.data[name];world.setDynamicProperty(id,JSON.stringify(state));
+        const entry=cache.get(id);if(entry)entry.state=state;
+      }
     }};
   };
   resolve.isBusy=(dimension,position)=>busy.has(key(dimension,at(position)));
@@ -165,6 +174,8 @@ function installStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi,na
       world.setDynamicProperty(id,undefined);
     }catch(error){for(const entity of dropped)entity.remove();throw error;}
     cache.delete(id);
+    for(const property of world.getDynamicPropertyIds?.()??[])
+      if(property.startsWith(id+':data:'))world.setDynamicProperty(property,undefined);
     for(const page of entry.state.pages)if(page)world.structureManager.delete(page);
   }
   // Read and retire saved hosts from the previous SDK only. New packs do not

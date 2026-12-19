@@ -15,7 +15,7 @@ export function uuid(key: string) {
   return bytes.toString("hex", 0, 16).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
 }
 
-export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease") {
+export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease", scheduleRules=true) {
   const cn = target === "netease";
   const { files, timers } = lower(c.id, ir, false);
   const version = c.version.split(".").map(Number);
@@ -49,7 +49,7 @@ export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease") {
     manifest.dependencies = [{ module_name: "@minecraft/server", version: bedrockServerVersion(c) }];
     out["scripts/main.js"] = `import { system, world } from "@minecraft/server";
 
-for (const {interval, fn} of ${JSON.stringify(timers, null, 2)}) {
+for (const {interval, fn} of ${JSON.stringify(scheduleRules?timers:[], null, 2)}) {
   system.runInterval(() => {
     world.getDimension("overworld").runCommand("function " + fn);
   }, interval);

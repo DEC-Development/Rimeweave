@@ -1,6 +1,8 @@
 # 实体动作与动画
 
-[哨兵与霜卫 Boss](../examples/entity-visuals/src/main.mts) 使用同一个 [施法动作和模型](../examples/entity-visuals/src/frost.mts)。动作负责指定持续时间、AI、移动速度、动画与时间轴。实体只需决定什么时候使用它。
+使用 [TypeScript 骨骼动作、玩家动画与材质](motion.md) 编排时间轨道、动态骨骼和渲染效果。
+
+[哨兵与霜卫 Boss](../examples/entity-visuals/src/guards.mts) 使用同一个 [施法动作和模型](../examples/entity-visuals/src/frost.mts)。动作负责指定持续时间、AI、移动速度、动画与时间轴。实体只需决定什么时候使用它。
 
 ```ts
 import { ai, defineEntity } from "@dec-development/rimeweave/entity";
@@ -93,7 +95,7 @@ on: {
 - `next` 链接同一通道的动作。显式打断或自然结束会调用 `onExit`，并停止后续时间点。
 - 辅助通道需要 runtime 模式，生命周期属于当前加载的实体。卸载后时钟和脚本任务释放，重新加载时从空闲开始。跨存档的玩法数据可以放进 `self.data`。
 
-每个通道独立播放动画并累加骨骼变换。通常让挥剑、盾牌和表情控制不同骨骼。完整并行动画参见[霜卫示例](../examples/entity-visuals/src/main.mts)。
+每个通道独立播放动画并累加骨骼变换。通常让挥剑、盾牌和表情控制不同骨骼。完整并行动画参见[霜卫示例](../examples/entity-visuals/src/guards.mts)。
 
 动作还可以直接声明异步 `run(self)`。例如在技能中等待十个 tick 后计算周围目标。等待由动作的通道管理，动作结束或被打断时自动取消。`run` 的完成不会自动结束动作，结束时间仍由 `duration`、`next` 或显式调用 `stop` 决定。`on.load(self)` 每次实体加载后调用，`on.unload(self, reason)` 用于释放脚本资源，卸载时实体可能已经不可操作。
 
@@ -162,6 +164,6 @@ render: {
 }
 ```
 
-共享模型支持骨骼层级、旋转立方体、box UV 与逐面 UV。Java 支持数值动画关键帧、前后帧、线性和 Catmull-Rom 插值、循环与保持末帧。Java 材质使用原生 RenderType，基岩使用材质文件与渲染控制器。复杂 Molang 动画脚本、自定义着色器及持续空间音频暂未统一。Bedrock 和网易的数据编译使用其原生客户端资源格式，网易的服务端 TS 运行时与行为状态同步仍待接入。
+共享模型支持骨骼层级、旋转立方体、box UV 与逐面 UV。Java 支持数值和 TS 动态动画关键帧、前后帧、线性和 Catmull-Rom 插值、循环与保持末帧。Java 材质使用原生 RenderType，基岩使用材质文件与渲染控制器。旧的动画表达式、别名与局部变量可经导入编译；依赖平台专属查询或可变状态的脚本需要对应的 TS 表达式。任意 RenderDragon 着色器与持续空间音频仍具有平台限制。Bedrock 和网易的数据编译使用其原生客户端资源格式，网易的服务端 TS 运行时与行为状态同步仍待接入。
 
-完整示例为 [Winter Sentinel](../examples/entity-visuals/src/main.mts)。构建后使用 `/summon winter_visuals:sentinel` 生成哨兵，交互或伤害可触发施法。使用 `/summon winter_visuals:frost_guardian` 生成 Boss，交互启动蓄力，再攻击它可观察打断和半血转阶段。
+完整示例为 [Winter Sentinel](../examples/entity-visuals/src/guards.mts)。构建后使用 `/summon winter_visuals:sentinel` 生成哨兵，交互或伤害可触发施法。使用 `/summon winter_visuals:frost_guardian` 生成 Boss，交互启动蓄力，再攻击它可观察打断和半血转阶段。

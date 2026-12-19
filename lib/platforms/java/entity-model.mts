@@ -1,3 +1,4 @@
+import { prepareVisualEntity } from "../../compiler/entities/legacy-client.mts";
 import type { Config } from "../../project/types.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { VisualVector } from "../../../sdk/entity-visuals.mts";
@@ -142,6 +143,7 @@ export function javaEntityModel(
   index: number,
   particles: ParticleAsset[] = [],
 ) {
+  entity=prepareVisualEntity(c,entity);
   if (entity.java?.model === "pig") {
     if (entity.client?.animations || entity.client?.animate || hasTypedVisuals(entity))
       throw Error("Shared animation and materials require the geometry renderer: " + entity.id);
@@ -264,7 +266,7 @@ export function javaEntityModel(
     done.add(bone.name);
   }
   bones.forEach(emit);
-  const animation = javaAnimation(c, entity, names, plan.animations, plan.controllers, particles);
+  const animation = javaAnimation(c, entity, names, plan.animations, plan.controllers, particles, plan.bones);
   const visibility = bones
     .map(
       (bone, i) =>
@@ -376,6 +378,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T>{
   public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context context,java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge,java.util.function.BiFunction<T,String,String> actionState,java.util.function.ToLongBiFunction<T,String> actionAge,ResourceLocation texture){return new MobRenderer<T,${clazz}<T>>(context,new ${clazz}<>(behavior,behaviorAge,actionState,actionAge),0.5f){
     ${layerDraws.length || hasEffects ? `{addLayer(new RenderLayer<T,${clazz}<T>>(this){@Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T entity,float limbSwing,float limbSwingAmount,float partial,float age,float headYaw,float headPitch){${layerDraws.length ? `getParentModel().renderLayers(entity,limbSwingAmount,age,stack,buffers,light);` : ""}${hasEffects ? `getParentModel().emitEffects(entity,stack,partial);` : ""}}});}` : ""}
     @Override public ResourceLocation getTextureLocation(T entity){return texture;}
+    @Override protected void setupRotations(T entity,PoseStack stack,float bob,float bodyYaw,float partial,float scale){super.setupRotations(entity,stack,bob,entity.isNoAi()?Mth.rotLerp(partial,entity.yRotO,entity.getYRot()):bodyYaw,partial,scale);}
     ${hasEffects ? `@Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){getModel().renderOriginInverse.set(stack.last().pose()).invert();super.render(entity,yaw,partial,stack,buffers,light);}` : ""}
   };}
 }`,

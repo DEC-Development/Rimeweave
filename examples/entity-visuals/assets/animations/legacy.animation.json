@@ -1,0 +1,21 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.winter_sentinel.legacy": {
+      "loop": true,
+      "animation_length": 1,
+      "bones": {
+        "core": {
+          "scale": "1+math.sin(query.anim_time * 360)*0.05"
+        },
+        "head": {
+          "rotation": [
+            "query.head_x_rotation(0)-this",
+            "query.head_y_rotation(0)",
+            0
+          ]
+        }
+      }
+    }
+  }
+}

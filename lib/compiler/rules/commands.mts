@@ -3,11 +3,12 @@ import {
   mergeHudState,
   hudGeometrySignature,
   assertHudGeometry,
+  resolveHud,
 } from "../../../sdk/ui/layout.mts";
 import { encodeHud, hideTitle, titlePacket } from "../../../sdk/ui/title-packet.mts";
 import type { Program, Action } from "../../../sdk/index.mts";
 // Lower the same rules to Java and Bedrock command dialects.
-export function lower(id: string, ir: Program, java: boolean) {
+export function lower(id: string, ir: Program, java: boolean, forge = false) {
   const files: Record<string, string> = {};
   const prefix = java ? id + ":" : id + "/";
   const groups = new Map<number, Action[]>();
@@ -28,19 +29,31 @@ export function lower(id: string, ir: Program, java: boolean) {
     switch (a.op) {
       case "hud":
       case "hideHud": {
-        if (java) throw Error("Java HUD requires runtime mode");
+        if (java && !forge) throw Error("Java HUD requires runtime mode");
         let wire = hideTitle(id);
+        let frame = "null";
         if (a.op === "hud") {
           const state = mergeHudState(a.definition, a.definition.state, a.state),
             layout = layoutHud(a.definition, state);
           if (a.definition.render)
             assertHudGeometry(layout, hudGeometrySignature(layoutHud(a.definition)));
           wire = encodeHud(id, layout, state);
+          if (forge) frame = JSON.stringify(resolveHud(layout, state));
         }
+        if (forge) return "rimeweave_" + id + "_hud " + frame;
         return (
           `titleraw @s times 0 ${titlePacket.stayTicks} 0\ntitleraw @s title ` +
           JSON.stringify({ rawtext: [{ text: wire }] })
         );
+      }
+      case "playerAnimation":
+      case "stopPlayerAnimation": {
+        if(java&&!forge)throw Error("Java player animation requires runtime mode");
+        const name=a.op==="playerAnimation"?a.id:"stop";
+        if(!/^[a-z][a-z0-9_]*$/.test(name))throw Error("Invalid player animation ID");
+        if(forge)return "rimeweave_"+id+"_animation "+(a.op==="stopPlayerAnimation"?"stop":name);
+        const stop=a.op==="stopPlayerAnimation"||a.repeat==="once"?"query.all_animations_finished":"0.0";
+        return "playanimation @s animation."+id+".player."+name+" default 0 "+stop+" controller.animation."+id+".player";
       }
       case "message": {
         if (typeof a.text !== "string") throw Error("Expected message string");

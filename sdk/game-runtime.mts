@@ -1,5 +1,8 @@
+import { currentModel } from "./entity-model.mts";
 import { actionControl } from "./entity-action-runtime.mts";
 import { createScriptRuntime } from "./script-runtime.mts";
+import { captureMotion, restoreMotion } from "./spatial.mts";
+import { createDataStore } from "./data-store.mts";
 export { action } from "./script.mts";
 import { vec } from "./game.mts";
 import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, InventoryStack, InventoryItemSnapshot, Rotation, Vector3, WorldBlock } from "./game.mts";
@@ -31,24 +34,10 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   }
   function data(id?: string, block?: {dimension:DimensionId;position:Vector3;typeId:string}, item?: Arguments): DataStore {
     const operation=item?"itemData":block?"blockData":"data",owner=item??block??{id};
-    function key(key: string) {
-      if (!/^[a-zA-Z0-9_.-]{1,100}$/.test(key)) throw Error("Invalid data key: " + key);
-      return key;
-    }
-    return {
-      get<T extends DataValue>(name: string) { const value=call<string | null>(operation+".get",{...owner,key:key(name)}); return value == null ? undefined : JSON.parse(value) as T; },
-      set(name,value) {
-        const encoded=JSON.stringify(value,(_key,item)=>{
-          if (typeof item === "number" && !Number.isFinite(item)) throw Error("Data numbers must be finite");
-          if (typeof item === "undefined" || typeof item === "function" || typeof item === "symbol") throw Error("Data must be JSON serializable");
-          return item;
-        });
-        // Keep values within the common Bedrock dynamic property limit.
-        if (encoded.length>8000) throw Error("Data value exceeds 8000 UTF-16 code units");
-        call(operation+".set",{...owner,key:key(name),value:encoded});
-      },
-      delete(name) { call(operation+".set",{...owner,key:key(name),value:null}); },
-    };
+    return createDataStore({
+      get: key => call<string | null>(operation+".get",{...owner,key}),
+      set: (key,value) => { call(operation+".set",{...owner,key,value}); },
+    });
   }
   function integral(value: number, min: number, max: number, label: string) {
     if (!Number.isInteger(value) || value < min || value > max) throw RangeError("Invalid " + label);
@@ -80,6 +69,11 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       get experience() { return call<PlayerExperience>("player.experience",{id}); },
       addExperience(points) { call("player.experience.add",{id,amount:integral(points,-2147483647,2147483647,"experience amount")}); },
       addLevels(levels) { call("player.levels.add",{id,amount:integral(levels,-1000000,1000000,"level amount")}); },
+      playAnimation(animation) {
+        if(!/^[a-z][a-z0-9_]*$/.test(animation.id))throw Error("Invalid player animation ID");
+        call("player.animation.play",{id,name:animation.id,repeat:animation.clip.repeat});
+      },
+      stopAnimation() {call("player.animation.stop",{id});},
       actionBar(text) { call("player.actionBar",{id,text}); },
       title(text,{subtitle="",fadeInTicks=10,stayTicks=70,fadeOutTicks=20}={}) {
         const ticks=(value:number)=>integral(value,0,2147483647,"title duration");
@@ -121,6 +115,13 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     const native=base(identity);
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
     const access: EntityAccess = {
+      get model() {
+        return currentModel(native, () => call<{position: Vector3; yaw: number; age?: number}>("entity.pose", {id}));
+      },
+      motion: {
+        capture: () => captureMotion(access),
+        restore: snapshot => restoreMotion(access, snapshot),
+      },
       get rotation() { const value=call<Rotation>("entity.rotation.get",{id});return {pitch:value.pitch,yaw:(value.yaw%360+360)%360}; },
       set rotation(value) {
         if(!Number.isFinite(value.pitch)||Math.abs(value.pitch)>90||!Number.isFinite(value.yaw))throw RangeError("Invalid rotation");
@@ -138,6 +139,7 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       get dimension() { return dimension(snapshot().dimension); },
       get velocity() { return snapshot().velocity; },
       set velocity(value) { call("entity.velocity",{id,value:point(value)}); },
+      get eyePosition() { return call<Vector3>("entity.eye",{id}); },
       get viewDirection() { return snapshot().viewDirection; },
       get isAlive() { return snapshot().alive; },
       setState(state){if(!/^[a-z][a-z0-9_]{0,31}$/.test(state))throw Error("Invalid entity state: "+state);native.triggerEvent("rw_set_state_"+state);},
@@ -181,6 +183,12 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         return identities.filter(value=>!excluded.has(value.id)).map(entity).filter(value=>query.predicate?.(value)??true);
       },
       spawnEntity(typeId,position) { return entity(call<Identity>("dimension.spawn",{dimension:id,typeId:identifier(typeId),position:point(position)})); },
+      playSound(sound, position, options = {}) {
+        const { volume = 1, pitch = 1 } = options;
+        if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(pitch) || pitch <= 0)
+          throw Error("Invalid sound volume or pitch");
+        call("dimension.sound", { dimension: id, sound, position: point(position), volume, pitch });
+      },
       getInventory(position){const location={dimension:id,position:{x:Math.floor(point(position).x),y:Math.floor(position.y),z:Math.floor(position.z)}};const size=call<number|null>("inventory.size",location);return size==null?undefined:inventory(location,size);},
       getBlockEntity(position){const location={dimension:id,position:point(position)};const typeId=call<string|null>("blockData.type",location);if(!typeId)return undefined;return {typeId,position:location.position,dimension:value,data:data(undefined,{...location,typeId}),get inventory(){return value.getInventory(location.position);}};},
       getRedstonePower(position){return call<number>("dimension.redstone",{dimension:id,position:point(position)});},

@@ -1,3 +1,4 @@
+import { modelGeometries } from "./geometry-format.mts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
@@ -44,7 +45,7 @@ export function loadItemGeometry(c: Config, model: ItemModelDefinition): Geometr
   const document = JSON.parse(
     readFileSync(join(c.root, "assets", model.geometry), "utf8").replace(/^\uFEFF/, ""),
   );
-  const entries = document["minecraft:geometry"];
+  const entries = modelGeometries(document);
   if (!Array.isArray(entries) || entries.length !== 1)
     throw Error("Item model needs exactly one geometry: " + model.geometry);
   const geometry = entries[0] as Geometry;

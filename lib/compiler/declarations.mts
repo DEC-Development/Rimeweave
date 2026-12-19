@@ -1,3 +1,4 @@
+import { surface } from "../../sdk/surface.mts";
 import type { BlockPlan, ItemPlan, ProjectilePlan } from "../../sdk/content-plan.mts";
 import { nativeAttributes } from "../../sdk/attributes.mts";
 import type { AttributeDefinition } from "../../sdk/attributes.mts";
@@ -10,8 +11,10 @@ import { compileHudRender } from "./ui/render.mts";
 import { stripPreviewFunctions } from "../project/preview-syntax.mts";
 import type { HudDefinition } from "../../sdk/ui/index.mts";
 import * as ui from "../../sdk/ui/index.mts";
+import { motion, definePlayerAnimation, type PlayerAnimation } from "../../sdk/motion.mts";
 import { ai } from "../../sdk/entity-ai.mts";
 import { compileEntityPredicate } from "./entities/predicate.mts";
+import { playerAnimationEntity } from "./entities/player-animation.mts";
 import { normalizeVisualPredicates } from "./entities/visual-condition.mts";
 import type { EntityPlan } from "../../sdk/entity-plan.mts";
 import { lowerEntityActions } from "../../sdk/entity-actions.mts";
@@ -28,6 +31,7 @@ import { projectSources } from "./source.mts";
 
 export interface Declarations {
   huds: HudDefinition[];
+  playerAnimations?: PlayerAnimation[];
   entities: EntityPlan[];
   particles: ParticleEffect<ParticleId, ParticleVariables>[];
   blocks: BlockPlan[];
@@ -61,7 +65,7 @@ export function mergeLegacyDeclarations<T extends { id: string }>(
   return result;
 }
 
-type DeclarationKind = "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
+type DeclarationKind = "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
 const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
@@ -95,13 +99,14 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     true,
     ts.ScriptKind.JS,
   );
-  const aiImports=new Set<string>(), attributeImports=new Set<string>();
+  const surfaceImports=new Set<string>(), motionImports=new Set<string>(), aiImports=new Set<string>(), attributeImports=new Set<string>();
   const uiImports=new Map<string,string>(),uiNamespaces=new Set<string>();
   const direct = new Map<string, DeclarationKind>(),
     namespaces = new Map<string, string>();
   const variables = new Map<string, ts.Expression | ts.FunctionDeclaration>();
   const cache = new Map<ts.Node, unknown>(),
     evaluating = new Set<ts.Node>();
+  const playerAnimations=new Set<PlayerAnimation>();
   const entities = new Set<EntityPlan>(),
     particles = new Set<ParticleEffect<ParticleId, ParticleVariables>>();
   const huds=new Set<HudDefinition>();
@@ -109,7 +114,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
   const blocks = new Set<BlockPlan>(), items = new Set<ItemPlan>(), projectiles = new Set<ProjectilePlan>(), recipes=new Set<RecipeDefinition>(), damageTypes=new Set<DamageTypeDefinition>(), attributes=new Set<AttributeDefinition>(), effects=new Set<EffectDefinition>(), enchantments=new Set<EnchantmentDefinition>();
 
   function kind(module: string, name: string): DeclarationKind | undefined {
-    if (module === entityModule && (name === "defineEntity" || name === "defineEntities"))
+    if (module === entityModule && (name === "defineEntity" || name === "defineEntities" || name === "definePlayerAnimation"))
       return name;
     if (module === particleModule && name === "defineParticle") return name;
     if (module === blockModule && name === "defineBlock") return name;
@@ -133,6 +138,8 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
       if (bindings && ts.isNamespaceImport(bindings)) namespaces.set(bindings.name.text, module);
       if (bindings && ts.isNamedImports(bindings))
         for (const binding of bindings.elements) {
+          if(module===entityModule&&(binding.propertyName??binding.name).text==="surface")surfaceImports.add(binding.name.text);
+          if(module===entityModule&&(binding.propertyName??binding.name).text==="motion")motionImports.add(binding.name.text);
           if(module===entityModule&&(binding.propertyName??binding.name).text==="ai")aiImports.add(binding.name.text);
           if(module==="@dec-development/rimeweave/attributes"&&(binding.propertyName??binding.name).text==="nativeAttributes")attributeImports.add(binding.name.text);
           const declaration = kind(module, (binding.propertyName ?? binding.name).text);
@@ -248,6 +255,15 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     }
     return result;
   }
+  function isSurface(expression: ts.Expression) {
+    if(ts.isIdentifier(expression))return surfaceImports.has(expression.text);
+    return ts.isPropertyAccessExpression(expression)&&expression.name.text==="surface"&&ts.isIdentifier(expression.expression)&&namespaces.get(expression.expression.text)===entityModule;
+  }
+  function isMotion(expression: ts.Expression) {
+    if (ts.isIdentifier(expression)) return motionImports.has(expression.text);
+    return ts.isPropertyAccessExpression(expression) && expression.name.text === "motion" &&
+      ts.isIdentifier(expression.expression) && namespaces.get(expression.expression.text) === entityModule;
+  }
   function evaluate(node: ts.Expression | ts.FunctionDeclaration): unknown {
     if (cache.has(node)) return cache.get(node);
     if (evaluating.has(node)) throw Error("Circular resource definition: " + node.getText(source));
@@ -346,6 +362,14 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
       const callee=node.expression;
       const uiName = ts.isIdentifier(callee) ? uiImports.get(callee.text) :
         ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && uiNamespaces.has(callee.expression.text) ? callee.name.text : undefined;
+      if(ts.isPropertyAccessExpression(callee)&&isSurface(callee.expression)&&Object.hasOwn(surface,callee.name.text)){
+        const factory=surface[callee.name.text as keyof typeof surface] as (...args:unknown[])=>unknown;
+        return factory(...array(node.arguments));
+      }
+      if (ts.isPropertyAccessExpression(callee) && isMotion(callee.expression) && Object.hasOwn(motion,callee.name.text)) {
+        const factory = motion[callee.name.text as keyof typeof motion] as (...args: unknown[]) => unknown;
+        return factory(...array(node.arguments));
+      }
       if (uiName && Object.hasOwn(uiFactories, uiName)) {
         const factory = uiFactories[uiName as keyof typeof uiFactories] as (...args: unknown[]) => unknown;
         const args = array(node.arguments);
@@ -414,6 +438,11 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
           } else projectiles.add(value as unknown as ProjectilePlan);
           return args[0];
         }
+        if(declaration==="definePlayerAnimation"){
+          const animation=definePlayerAnimation(args[0] as string,args[1] as PlayerAnimation["clip"]);
+          normalizeVisualPredicates(playerAnimationEntity([animation]),staticAIConstant);
+          playerAnimations.add(animation);return animation;
+        }
         if(declaration==="defineAttribute") { attributes.add(args[0] as AttributeDefinition);return args[0]; }
         if(declaration==="defineEffect") { effects.add(args[0] as EffectDefinition);return args[0]; }
         if(declaration==="defineEnchantment") { enchantments.add(args[0] as EnchantmentDefinition);return args[0]; }
@@ -447,5 +476,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     ts.forEachChild(node, (child) => visit(child, nested));
   }
   visit(source, false);
-  return { huds:[...huds], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  return { huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

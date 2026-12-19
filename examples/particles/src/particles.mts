@@ -9,6 +9,7 @@ export const snowBurst = defineParticle(
   { scale: 1, count: 50 },
   {
     texture: "textures/particle/snow",
+    estimate: { particles: 80, lifetimeTicks: 60, priority: 10 },
     material: "particles_blend",
     emitter: {
       rate: { kind: "instant", count: ({ vars }) => vars.count },

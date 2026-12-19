@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { unzipSync, strFromU8 } from "fflate";
+import { build } from "../lib/build/build.mts";
+import { config } from "../lib/project/config.mts";
+import { loadEntities } from "../lib/compiler/entities/registry.mts";
+import { compileModelRigs } from "../lib/compiler/entities/model-rig.mts";
+import { sampleModel } from "../sdk/entity-model.mts";
+import { nativeStateId } from "../sdk/entity-runtime.mts";
+import { vec, type Vector3 } from "../sdk/game.mts";
+import { signal, projectileSignals } from "./bedrock-signals.mts";
+
+const root=resolve("examples/lanternwake");
+test("the compass can reach both fins and the star through the full idle animation", async()=>{
+  const c=config(root,"bedrock");
+  const rig=compileModelRigs(c,await loadEntities(c)).whale;
+  const origin=vec.of(0,0,0);
+  for(const yaw of [0,90,180,247]){
+    const angle=yaw*Math.PI/180;
+    const position=vec.of(11*Math.sin(angle),1.2,-11*Math.cos(angle));
+    for(let tick=0;tick<80;tick+=2){
+      const model=sampleModel(rig,{position,yaw},"idle",tick);
+      for(const bone of ["west","east","crown"]){
+        const direction=model.bone(bone)!.cubes[bone==="crown"?3:1].center;
+        const hit=model.raycast({origin,direction,distance:32});
+        assert.equal(hit?.bone,bone,JSON.stringify({yaw,tick,bone,hit}));
+      }
+    }
+  }
+});
+
+test("packaged Bedrock compass summons, rejects early and duplicate hits, sails, then releases the whale",async()=>{
+  const [artifact]=await build(root,"bedrock",false);
+  const files=unzipSync(readFileSync(artifact));
+  const description = JSON.parse(strFromU8(files["lanternwake_RP/entity/whale.entity.json"]))["minecraft:client_entity"].description;
+  assert.deepEqual(description.materials, {default:"entity_alphatest",layer_1:"entity_beam_additive"});
+  assert.ok(!Object.keys(files).some(path=>path.endsWith(".material")));
+  const start=signal(), scriptEventReceive=signal();
+  const timers=new Map<number,{fn:()=>void;interval:number}>();
+  let now=0, serial=0, spawned=false, stars=0, moves=0, blocked=false;
+  function advance(count:number){
+    for(let i=0;i<count;i++){
+      now++;
+      for(const [id,t] of [...timers]) if(timers.has(id)&&now%t.interval===0)t.fn();
+    }
+  }
+  const messages:string[]=[], pitches:number[]=[];
+  const eye=vec.of(0,70,0);
+  let direction=vec.of(0,0,1);
+  function handle(id:string,typeId:string){
+    const data=new Map<string,string>();
+    return {id,typeId,data,isValid:true,location:eye,dimension:{id:"minecraft:overworld"},
+      getComponent(){},getVelocity:()=>vec.of(0,0,0),getViewDirection:()=>direction,
+      getDynamicProperty:(key:string)=>data.get(key),
+      setDynamicProperty:(key:string,value:string)=>data.set(key,value)};
+  }
+  const player={...handle("p","minecraft:player"),name:"Player",getRotation:()=>({x:0,y:0}),
+    getHeadLocation:()=>eye,sendMessage:(text:string)=>messages.push(text)};
+  const whale={...handle("w","lanternwake:whale"),state:"idle",rotation:{x:0,y:0},
+    getRotation:()=>whale.rotation,setRotation:(r:{x:number;y:number})=>{whale.rotation=r;},
+    getProperty:()=>nativeStateId(whale.state),
+    triggerEvent(id:string){assert.equal(id,"lanternwake:rw_set_state_sail");whale.state="sail";},
+    teleport(p:Vector3){moves++;whale.location=p;},remove(){spawned=false;}};
+  const dimension={
+    getBlockFromRay:()=>blocked?{block:{location:vec.of(0,70,1),typeId:"minecraft:stone",permutation:{getAllStates:()=>({})}},faceLocation:vec.of(0,0,0)}:undefined,
+    spawnEntity(id:string,p:Vector3){assert.equal(id,whale.typeId);spawned=true;whale.location=p;return whale;},
+    spawnParticle(id:string){assert.equal(id,"lanternwake:starlight");stars++;},
+    playSound(_id:string,_pos:Vector3,opts:{pitch:number}){pitches.push(opts.pitch);},
+  };
+  const mock={
+    world:{beforeEvents:{worldInitialize:start},afterEvents:projectileSignals(),getAllPlayers:()=>[player],
+      getEntity:(id:string)=>id==="p"?player:id==="w"&&spawned?whale:undefined,
+      getDimension:(id:string)=>({...dimension,getEntities:()=>spawned&&id==="overworld"?[whale]:[]})},
+    system:{afterEvents:{scriptEventReceive},runInterval(fn:()=>void,interval:number){
+      timers.set(++serial,{fn,interval});return serial;
+    },clearRun(id:number){timers.delete(id);}},
+  };
+  const globals=globalThis as Record<string,unknown>;
+  globals.__rwLantern=mock;
+  const url=(source:string)=>"data:text/javascript;base64,"+Buffer.from(source).toString("base64");
+  const api=url("export const {world,system}=globalThis.__rwLantern; export class MolangVariableMap{setFloat(){}} export class ItemStack{} export class BlockPermutation{}");
+  try{
+    const script=strFromU8(files["lanternwake_BP/scripts/main.js"]).replaceAll('from "@minecraft/server"','from "'+api+'"');
+    await import(url(script));
+    let use!:(event:unknown)=>void;
+    start.fire({itemComponentRegistry:{registerCustomComponent(id:string,callbacks:{onUse:typeof use}){
+      assert.equal(id,"lanternwake:rw_item_compass");use=callbacks.onUse;
+    }}});
+    function aim(x:number,y:number,z:number){
+      direction=vec.normalize(vec.of(x,y,z));
+      use({source:player,itemStack:{typeId:"lanternwake:compass",amount:1}});
+      advance(7);
+    }
+    const baseline=timers.size;
+    aim(0,0,1);
+    assert.ok(spawned);
+    assert.equal(whale.rotation.y,180);
+    aim(0,3.25,7.3);
+    assert.match(messages.at(-1)!,/沉睡/);
+    blocked=true;
+    aim(3,2.4,11);
+    assert.equal(whale.data.size,0);
+    blocked=false;
+    aim(3,2.65,11);
+    assert.match(messages.at(-1)!,/还差/);
+    aim(3,2.95,11);
+    assert.match(messages.at(-1)!,/已经亮/);
+    aim(-3,3.1,11);
+    assert.match(messages.at(-1)!,/双鳍已亮/);
+    aim(0,3.55,7.3);
+    assert.equal(whale.state,"sail");
+    assert.equal(player.data.get("lanternwake:voyages"),"1");
+    advance(125);
+    assert.equal(spawned,false);
+    assert.equal(moves,59);
+    assert.ok(whale.location.z<0);
+    assert.ok(stars>700);
+    assert.ok(pitches.length>=3);
+    assert.equal(timers.size,baseline);
+  } finally { delete globals.__rwLantern; }
+});

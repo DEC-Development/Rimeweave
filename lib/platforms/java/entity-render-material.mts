@@ -4,7 +4,7 @@ import { visualNumber } from "../../compiler/entities/visual-condition.mts";
 
 export function javaMaterialPass(spec: Required<EntityMaterial>, texture: string) {
   const mode = { opaque: 0, cutout: 1, translucent: 2, additive: 3 }[spec.blend];
-  if (spec.depthWrite && spec.blend !== "additive" && !(spec.blend === "opaque" && !spec.cull)) {
+  if (spec.depthTest === "lessEqual" && spec.depthWrite && spec.blend !== "additive" && !(spec.blend === "opaque" && !spec.cull)) {
     const type =
       spec.blend === "opaque"
         ? "entitySolid"
@@ -17,7 +17,7 @@ export function javaMaterialPass(spec: Required<EntityMaterial>, texture: string
             : "entityCutoutNoCull";
     return `RenderType.${type}(${texture})`;
   }
-  return `MaterialPass.get(${texture},${mode},${spec.cull},${spec.depthWrite})`;
+  return `MaterialPass.get(${texture},${mode},${spec.cull},${spec.depthWrite},${spec.depthTest === "always"})`;
 }
 
 export function javaTint(
@@ -62,16 +62,16 @@ export const javaMaterialRuntime = `
     @Override public VertexConsumer setNormal(float x,float y,float z){delegate.setNormal(x,y,z);return this;}
   }
   private static final class MaterialPass extends RenderType {
-    private record Key(ResourceLocation texture,int blend,boolean cull,boolean depthWrite){}
+    private record Key(ResourceLocation texture,int blend,boolean cull,boolean depthWrite,boolean alwaysVisible){}
     private static final java.util.Map<Key,RenderType> CACHE=new java.util.HashMap<>();
-    static RenderType get(ResourceLocation texture,int blend,boolean cull,boolean depthWrite){return CACHE.computeIfAbsent(new Key(texture,blend,cull,depthWrite),MaterialPass::new);}
+    static RenderType get(ResourceLocation texture,int blend,boolean cull,boolean depthWrite,boolean alwaysVisible){return CACHE.computeIfAbsent(new Key(texture,blend,cull,depthWrite,alwaysVisible),MaterialPass::new);}
     private MaterialPass(Key key){this(key,states(key));}
     private MaterialPass(Key key,java.util.List<RenderStateShard> states){super("rimeweave_material",DefaultVertexFormat.NEW_ENTITY,VertexFormat.Mode.QUADS,1536,false,key.blend()>=2,()->states.forEach(RenderStateShard::setupRenderState),()->states.forEach(RenderStateShard::clearRenderState));}
     private static java.util.List<RenderStateShard> states(Key key){return java.util.List.of(
       new TextureStateShard(key.texture(),false,false),
       key.blend()==0?RENDERTYPE_ENTITY_SOLID_SHADER:key.blend()==1?RENDERTYPE_ENTITY_CUTOUT_SHADER:RENDERTYPE_ENTITY_TRANSLUCENT_SHADER,
       key.blend()==3?LIGHTNING_TRANSPARENCY:key.blend()==2?TRANSLUCENT_TRANSPARENCY:NO_TRANSPARENCY,
-      LEQUAL_DEPTH_TEST,key.cull()?CULL:NO_CULL,LIGHTMAP,OVERLAY,NO_LAYERING,MAIN_TARGET,DEFAULT_TEXTURING,
+      key.alwaysVisible()?NO_DEPTH_TEST:LEQUAL_DEPTH_TEST,key.cull()?CULL:NO_CULL,LIGHTMAP,OVERLAY,NO_LAYERING,MAIN_TARGET,DEFAULT_TEXTURING,
       key.depthWrite()?COLOR_DEPTH_WRITE:COLOR_WRITE,DEFAULT_LINE,NO_COLOR_LOGIC);
     }
   }

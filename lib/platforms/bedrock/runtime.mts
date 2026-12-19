@@ -14,7 +14,7 @@ import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { projectSources } from "../../compiler/source.mts";
-import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, particleManagerRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
 import { bedrockGameSource } from "./game-source.mts";
 import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
@@ -32,6 +32,7 @@ export {vec} from ${JSON.stringify(gameTypesPath.replaceAll("\\", "/"))};
 import {createEntityBindings,nativeStateId} from ${JSON.stringify(entityRuntimePath.replaceAll("\\", "/"))};
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
 import {resolveParticle} from ${JSON.stringify(particleRuntimePath.replaceAll("\\", "/"))};
+import {createParticleManager} from ${JSON.stringify(particleManagerRuntimePath.replaceAll("\\", "/"))};
 import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
 import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
@@ -74,7 +75,8 @@ export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},syst
   refresh:true,players:()=>nativeWorld.getAllPlayers(),
   send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:${titlePacket.stayTicks},fadeOutDuration:0});}
 });
-export const particles = Object.freeze({spawn: world.spawnParticle});
+export const particles = createParticleManager({spawn:world.spawnParticle},system);
+world.spawnParticle=particles.spawn;
 function playerSnapshot(id, name) { return Object.freeze({id,name}); }
 function blockSnapshot(event, typeId) {
   const block=event.block, {x,y,z}=block.location;
@@ -238,7 +240,7 @@ function uuid(key: string) {
 
 /** Bundle a real JavaScript module executed by the Bedrock scripting engine. */
 export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}, statusOnly=false): Promise<Files> {
-  const registry = entityEntry(c, nativeEntityIds);
+  const registry = entityEntry(c, nativeEntityIds, content.modelRigs);
   const behaviorContent=statusOnly?{blocks:[],items:[]}:content;
   const statusEntry=[
     'import {defineEffect} from "@dec-development/rimeweave/effects";',

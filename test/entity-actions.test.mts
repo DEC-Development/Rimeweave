@@ -18,7 +18,7 @@ import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
 import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
 import type { Entity } from "../sdk/runtime.d.mts";
 import type { Files } from "../lib/build/artifacts.mts";
-import { frostGuardian } from "../examples/entity-visuals/src/main.mts";
+import { frostGuardian } from "../examples/entity-visuals/src/guards.mts";
 
 const base = { id: "guardian", health: 20, size: { width: 1, height: 2 } };
 const project = config(resolve("examples/entity-visuals"), "bedrock");

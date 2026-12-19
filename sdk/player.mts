@@ -1,3 +1,4 @@
+import type { PlayerAnimation } from "./motion.mts";
 import type { EquipmentSlot, ItemSnapshot } from "./item.mts";
 import type { InventoryStack } from "./game.mts";
 
@@ -43,5 +44,7 @@ export interface PlayerAccess {
   addExperience(points: number): void;
   addLevels(levels: number): void;
   actionBar(text: string): void;
+  playAnimation(animation: PlayerAnimation): void;
+  stopAnimation(): void;
   title(text: string, options?: TitleOptions): void;
 }

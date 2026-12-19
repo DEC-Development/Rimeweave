@@ -5,6 +5,7 @@ export const frameworkRoot = resolve(import.meta.dirname, "../..");
 export const entityRuntimePath = resolve(frameworkRoot, "sdk/entity-runtime.mts");
 export const eventRuntimePath = resolve(frameworkRoot, "sdk/event-runtime.mts");
 export const particleRuntimePath = resolve(frameworkRoot, "sdk/particles.mts");
+export const particleManagerRuntimePath = resolve(frameworkRoot, "sdk/particle-manager.mts");
 export const contentRuntimePath = resolve(frameworkRoot, "sdk/content-runtime.mts");
 export const gameRuntimePath = resolve(frameworkRoot, "sdk/game-runtime.mts");
 export const gameTypesPath = resolve(frameworkRoot, "sdk/game.mts");

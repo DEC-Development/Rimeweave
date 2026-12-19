@@ -2,7 +2,7 @@ import { build as bundle } from "esbuild";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { debugBundlePath, eventRuntimePath } from "../../project/paths.mts";
+import { debugBundlePath, eventRuntimePath, particleManagerRuntimePath } from "../../project/paths.mts";
 import type { Config } from "../../project/types.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
 import { projectSources } from "../../compiler/source.mts";
@@ -155,8 +155,10 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
           b.onLoad({ filter: /.*/, namespace: "preview" }, () => ({
             contents: `export const world = globalThis.__rimeweavePreview.world;
 export const hud={show(){},update(){},hide(){}};
-export const particles = Object.freeze({spawn: world.spawnParticle});
+import {createParticleManager} from ${JSON.stringify(particleManagerRuntimePath.replaceAll("\\", "/"))};
 export const system = globalThis.__rimeweavePreview.system;
+export const particles = createParticleManager({spawn:world.spawnParticle},system);
+world.spawnParticle=particles.spawn;
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
 export const action = body => body;
 export const events = createGameEvents({supports(){return false;},subscribe(){throw new Error("Game events require a game runtime");}});

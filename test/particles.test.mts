@@ -73,22 +73,28 @@ test("shared assets create a linked Bedrock resource pack and shared Java textur
   assert.ok(files["particles_demo_RP/particles/rimeweave/particles_demo/snow_burst.particle.json"]);
   // Exercise the generated script's dynamic capture at two different spawn times.
   const recorded:Record<string,number>[]=[];
-  let tick: (()=>void)|undefined;
+  const sounds: { id: string; options: { pitch: number; volume: number } }[] = [];
+  const timers: (()=>void)[] = [];
   const mock={world:{getDimension:()=>({spawnParticle:(id:string,_position:unknown,variables:{values:Record<string,number>})=>{
     if(id==="particles_demo:snow_burst") recorded.push({...variables.values});
-  }})},system:{runInterval:(callback:()=>void)=>{tick=callback;return 1;},clearRun:()=>{}}};
+  }, playSound(id: string, _position: unknown, options: { pitch: number; volume: number }) {
+    sounds.push({ id, options });
+  }})},system:{runInterval:(callback:()=>void)=>{timers.push(callback);return timers.length;},clearRun:()=>{}}};
   const globals=globalThis as Record<string,unknown>;
   globals.__rimeweaveParticleTest=mock;
   const native="data:text/javascript;base64,"+Buffer.from(`export const world=globalThis.__rimeweaveParticleTest.world;export const system=globalThis.__rimeweaveParticleTest.system;export class MolangVariableMap { values={};setFloat(k,v){this.values[k]=v;} } export class ItemStack {} export class BlockPermutation {}`).toString("base64");
   try {
     const script=strFromU8(files["particles_demo_BP/scripts/main.js"]).replaceAll('from "@minecraft/server"',`from "${native}"`);
     await import("data:text/javascript;base64,"+Buffer.from(script).toString("base64"));
-    assert.ok(tick);
-    for(let i=0;i<200;i++) tick();
+    assert.ok(timers.length);
+    for(let i=0;i<200;i++) for (const tick of timers) tick();
     assert.equal(recorded.length,2);
     assert.equal(recorded[0]["variable.rw_capture_0"],1+Math.sin(1)*0.5);
     assert.equal(recorded[1]["variable.rw_capture_0"],1+Math.sin(2)*0.5);
     assert.equal(recorded[0]["variable.scale"],1.4);
+    assert.deepEqual(sounds, Array.from({ length: 2 }, () => ({
+      id: "note.harp", options: { pitch: 2 ** (7 / 12), volume: 0.5 },
+    })));
   } finally { delete globals.__rimeweaveParticleTest; }
   const java:Files={};
   resources(project,"fabric",java);

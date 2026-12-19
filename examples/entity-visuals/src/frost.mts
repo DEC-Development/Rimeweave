@@ -1,5 +1,7 @@
 import {
   ai,
+  motion,
+  surface,
   type EntityAction,
   type ActionModel,
   type EntityRenderLayer,
@@ -10,10 +12,18 @@ export const model = {
   geometry: "geometry.winter_sentinel",
   texture: "textures/entity/sentinel",
   animations: {
-    idle: "animation.winter_sentinel.idle",
     walk: "animation.winter_sentinel.walk",
     cast: "animation.winter_sentinel.cast",
     ward: "animation.winter_sentinel.ward",
+    legacy: "animation.winter_sentinel.legacy",
+  },
+  clips: {
+    idle: motion.loop(motion.clip(40,
+      motion.rotate("head", self => self.lookPitch, self => self.lookYaw, 0),
+      motion.scale("core", self => 1 + Math.sin(self.elapsed * Math.PI) * 0.08, 1, 1),
+      motion.move("arm", motion.at(0, 0, 0, 0), motion.smooth(20, 0, 0.5, 0), motion.smooth(40, 0, 0, 0)),
+      motion.particleAt(20,frostPulse.id,"staff_tip"),
+    )),
   },
   locomotion: {
     idle: "idle",
@@ -27,14 +37,13 @@ export const model = {
 const glow = {
   texture: "textures/entity/sentinel_glow",
   bones: ["core", "arm"],
-  material: {
-    blend: "additive",
-    emissive: true,
-    cull: false,
-    depthWrite: false,
-    tint: [(self) => 0.65 + 0.25 * Math.sin(self.age * 6), 0.95, 1, 0.9],
-    uv: { offset: [(self) => (self.age * 0.08) % 1, 0] },
-  },
+  material: surface.material(
+    surface.glow(),
+    surface.depthTest("always"),
+    surface.doubleSided(),
+    surface.color(self => 0.65 + 0.25 * Math.sin(self.age * 6),0.95,1,0.9),
+    surface.offsetTexture(self => (self.age * 0.08) % 1,0),
+  ),
   variants: [{ texture: "textures/entity/sentinel_glow_alt", when: (self) => self.hurt }],
 } satisfies EntityRenderLayer;
 

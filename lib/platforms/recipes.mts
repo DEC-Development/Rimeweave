@@ -14,7 +14,7 @@ export function recipeResources(
   target: Config["targets"][number],
   files: Files,
 ) {
-  const java = target === "fabric" || target === "neoforge",
+  const java = target === "fabric" || target === "neoforge" || target==="forge",
     prefix = java
       ? `data/${c.id}/recipe/`
       : target === "bedrock"

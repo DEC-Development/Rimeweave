@@ -36,10 +36,16 @@ rimeweave watch bedrock --minecraft "1.21.50"
 | --- | --- | --- |
 | Fabric | 1.21.1 | JDK 21、Loom 1.10.5、Fabric API 0.116.12+1.21.1 |
 | NeoForge | 1.21.1 | JDK 21、ModDev 1.0.11、NeoForge 21.1.172 |
+| Forge | 1.21.1 | JDK 21、ForgeGradle 7.0.42、Forge 52.1.22、V8 |
 | Bedrock | 1.21.50 | Script API 1.16.0 |
 | 网易 | 1.19.50 | 原有规则后端，尚无 TS 运行时 |
+| LeviLamina | 1.21.120 | LeviLamina 1.7.5、LegacyScriptEngine Node.js 0.16.1、基岩资源包格式 |
 
-`java-dev` 的已安装游戏启动与调试流程仍限定在 1.21.1；构建版本选择不会改变调试启动器的支持范围。
+Forge 使用其官方映射与注册接口编译 Java 类。公共 Java 内容生成器复用 Minecraft 的类型，加载器事件及客户端扩展按目标适配。模组内的 V8 字节码作为资源隔离加载，避免 Forge 的模块扫描误识别脚本引擎私有类。Forge 的 HUD 和玩家动画使用原生客户端网络通道，并由加载器的客户端入口注册。
+
+LeviLamina 产物包含 `plugins/<id>/` 和配套 `.mcaddon`。runtime 项目默认由基岩原生 Script API 执行 TypeScript 编译后的脚本，实体控制器、动画、状态效果、附魔和粒子变量沿用基岩后端的实现与版本约束。需要直接调用 LSE Node.js 宿主的项目可设置 `"levilaminaRuntime": "node"`，该模式目前支持基础世界、实体、玩家访问、同步取消事件、持久化及无变量粒子。rules 项目由 LSE 游戏 tick 调度规则。
+
+`java-dev` 支持已安装的 Fabric、NeoForge 和 Forge 1.21.1 客户端，使用 V8 Inspector 调试。`levilamina-dev` 启动隔离的 LeviLamina 开发服务器，使用 Minecraft Bedrock Debugger 连接 Script API。两者均在启动前进行正常构建。
 
 ## 可替换后端
 
