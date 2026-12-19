@@ -1,28 +1,16 @@
 import { defineItem } from "@dec-development/rimeweave/item";
-import { particles, vec, world, type Player } from "@dec-development/rimeweave/runtime";
-import { chime, whaleId } from "./whale.mts";
+import {
+  particles,
+  vec,
+  world,
+  type Entity,
+  type Player,
+} from "@dec-development/rimeweave/runtime";
+import { chime, litFins, markFin, whaleId, type Fin } from "./whale.mts";
 import { connect, halo } from "./starlight.mts";
 
+const compassRange = 32;
 particles.setLimits({ maxParticles: 1600, maxEmittersPerTick: 96 });
-
-function callWhale(player: Player) {
-  const { x, z } = player.viewDirection;
-  const forward = vec.normalize(vec.of(x, 0, z));
-  const eye = player.eyePosition;
-  const target = vec.add(eye, vec.add(vec.scale(forward, 11), vec.of(0, 1.2, 0)));
-  const dimension = player.dimension;
-  if (!vec.length(forward) || dimension.raycastBlock(eye, vec.subtract(target, eye), 14)
-    || dimension.raycastBlock(target, vec.of(0, 1, 0), 7)) {
-    player.sendMessage("找一片开阔的天空，朝地平线使用罗盘。");
-    return;
-  }
-  const whale = dimension.spawnEntity(whaleId, target);
-  whale.rotation = { yaw: player.rotation.yaw + 180, pitch: 0 };
-  player.data.set("guide", whale.id);
-  halo(dimension.id, target, 3.8);
-  whale.playSound(chime, { pitch: 0.5 });
-  player.sendMessage("夜航鲸回应了你。用罗盘分别点亮两侧的鳍。");
-}
 
 export const compass = defineItem({
   id: "compass",
@@ -31,34 +19,93 @@ export const compass = defineItem({
   maxStackSize: 1,
   cooldown: 6,
   onUse(_item, player) {
-    const id = player.data.get<string>("guide");
-    const whale = id ? world.getEntity(id) : undefined;
-    if (!whale || whale.typeId !== whaleId || !whale.isAlive ||
-      whale.dimension.id !== player.dimension.id || vec.distance(whale.position, player.position) > 32)
-      return callWhale(player);
+    const whale = findGuide(player);
+    if (!whale) return summonWhale(player);
     if (whale.actions?.isRunning("sail")) return;
-    const hit = whale.model?.raycast({
-      origin: player.eyePosition, direction: player.viewDirection, distance: 32,
-    }, player.dimension);
-    const lit = whale.data.get<number>("lit") ?? 0;
-    if (!hit || !["west", "east", "crown"].includes(hit.bone)) {
-      player.sendMessage(lit === 3 ? "瞄准额前的金色星核。" : "瞄准两侧发光的鳍。");
-      return;
+
+    const ray = {
+      origin: player.eyePosition,
+      direction: player.viewDirection,
+      distance: compassRange,
+    };
+    const hit = whale.model?.raycast(ray, player.dimension);
+    switch (hit?.bone) {
+      case "west":
+      case "east":
+        if (!lightFin(player, whale, hit.bone)) return;
+        break;
+      case "crown":
+        if (!startVoyage(player, whale)) return;
+        break;
+      default:
+        return player.sendMessage(
+          litFins(whale) === "both" ? "瞄准额前的金色星核。" : "瞄准两侧发光的鳍。",
+        );
     }
-    if (hit.bone === "crown") {
-      if (lit !== 3) return player.sendMessage("星核还在沉睡，先点亮双鳍。");
-      if (!whale.actions?.start("sail")) return;
-      const voyages = (player.data.get<number>("voyages") ?? 0) + 1;
-      player.data.set("voyages", voyages);
-      player.sendMessage("星图已合拢 · 第 " + voyages + " 次夜航");
-    } else {
-      const bit = hit.bone === "west" ? 1 : 2;
-      if (lit & bit) return player.sendMessage(lit === 3 ? "点亮额前的星核。" : "这侧已经亮了，试试另一侧。");
-      whale.data.set("lit", lit | bit);
-      whale.playSound(chime, { pitch: lit ? 1.5 : 0.75 });
-      player.sendMessage(lit ? "双鳍已亮。瞄准额前的金色星核。" : "星光已连接 · 还差另一侧");
-    }
-    connect(player.dimension.id, vec.add(player.eyePosition, player.viewDirection), hit.position);
-    halo(player.dimension.id, hit.position, 0.85);
+
+    const dimension = player.dimension.id;
+    connect(dimension, vec.add(ray.origin, ray.direction), hit.position);
+    halo(dimension, hit.position, 0.85);
   },
 });
+
+function findGuide(player: Player) {
+  const id = player.data.get<string>("guide");
+  if (!id) return;
+
+  const whale = world.getEntity(id);
+  if (!whale?.isAlive || whale.typeId !== whaleId) return;
+  if (whale.dimension.id !== player.dimension.id) return;
+  if (vec.distance(whale.position, player.position) > compassRange) return;
+  return whale;
+}
+
+function summonWhale(player: Player) {
+  const { dimension, eyePosition, viewDirection } = player;
+  const forward = vec.normalize(vec.of(viewDirection.x, 0, viewDirection.z));
+  const offset = vec.add(vec.scale(forward, 11), vec.of(0, 1.2, 0));
+  const target = vec.add(eyePosition, offset);
+
+  // 留出鲸身的长度和起飞时需要的净空。
+  if (
+    !vec.length(forward) ||
+    dimension.raycastBlock(eyePosition, offset, 14) ||
+    dimension.raycastBlock(target, vec.of(0, 1, 0), 7)
+  ) {
+    return player.sendMessage("找一片开阔的天空，朝地平线使用罗盘。");
+  }
+
+  const whale = dimension.spawnEntity(whaleId, target);
+  whale.rotation = { yaw: player.rotation.yaw + 180, pitch: 0 };
+  player.data.set("guide", whale.id);
+  halo(dimension.id, target, 3.8);
+  whale.playSound(chime, { pitch: 0.5 });
+  player.sendMessage("夜航鲸回应了你。用罗盘分别点亮两侧的鳍。");
+}
+
+function lightFin(player: Player, whale: Entity, side: Fin) {
+  const lit = litFins(whale);
+  if (lit === "both" || lit === side) {
+    player.sendMessage(lit === "both" ? "点亮额前的星核。" : "这侧已经亮了，试试另一侧。");
+    return false;
+  }
+
+  const first = lit === "dark";
+  markFin(whale, first ? side : "both");
+  whale.playSound(chime, { pitch: first ? 0.75 : 1.5 });
+  player.sendMessage(first ? "星光已连接 · 还差另一侧" : "双鳍已亮。瞄准额前的金色星核。");
+  return true;
+}
+
+function startVoyage(player: Player, whale: Entity) {
+  if (litFins(whale) !== "both") {
+    player.sendMessage("星核还在沉睡，先点亮双鳍。");
+    return false;
+  }
+  if (!whale.actions?.start("sail")) return false;
+
+  const voyages = (player.data.get<number>("voyages") ?? 0) + 1;
+  player.data.set("voyages", voyages);
+  player.sendMessage(`星图已合拢 · 第 ${voyages} 次夜航`);
+  return true;
+}

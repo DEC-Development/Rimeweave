@@ -19,6 +19,8 @@ export interface EntityModel {
   readonly state?: string;
   readonly tick: number;
   bone(name: string): ModelPart | undefined;
+  /** World position of a locator on a sampled bone at this animation frame. */
+  locator(name: string): Vector3 | undefined;
   raycast(ray: SpatialRay, dimension?: Pick<Dimension, "raycastBlock">): ModelHit | undefined;
 }
 
@@ -28,6 +30,7 @@ export type ModelTrack = { bone: string; channel: "position" | "rotation" | "sca
 type Clip = { duration: number; loop: boolean; hold: boolean; weight: number; tracks: ModelTrack[] };
 export interface ModelRig {
   bones: (Pivot & { name: string; parent?: string; cubes: (Pivot & { origin: Triple; size: Triple; inflate: number })[] })[];
+  locators?: Record<string, { bone: string; offset: Triple }>;
   states: Record<string, Clip[]>;
 }
 
@@ -118,6 +121,12 @@ export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined
   return {
     tick,state,
     bone: name=>parts.get(name),
+    locator(name) {
+      if (!rig.locators || !Object.hasOwn(rig.locators, name)) return;
+      const { bone, offset } = rig.locators[name];
+      const parent = frames.get(bone);
+      if (parent) return point(parent.frame, vec.of(...offset));
+    },
     raycast(ray,dimension) {
       const {origin,direction: vector,distance}=ray;
       if (![origin.x,origin.y,origin.z,vector.x,vector.y,vector.z,distance].every(Number.isFinite)

@@ -30,4 +30,4 @@ node lib/cli.mts build bedrock -p examples/lanternwake
 
 ## 从哪里改
 
-[罗盘与个人航次](src/main.mts) 通过 `whale.model.raycast` 找到当前命中的骨骼。对照[鲸的动作](src/whale.mts)、[星光效果](src/starlight.mts)和[模型](assets/models/entity/whale.geo.json)，可以看到每条光带的起点怎样随鳍移动。修改模型块顺序时，同步核对 `constellation()` 选取的块索引。
+[罗盘与个人航次](src/main.mts) 通过 `whale.model.raycast` 找到当前命中的骨骼。对照[鲸的动作](src/whale.mts)、[星光效果](src/starlight.mts)和[模型](assets/models/entity/whale.geo.json)，可以看到每条光带的起点怎样随鳍移动。光带跟随模型里的 `west_light`、`east_light` 和 `crown_light` 三个挂点，调整模型块顺序不会改变挂点。

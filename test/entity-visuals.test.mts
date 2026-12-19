@@ -14,6 +14,7 @@ import { loadVisuals } from "../lib/compiler/entities/visuals.mts";
 import { visualCondition } from "../lib/compiler/entities/visual-condition.mts";
 import { nativeStateId } from "../sdk/entity-runtime.mts";
 import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
+import { surface } from "../sdk/entity.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
 test("typed animation controller uses native behavior state, shared geometry and effects", async () => {
@@ -24,8 +25,8 @@ test("typed animation controller uses native behavior state, shared geometry and
   const particles = loadJavaParticles(c, await loadParticleDefinitions(c, declarations.particles));
   const visual = loadVisuals(c, entity);
   assert.deepEqual(visual.locators.get("staff_tip"), {
-    bone: "arm",
-    offset: [0, -9, -1],
+    bone: "crystal",
+    offset: [0, 0, 0],
     rotation: [0, 0, 0],
   });
   assert.deepEqual(visual.locators.get("core_center")?.offset, [0, 0, -1]);
@@ -67,6 +68,18 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   const files = unzipSync(readFileSync(artifact)),
     prefix = "winter_visuals_RP/";
   const json = (name: string) => JSON.parse(strFromU8(files[prefix + name]));
+  for (const [entity, texture] of Object.entries({
+    training_guard: "training", sentinel: "sentinel", frost_guardian: "guardian",
+  })) {
+    const description = json(`entity/${entity}.entity.json`)["minecraft:client_entity"].description;
+    assert.equal(description.textures.default, "textures/entity/" + texture);
+    for (const path of Object.values(description.textures)) {
+      const png = files[prefix + path + ".png"];
+      assert.ok(png, String(path));
+      const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
+      assert.deepEqual([header.getUint32(16), header.getUint32(20)], [128, 128]);
+    }
+  }
   const controller = json("animation_controllers/rw_sentinel.json").animation_controllers;
   const behavior = controller["controller.animation.winter_visuals.sentinel.rw_behavior"];
   assert.equal(behavior.initial_state, "entry");
@@ -80,8 +93,8 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   assert.equal(cue.particle_effects["0.7"], undefined);
   const geometry = json("models/entity/rw_sentinel.geo.json")["minecraft:geometry"][0];
   assert.deepEqual(
-    geometry.bones.find((bone: { name: string }) => bone.name === "arm").locators.staff_tip.offset,
-    [6, 9, -1],
+    geometry.bones.find((bone: { name: string }) => bone.name === "crystal").locators.staff_tip.offset,
+    [10, 23, -4],
   );
   const client = json("entity/sentinel.entity.json")["minecraft:client_entity"].description;
   assert.equal(client.geometry.default, "geometry.winter_visuals.sentinel.rw");
@@ -136,6 +149,35 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
     layer.part_visibility.find((part: object) => Object.hasOwn(part, "head")),
     { head: "0.0" },
   );
+  assert.deepEqual(client.materials, {default:"entity_alphatest", layer_1:"entity_beam_additive"});
+  assert.equal(files[prefix + "materials/entity.material"], undefined);
+  assert.match(layer.color.r, /math\.sin/);
+  assert.match(layer.textures[0], /query\.hurt_time.*Texture\.layer_1_variant_0/);
+});
+
+test("advanced material passes share the Bedrock material table across guards", async () => {
+  const c = config(resolve("examples/entity-visuals"), "bedrock");
+  const declarations = await discoverDeclarations(c);
+  const particles = await loadParticleDefinitions(c, declarations.particles);
+  const guards = (await loadEntities(c, declarations.entities)).map(entity => {
+    const client = entity.client;
+    if (!client?.render?.layers) return entity;
+    const layers = client.render.layers.map(layer => ({
+      ...layer,
+      material: surface.material(
+        layer.material!,
+        surface.depthTest("always"),
+        surface.offsetTexture(self => (self.age * 0.08) % 1, 0),
+      ),
+    }));
+    return { ...entity, client: { ...client, render: { ...client.render, layers } } };
+  });
+  const files: Files = {};
+  bedrockEntities(c, guards, files, "bedrock", particles);
+  const json = (name: string) => JSON.parse(String(files["winter_visuals_RP/" + name]));
+  const layer = json("render_controllers/rw_sentinel.json").render_controllers[
+    "controller.render.winter_visuals.sentinel.rw_layer_1"
+  ];
   const material = json("materials/entity.material").materials[
     "winter_visuals_sentinel_rw_layer_1:entity_alphablend"
   ];
@@ -147,7 +189,6 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   assert.ok(material["+defines"].includes("USE_UV_ANIM"));
   assert.match(layer.color.r, /math\.sin/);
   assert.match(layer.uv_anim.offset[0], /query\.life_time/);
-  assert.match(layer.textures[0], /query\.hurt_time.*Texture\.layer_1_variant_0/);
 });
 
 test("NetEase data backend emits client-only attachments and dynamic render passes", async () => {
@@ -176,6 +217,7 @@ test("NetEase data backend emits client-only attachments and dynamic render pass
             ...client.render,
             layers: client.render!.layers!.map((layer) => ({
               ...layer,
+              material: surface.material(layer.material!, surface.offsetTexture(0.2,0)),
               when: (self) => self.hurt,
             })),
           },

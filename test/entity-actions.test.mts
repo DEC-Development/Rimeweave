@@ -17,8 +17,9 @@ import { loadEntities } from "../lib/compiler/entities/registry.mts";
 import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
 import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
 import type { Entity } from "../sdk/runtime.d.mts";
+import type { TickScope } from "../sdk/script.mts";
 import type { Files } from "../lib/build/artifacts.mts";
-import { frostGuardian } from "../examples/entity-visuals/src/guards.mts";
+import { frostGuardian, sentinel } from "../examples/entity-visuals/src/guards.mts";
 
 const base = { id: "guardian", health: 20, size: { width: 1, height: 2 } };
 const project = config(resolve("examples/entity-visuals"), "bedrock");
@@ -63,6 +64,84 @@ test("native actions without a model share one timeline and return to idle", asy
     java,
     /case "winter_visuals:finish_windup"[^}]+contains\(rimeweaveState\(\)\)\)return;[^}]+rimeweaveSetState\("strike"\)/,
   );
+});
+
+test("a sentinel checks line of sight again when the cast lands and spares bystanders", () => {
+  const hits: string[] = [];
+  function mob(typeId: string, x: number) {
+    return {
+      typeId,
+      isAlive: true,
+      eyePosition: { x, y: 1, z: 0 },
+      damage(amount: number, options: { source: Entity; cause: string }) {
+        assert.equal(options.source, guard);
+        hits.push(`${typeId}:${options.cause}:${amount}`);
+        return true;
+      },
+      addEffect(id: string, { duration }: { duration: number }) {
+        hits.push(`${id}:${duration}`);
+      },
+      emit({ id }: { id: string }) {
+        hits.push(id);
+      },
+    };
+  }
+
+  const nearby = [mob("minecraft:player", 1), mob("minecraft:zombie", 3), mob("minecraft:spider", -4)];
+  let wall = false;
+  let state = "idle";
+  let scan!: () => void;
+  const guard = {
+    isAlive: true,
+    eyePosition: { x: 0, y: 1, z: 0 },
+    actions: {
+      isRunning: (name: string) => name === state,
+      start(name: string) { state = name; },
+    },
+    lookAt(eye: unknown) { assert.equal(eye, nearby[1].eyePosition); },
+    nearbyEntities(radius: number, { predicate }: { predicate: (mob: unknown) => boolean }) {
+      assert.equal(radius, 6);
+      return nearby.filter(predicate);
+    },
+    dimension: {
+      raycastBlock(_origin: unknown, direction: { x: number }) {
+        if (wall && direction.x > 0) return { distance: 2 };
+      },
+    },
+  } as unknown as Entity;
+  sentinel.controller!(guard, {
+    own: dispose => dispose,
+    interval(callback, ticks) {
+      assert.equal(ticks, 10);
+      scan = callback;
+      return () => {};
+    },
+  }).onAttach!();
+
+  scan();
+  assert.equal(state, "casting");
+  wall = true;
+  scan();
+  const cast = sentinel.stateMachine!.states.casting;
+  const impact = cast.timeline!.find(cue => cue.tick === 14)!;
+  impact.run!(guard, { state, tick: 14 });
+  assert.deepEqual(hits, ["minecraft:spider:magic:4", "minecraft:slowness:60", "winter_visuals:frost_pulse"]);
+});
+
+test("guardian resistance starts when the shield is up and expires with the ward", async () => {
+  const ward = frostGuardian.parallelActions!.ward;
+  let elapsed = 0;
+  const actor = {
+    async waitTicks(ticks: number) { elapsed += ticks; },
+    addEffect(id: string, options: { duration: number; amplifier: number }) {
+      assert.equal(id, "minecraft:resistance");
+      assert.equal(elapsed, 4);
+      assert.equal(options.amplifier, 1);
+      elapsed += options.duration;
+    },
+  };
+  await ward.state.run!(actor as Entity & TickScope);
+  assert.equal(elapsed, ward.duration);
 });
 
 test("boss decisions interrupt windup, enrage once per instance and chain two casts", async () => {

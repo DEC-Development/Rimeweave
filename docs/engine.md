@@ -2,12 +2,11 @@
 
 ## 按模型命中实体
 
-在实体的 `client` 里声明 `hitboxes: ["west", "east", "crown"]`。编译器读取这些骨骼的模型块、父级变换和主动作关键帧。脚本可以直接查询[夜航鲸](../examples/lanternwake/src/whale.mts)摆动中的鳍。
+在实体的 `client` 里声明 `hitboxes: ["west", "east", "crown"]`。编译器读取这些骨骼的模型块、父级变换和主动作关键帧。`locator(name)` 读取这些骨骼及其父级上的挂点，未找到时返回 `undefined`。脚本可以直接查询[夜航鲸](../examples/lanternwake/src/whale.mts)摆动中的鳍。
 
 ```ts
 const pose = whale.model;
-const fin = pose?.bone("west");
-const center = fin?.cubes[0]?.center;
+const tip = pose?.locator("west_light"); // 当前帧的世界坐标
 const hit = pose?.raycast({
   origin: player.eyePosition,
   direction: player.viewDirection,

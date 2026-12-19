@@ -18,6 +18,12 @@ test("model queries follow native action ticks, cue frames, occlusion and unload
   const ray={origin:vec.of(6/16,18/16,2),direction:vec.of(0,0,-2),distance:3};
   const idle=sampleModel(rig,pose,"idle",0);
   const swing=sampleModel(rig,pose,"swing",10);
+  assert.deepEqual(idle.locator("staff_tip"), vec.of(10 / 16, 23 / 16, 4 / 16));
+  assert.deepEqual(swing.locator("staff_tip"), swing.bone("crystal")!.position);
+  assert.notDeepEqual(swing.locator("staff_tip"), idle.locator("staff_tip"));
+  assert.deepEqual(swing.locator("shield_center"), vec.of(-7 / 16, 10.5 / 16, 7.5 / 16));
+  assert.equal(swing.locator("missing"), undefined);
+  assert.equal(swing.locator("constructor"), undefined);
   assert.deepEqual(idle.bone("arm")!.cubes[0].center,vec.of(6/16,13/16,0));
   assert.deepEqual(swing.bone("arm")!.cubes[0].center,vec.of(6/16,18/16,5/16));
   assert.equal(swing.bone("arm")!.cubes[0].corners.length,8);

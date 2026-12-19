@@ -1,37 +1,69 @@
 import { ai, defineEntity } from "@dec-development/rimeweave/entity";
-import { frostCast, model } from "./frost.mts";
+import { frostCast, model, visibleThreats } from "./frost.mts";
+import { frostAura, frostPulse } from "./particles.mts";
+
+const patrol = [
+  ai.float(0),
+  ai.lookAtPlayer(2, { distance: 8 }),
+  ai.wander(4, { speedMultiplier: 0.7 }),
+  ai.randomLook(5),
+];
 
 export const sentinel = defineEntity({
   id: "sentinel",
   health: 40,
-  size: { width: 0.8, height: 1.8 },
+  size: { width: 1, height: 1.8 },
   movement: 0.22,
-  behaviors: [ai.wander(4), ai.lookAtPlayer(5)],
+  behaviors: patrol,
   client: model,
   actions: { idle: { blendTicks: 3 }, casting: frostCast },
-  on: { hurt: "casting", interact: "casting" },
+  on: {
+    load(self, resources) {
+      resources.interval(() => {
+        if (!self.isAlive || !self.actions.isRunning("idle")) return;
+        const [target] = visibleThreats(self);
+        if (!target) return;
+
+        self.lookAt(target.eyePosition);
+        self.actions.start("casting");
+      }, 10);
+    },
+    hurt: "casting",
+    interact: "casting",
+  },
 });
+
+const guardianHealth = 200;
 
 export const frostGuardian = defineEntity({
   id: "frost_guardian",
-  health: 200,
-  size: { width: 0.8, height: 1.8 },
+  health: guardianHealth,
+  size: { width: 1, height: 1.8 },
   movement: 0.22,
-  behaviors: [ai.wander(4), ai.lookAtPlayer(5)],
-  client: model,
+  behaviors: patrol,
+  client: { ...model, texture: "textures/entity/guardian" },
   actions: {
     windup: {
       duration: 12,
       movement: 0,
       behaviors: [ai.lookAtPlayer(0)],
-      play: "idle",
+      play: "windup",
       next: "casting",
     },
     casting: { ...frostCast, next: "recover" },
-    recover: { duration: 16, movement: 0, behaviors: [], play: "idle" },
-    stagger: { duration: 8, movement: 0, behaviors: [], play: "idle" },
-    enrage: { duration: 20, movement: 0, behaviors: [], play: "cast", next: "burst" },
+    recover: { duration: 16, movement: 0, behaviors: [], play: "recover" },
+    stagger: { duration: 8, movement: 0, behaviors: [], play: "stagger" },
+    enrage: {
+      duration: 20,
+      movement: 0,
+      behaviors: [],
+      play: "enrage",
+      attachments: [{ particle: frostAura.id, locator: "core_center", space: "local" }],
+      next: "burst",
+    },
     burst: { ...frostCast, next: "casting" },
+
+    // 盾臂有自己的时间轴，主手可以同时蓄力或施法。
     ward: {
       channel: "defense",
       duration: 24,
@@ -39,32 +71,31 @@ export const frostGuardian = defineEntity({
       blendTicks: 3,
       async run(self) {
         await self.waitTicks(4);
-        self.data.set("ward_active", true);
+        self.addEffect("minecraft:resistance", {
+          duration: 20,
+          amplifier: 1,
+          showParticles: false,
+        });
       },
-      timeline: [
-        { tick: 8, effect: { particle: "winter_visuals:frost_pulse", locator: "core_center" } },
-      ],
-      onExit(self) {
-        self.data.set("ward_active", false);
-      },
+      timeline: [{ tick: 8, effect: { particle: frostPulse.id, locator: "shield_center" } }],
     },
   },
   on: {
-    load(self) {
-      self.data.set("ward_active", false);
-    },
-    interact(self) {
+    interact(self, current) {
+      if (current !== "idle") return;
       self.actions.start("ward");
       return "windup";
     },
-    hurt(entity, current) {
-      if (!entity.data.get<boolean>("enraged") && (entity.health ?? 200) <= 100) {
-        entity.data.set("enraged", true);
-        entity.actions.start("ward");
+    hurt(self, current) {
+      const enraged = self.data.get<boolean>("enraged");
+      const health = self.health ?? guardianHealth;
+      if (!enraged && health <= guardianHealth / 2) {
+        self.data.set("enraged", true);
+        self.actions.start("ward");
         return "enrage";
       }
       if (current === "windup") return "stagger";
-      if (current === "idle") return entity.data.get<boolean>("enraged") ? "burst" : "windup";
+      if (current === "idle") return enraged ? "burst" : "windup";
     },
   },
 });

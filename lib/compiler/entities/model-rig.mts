@@ -16,7 +16,7 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
     if (c.mode !== "runtime") fail("require runtime mode");
     if (client.controller || client.animate?.length || client.importFrom || entity.parallelActions)
       fail("require main action playback without independent client controllers");
-    const { bones, animations } = loadVisuals(c,entity);
+    const { bones, animations, locators } = loadVisuals(c,entity);
     const selected = new Set(client.hitboxes);
     if (!selected.size || selected.size !== client.hitboxes.length) fail("expected unique bone names");
     const required = new Set<string>(), visiting = new Set<string>();
@@ -48,6 +48,11 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
           }),
         };
       }),
+      locators: Object.fromEntries(
+        Array.from(locators)
+          .filter(([, locator]) => required.has(locator.bone))
+          .map(([name, { bone, offset }]) => [name, { bone, offset }]),
+      ),
       states: Object.create(null),
     };
     for (const [state, action] of Object.entries(entity.stateMachine?.states??{})) {

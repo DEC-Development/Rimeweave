@@ -1743,6 +1743,7 @@
         },
         {
           "name": "crown",
+          "locators": { "crown_light": [0, 32, -59] },
           "pivot": [
             0,
             32,
@@ -1874,6 +1875,7 @@
         },
         {
           "name": "west",
+          "locators": { "west_light": [-46, 16, -2] },
           "pivot": [
             -20,
             17,
@@ -2249,6 +2251,7 @@
         },
         {
           "name": "east",
+          "locators": { "east_light": [46, 16, -2] },
           "pivot": [
             20,
             17,

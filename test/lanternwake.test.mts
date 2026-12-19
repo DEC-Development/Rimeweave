@@ -23,7 +23,9 @@ test("the compass can reach both fins and the star through the full idle animati
     for(let tick=0;tick<80;tick+=2){
       const model=sampleModel(rig,{position,yaw},"idle",tick);
       for(const bone of ["west","east","crown"]){
-        const direction=model.bone(bone)!.cubes[bone==="crown"?3:1].center;
+        const direction = model.locator(bone + "_light");
+        assert.ok(direction);
+        assert.ok(model.bone(bone)?.cubes.some(cube => vec.distance(cube.center, direction) < 1e-8));
         const hit=model.raycast({origin,direction,distance:32});
         assert.equal(hit?.bone,bone,JSON.stringify({yaw,tick,bone,hit}));
       }
@@ -109,6 +111,7 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
     assert.match(messages.at(-1)!,/已经亮/);
     aim(-3,3.1,11);
     assert.match(messages.at(-1)!,/双鳍已亮/);
+    assert.equal(whale.data.get("lanternwake:lit"), "3");
     aim(0,3.55,7.3);
     assert.equal(whale.state,"sail");
     assert.equal(player.data.get("lanternwake:voyages"),"1");
