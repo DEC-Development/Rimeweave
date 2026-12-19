@@ -15,8 +15,10 @@ export const targetFamilies: readonly TargetFamily[] = [
   "pig",
   "cow",
   "rabbit",
+  "monster", "villager", "spider", "witch", "slime",
 ];
 const nativeControls: Record<EntityBehavior["kind"], readonly BehaviorControl[]> = {
+  custom: [],
   wander: ["move"],
   lookAtPlayer: ["look"],
   randomLook: ["move", "look"],
@@ -29,6 +31,11 @@ const nativeControls: Record<EntityBehavior["kind"], readonly BehaviorControl[]>
   meleeAttack: ["move", "look"],
   rangedAttack: ["move", "look"],
   moveTowardsTarget: ["move"],
+  leapAtTarget: ["jump", "move"],
+  fleeSun: ["move"],
+  openDoor: [],
+  lookAtTarget: ["look"],
+  summon: ["move", "look"],
   nearestTarget: [],
   retaliate: [],
 };
@@ -71,6 +78,7 @@ export function validateCondition(value: EntityCondition, depth = 0) {
 export function validateBehaviorParameters(id: string, behavior: EntityBehavior) {
   if (!Object.hasOwn(nativeControls, behavior.kind))
     throw Error("Unknown entity behavior for " + id);
+  if(behavior.kind==="custom"&&(!/^[a-z][a-z0-9_]{0,31}$/.test(behavior.id)||typeof behavior.create!=="function"||!behavior.controls?.length))throw Error("Invalid custom goal: "+id);
   if (
     "controls" in behavior &&
     behavior.controls !== undefined &&
@@ -111,15 +119,21 @@ export function validateBehaviorParameters(id: string, behavior: EntityBehavior)
     if (
       !Array.isArray(behavior.targets) ||
       !behavior.targets.length ||
-      behavior.targets.some((target) => !targetFamilies.includes(target))
+      behavior.targets.some((target) => !targetFamilies.includes(target as TargetFamily) && !/^[a-z0-9_]+:[a-z][a-z0-9_]*$/.test(target))
     )
       throw Error("Invalid target families for " + id);
     if (behavior.kind === "avoid" && !(behavior.distance > 0))
       throw Error("Avoid requires distance for " + id);
   }
   if (behavior.kind === "tempt") validateFoods(behavior.items, id);
+  if (behavior.kind === "leapAtTarget" && behavior.height !== undefined && (!Number.isFinite(behavior.height) || behavior.height <= 0 || behavior.height > 4)) throw Error("Invalid leap height: " + id);
+  if(behavior.kind==="summon"){
+    const valid=(value:number,min:number,max:number)=>Number.isFinite(value)&&value>=min&&value<=max;
+    const integer=(value:number,min:number,max:number)=>Number.isInteger(value)&&valid(value,min,max);
+    if(!/^[a-z0-9_]+:[a-z][a-z0-9_]*$/.test(behavior.entity)||!integer(behavior.count??1,1,32)||!integer(behavior.cap??8,1,128)||!integer(behavior.castTicks??20,1,1200)||!integer(behavior.cooldownTicks,1,72000)||!valid(behavior.radius??2,0.5,16)||!valid(behavior.range??16,1,64)||!valid(behavior.capRadius??16,1,64)||(behavior.capRadius??16)<(behavior.radius??2))throw Error("Invalid summon behavior: "+id);
+  }
   if (behavior.kind === "rangedAttack" && (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(behavior.projectile)||!(behavior.distance>0)||!Number.isInteger(behavior.interval)||behavior.interval<1))throw Error("Invalid ranged behavior for "+id);
-  for (const key of ["trackTarget", "mustSee", "scared"]) {
+  for (const key of ["trackTarget", "mustSee", "scared", "closeAfter"]) {
     const value = (behavior as unknown as Record<string, unknown>)[key];
     if (value !== undefined && typeof value !== "boolean")
       throw Error("Invalid " + key + " for " + id);

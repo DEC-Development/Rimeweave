@@ -1,25 +1,28 @@
+import type { BlockPlan, ItemPlan, ProjectilePlan } from "../../sdk/content-plan.mts";
 import { validateStatus } from "./status/validate.mts";
 import type { AttributeDefinition } from "../../sdk/attributes.mts";
 import type { EffectDefinition } from "../../sdk/effects.mts";
 import type { EnchantmentDefinition } from "../../sdk/enchantments.mts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { BlockDefinition } from "../../sdk/block.mts";
+
 import { validateBlockStates } from "./blocks/states.mts";
+
 import { validateRecipes } from "./recipes/validate.mts";
 import type { RecipeDefinition } from "../../sdk/recipe.mts";
-import type { ItemDefinition, ProjectileDefinition } from "../../sdk/item.mts";
+
 import type { Config } from "../project/types.mts";
 import { loadItemGeometry, javaItemElements, javaArmorMesh } from "./models/item-geometry.mts";
 import { maxDurability, toolProfile, repairIngredients } from "./tools/tool-profile.mts";
-import { chargeTicks } from "./items/projectiles.mts";
+import { ammunitionIds, chargeTicks, projectileDamageStages, rangedAppearance } from "./items/projectiles.mts";
 import { projectAssets } from "../project/assets.mts";
 import { validateContainerScreen } from "./ui/container.mts";
+import { compareVersions } from "../project/versions.mts";
 
 export interface ContentDefinitions {
-  blocks: BlockDefinition[];
-  items: ItemDefinition[];
-  projectiles?: ProjectileDefinition[];
+  blocks: BlockPlan[];
+  items: ItemPlan[];
+  projectiles?: ProjectilePlan[];
   recipes?: RecipeDefinition[];
   attributes?: AttributeDefinition[];
   effects?: EffectDefinition[];
@@ -27,6 +30,7 @@ export interface ContentDefinitions {
 }
 
 export function validateContent(c: Config, definitions: ContentDefinitions): ContentDefinitions {
+
   const ids = new Set<string>(),
     assets = projectAssets(c);
   for (const definition of [...definitions.blocks, ...definitions.items]) {
@@ -71,6 +75,12 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (!projectile || typeof projectile.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(projectile.id) || projectileIds.has(projectile.id))
       throw Error("Invalid or duplicate projectile id: " + projectile?.id);
     projectileIds.add(projectile.id);
+    if(projectile.igniteTicks!==undefined&&(!Number.isInteger(projectile.igniteTicks)||projectile.igniteTicks<0||projectile.igniteTicks>12000))throw Error("Invalid projectile ignition: "+projectile.id);
+    if(projectile.damageGrowth){
+      const {multiplier,steps,intervalTicks=1}=projectile.damageGrowth;
+      if(!Number.isFinite(multiplier)||multiplier<1||!Number.isInteger(steps)||steps<1||steps>120||!Number.isInteger(intervalTicks)||intervalTicks<1||steps*intervalTicks>=1200||projectileDamageStages(projectile).some(d=>!Number.isFinite(d)||d>32767))
+        throw Error("Invalid projectile damage growth: "+projectile.id);
+    }
     const texture = projectile.texture;
     if(typeof texture !== "string" || !/^textures\/[a-z0-9_./-]+$/.test(texture) || texture.split("/").includes("..") || !assets || assets.legacy || !existsSync(join(assets.root,texture.endsWith(".png")?texture:texture+".png")))
       throw Error("Missing or invalid projectile texture: " + projectile.id);
@@ -83,14 +93,31 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (ids.has("rw_projectile_" + projectile.id)) throw Error("Reserved projectile render item identifier: " + projectile.id);
   }
   for (const block of definitions.blocks) {
+    if(block.blockEntity?.initialData)for(const [key,value] of Object.entries(block.blockEntity.initialData)){
+      if(!/^[a-zA-Z0-9_.-]{1,100}$/.test(key)||JSON.stringify(value)?.length>8000)throw Error("Invalid block entity data key or value: "+block.id+"."+key);
+    }
+    if(c.targets.includes("bedrock")&&c.mode!=="runtime"&&(block.blockEntity||block.container?.loot))throw Error("Block entity data and loot containers require Bedrock runtime mode: "+block.id);
     if(block.container&&(!Number.isInteger(block.container.rows)||block.container.rows<1||block.container.rows>6||(block.container.title!==undefined&&(typeof block.container.title!=="string"||!block.container.title.trim()))))throw Error("Invalid container definition: "+block.id);
     validateContainerScreen(c, block);
     validateBlockStates(block);
-    for(const variant of block.variants??[]){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
-    if(c.targets.includes("netease")&&(block.states||block.variants||block.collision!==undefined||block.selection||block.redstone||block.events?.onRandomTick))throw Error("Advanced block definitions require a newer NetEase backend: "+block.id);
-    if(c.targets.includes("bedrock")&&block.redstone)throw Error("Redstone output requires a newer Bedrock engine target: "+block.id);
+    if(c.targets.includes("bedrock")&&Object.values(block.states??{}).some(values=>values.length>16))throw Error("Bedrock block states allow at most 16 values: "+block.id);
+    if (block.inventoryIcon !== undefined) {
+      const icon = block.inventoryIcon;
+      if (typeof icon !== "string" || !/^textures\/[a-z0-9_./-]+$/.test(icon) ||
+          icon.split("/").includes("..") || !assets || assets.legacy ||
+          !existsSync(join(assets.root, icon.endsWith(".png") ? icon : icon + ".png")))
+        throw Error("Missing or invalid block inventory icon: " + block.id);
+    }
+    for(const variant of block.variants??[])if(variant.texture){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
+    for(const model of [block.model,...(block.variants??[]).map(variant=>variant.model)])if(model){const geometry=loadItemGeometry(c,model);if(c.targets.some(target=>target==="fabric"||target==="neoforge"))javaItemElements(geometry,[8,0,8]);}
+    if(c.targets.includes("netease")&&(block.states||block.variants||block.events?.onRandomTick||block.events?.onTick))throw Error("Block state permutations and TS ticks require a newer NetEase backend: "+block.id);
+    if(c.targets.includes("netease")&&block.container?.loot)throw Error("Container loot initialization is unavailable on the current NetEase backend: "+block.id);
+    if(c.targets.includes("netease")&&block.blockEntity&&(block.container||Object.keys(block.blockEntity.initialData??{}).length))throw Error("Block entity initial data is unavailable on the current NetEase backend: "+block.id);
+    if(c.targets.includes("bedrock")&&compareVersions(c.resolvedMinecraft??"1.21.50","1.21.120")<0&&(block.redstone||block.variants?.some(variant=>variant.redstone)))throw Error("Redstone output requires Bedrock 1.21.120 or newer: "+block.id);
+    if(block.tickInterval!==undefined&&(!Number.isInteger(block.tickInterval)||block.tickInterval<1||block.tickInterval>32767||!block.events?.onTick))throw Error("Invalid block tick interval: "+block.id);
+    if(block.events?.onTick&&!block.tickInterval)throw Error("Block onTick requires tickInterval: "+block.id);
     for (const hook of Object.keys(block.events ?? {}))
-      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick", "onContainerChange"].includes(hook))
+      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick", "onTick", "onContainerChange"].includes(hook))
         throw Error("Unknown block hook: " + hook);
     if (block.events?.onContainerChange && !block.container?.screen)
       throw Error("Container change hook requires a native container screen: " + block.id);
@@ -157,8 +184,15 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       if(!Number.isInteger(ticks)||ticks<(item.ranged?1:0)||ticks>1200)throw Error("Invalid charge duration: "+item.id);
       if(item.ranged){
         if(!["bow","crossbow"].includes(item.ranged.kind)||item.projectile)throw Error("Invalid ranged weapon: "+item.id);
-        const ammunition=definitions.items.find(ammo=>ammo.id===item.ranged!.ammunition);
-        if(!ammunition?.projectile||!projectileIds.has(ammunition.projectile)||ammunition.ranged)throw Error("Ranged weapons require a registered projectile ammunition item: "+item.id);
+        const ids=ammunitionIds(item);
+        if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error("Invalid ammunition list: "+item.id);
+        for(const id of ids){
+          if(id==="minecraft:arrow")continue;
+          const ammunition=definitions.items.find(ammo=>ammo.id===id);
+          if(!ammunition?.projectile||!projectileIds.has(ammunition.projectile)||ammunition.ranged)throw Error("Ranged weapons require a registered projectile ammunition item: "+item.id);
+        }
+        const enchantability=item.ranged.enchantability??1;
+        if(!Number.isInteger(enchantability)||enchantability<0||enchantability>255)throw Error("Invalid ranged enchantability: "+item.id);
       }else if(!item.projectile||durability)throw Error("Throwable requires a projectile and a consumable item stack: "+item.id);
       if(item.events?.onUseComplete)throw Error("Use onChargeRelease for charged ranged items: "+item.id);
     }
@@ -191,6 +225,16 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       )
         throw Error("Missing or invalid item texture: " + path);
     };
+    if(item.ranged?.appearance){
+      const appearance=item.ranged.appearance;
+      const count=typeof appearance.pulling==="number"?appearance.pulling:appearance.pulling?.length;
+      if(!Number.isInteger(count)||count<1||count>16||item.model)
+        throw Error("Ranged texture frames require a sprite item with one to sixteen pulling textures: "+item.id);
+      if(appearance.loaded&&item.ranged.kind!=="crossbow")throw Error("Loaded texture requires a crossbow: "+item.id);
+      const frames=rangedAppearance(item)!;
+      for(const texture of frames.pulling)requireTexture(texture);
+      if(frames.loaded)requireTexture(frames.loaded);
+    }
     if (item.use) {
       for (const ticks of [item.use.durationTicks, item.use.cooldownTicks])
         if (ticks !== undefined && (!Number.isInteger(ticks) || ticks < 0 || ticks > 72000))

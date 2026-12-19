@@ -1,5 +1,6 @@
 import { nativeDamageCauses } from "./resistance.mts";
-import type { EntityDefinition, EntityBehavior } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
+import type { EntityBehavior } from "../../../sdk/entity.mts";
 import { controls, isTargetGoal, validateBehaviorParameters, validateFoods } from "./ai.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
@@ -25,9 +26,10 @@ export function validateEntityBehavior(
     )
       throw Error("Invalid behavior priority for " + id);
     validateBehaviorParameters(id, behavior);
-    if (kinds.has(behavior.kind)) throw Error("Duplicate behavior kind for " + id);
-    kinds.add(behavior.kind);
-    if (controls(behavior).includes("move") && !movement)
+    const kind=behavior.kind==="custom"?"custom:"+behavior.id:behavior.kind;
+    if (kinds.has(kind)) throw Error("Duplicate behavior kind for " + id);
+    kinds.add(kind);
+    if (controls(behavior).includes("move") && !movement && behavior.kind!=="summon"&&behavior.kind!=="custom")
       throw Error(
         behavior.kind === "wander"
           ? "Wander requires movement for " + id
@@ -46,7 +48,7 @@ export function validateEntityBehavior(
   }
 }
 
-export function effectiveStates(entity: EntityDefinition) {
+export function effectiveStates(entity: EntityPlan) {
   return Object.entries(entity.stateMachine?.states ?? {}).map(([name, state]) => ({
     name,
     movement: state.movement ?? entity.movement ?? 0,
@@ -55,7 +57,8 @@ export function effectiveStates(entity: EntityDefinition) {
   }));
 }
 
-export function validateEntityStateMachine(entity: EntityDefinition) {
+export function validateEntityStateMachine(entity: EntityPlan) {
+  if(entity.rideable){const seat=entity.rideable.seat;if(seat&&(seat.length!==3||seat.some(value=>!Number.isFinite(value)||Math.abs(value)>16)))throw Error("Invalid entity seat: "+entity.id);if(entity.rideable.control!==false&&((entity.navigation??"walk")!=="walk"||!entity.movement))throw Error("Controlled riding requires walking navigation and movement: "+entity.id);}
   for(const [cause,value] of Object.entries(entity.damageResistance??{}))if(!Object.hasOwn(nativeDamageCauses,cause)||typeof value!=="number"||!Number.isFinite(value)||value< -1||value>1)throw Error("Invalid native damage resistance: "+entity.id);
   if (entity.attackDamage !== undefined && !nonnegative(entity.attackDamage))
     throw Error("Invalid attack damage: " + entity.id);
@@ -108,14 +111,27 @@ export function validateEntityStateMachine(entity: EntityDefinition) {
           !Object.hasOwn(entity.events ?? {}, state.after.event))
       )
         throw Error("Invalid state timer: " + name);
-      for (const callback of ["onEnter", "onExit", "onTick"] as const)
+      for (const callback of ["onEnter", "onExit", "onTick", "run"] as const)
         if (state[callback] !== undefined && typeof state[callback] !== "function")
           throw Error("Invalid state callback: " + name + "/" + callback);
-      for(const cue of state.animation?.cues??[]){
+      if (state.timeline && state.animation?.cues?.some(cue => cue.run))
+        throw Error("Cannot mix gameplay and animation callback timelines: " + name);
+      for(const cue of state.timeline ?? state.animation?.cues ?? []){
         if(!Number.isInteger(cue.tick)||cue.tick<0||cue.tick>2147483647||(!cue.effect&&!cue.run)||cue.run!==undefined&&typeof cue.run!=="function")throw Error("Invalid behavior animation cue: "+name);
         if(cue.run&&state.after&&cue.tick>state.after.ticks)throw Error("Animation callback occurs after behavior exits: "+name);
       }
     }
+  }
+  const channels = new Map<string, Set<number>>();
+  for (const [name, action] of Object.entries(entity.parallelActions ?? {})) {
+    if (!machine || Object.hasOwn(machine.states,name) || action.channel === "main" ||
+        !/^[a-z][a-z0-9_]{0,19}$/.test(action.channel) ||
+        !/^[a-z][a-z0-9_]{0,31}$/.test(name) ||
+        action.state.movement !== undefined || action.state.behaviors !== undefined)
+      throw Error("Invalid parallel action: " + name);
+    const ids = channels.get(action.channel) ?? new Set([nativeStateId("idle")]);
+    if (ids.has(nativeStateId(name))) throw Error("Native action ID collision: " + name);
+    ids.add(nativeStateId(name)); channels.set(action.channel,ids);
   }
   if (entity.events !== undefined && !record(entity.events))
     throw Error("Invalid entity events for " + entity.id);

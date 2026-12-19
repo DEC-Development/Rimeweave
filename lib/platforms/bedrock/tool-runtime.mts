@@ -42,7 +42,7 @@ function modifyHeldDurability(player,hand,amount,repair,cause,notify,expectedId,
   let actual=0;
   if(repair)actual=Math.min(amount,durability.damage);
   else{
-    if(player.getGameMode()==="creative"||player.getGameMode()==="spectator")return 0;
+    if(["creative","spectator"].includes(player.getGameMode().toLowerCase()))return 0;
     const enchantable=stack.getComponent("minecraft:enchantable");
     const unbreaking=Math.min(3,enchantable?.getEnchantment("unbreaking")?.level??0);
     const chance=durability.getDamageChance(unbreaking)/100;
@@ -60,7 +60,7 @@ function modifyHeldDurability(player,hand,amount,repair,cause,notify,expectedId,
 }
 function installToolWear(world,plans,notify){
   if(!plans.length)return;
-  world.beforeEvents.worldInitialize.subscribe(event=>{
+  (world.beforeEvents.worldInitialize??system.beforeEvents.startup).subscribe(event=>{
     for(const plan of plans){
       const wear=(actor,stack,cost,cause)=>{
         if(actor?.typeId!=="minecraft:player"||!stack||stack.typeId!==plan.id||!cost)return;

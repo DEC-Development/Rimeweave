@@ -1,6 +1,8 @@
+import { bindActions, registerStaticActions } from "./entity-action-runtime.mts";
 import type { Entity, EntityController } from "./runtime.d.mts";
-import type { EntityDefinition } from "./entity.mts";
+import type { EntityPlan } from "./entity-plan.mts";
 import { animationCueEvent, nativeAnimationCues } from "./entity-timeline.mts";
+import { createGoalRuntime,customGoals,type GoalPhase } from "./goal-runtime.mts";
 
 /** Stable, exactly representable Molang integer; declaration order never changes saved state IDs. */
 export function nativeStateId(name: string) {
@@ -14,6 +16,9 @@ type Host = {
   world: {
     getEntities(typeId: string): Entity[];
     __defineEntityStates?(typeId: string, names: string[]): void;
+    getEntity?(id:string):Entity|undefined;
+    __setGoalActive?(entity:Entity,id:string,active:boolean):void;
+    __enableGoalDispatch?(enabled:boolean):void;
   };
   system: {
     runInterval(callback: () => void, ticks: number): number;
@@ -30,6 +35,7 @@ export interface EntityEventSource {
 
 /** Shared lifecycle semantics; discovery and state changes come from each game's native host. */
 export function createEntityBindings({ world, system }: Host, events: EntityEventSource) {
+  const goals=createGoalRuntime(world.__setGoalActive);
   const bindings = new Map<
     string,
     {
@@ -39,8 +45,10 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
     }
   >();
   let timer: number | undefined;
+  let tickNumber = 0;
   const disposers = new Set<() => void>();
   function tick() {
+    tickNumber++;
     for (const [typeId, binding] of [...bindings]) {
       if (bindings.get(typeId) !== binding) continue;
       const seen = new Set<string>();
@@ -70,13 +78,15 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
         notify();
         if (bindings.get(typeId) !== binding) break;
         instance.controller.onTick?.();
+        goals.tick(entity);
         if (bindings.get(typeId) === binding) notify();
       }
       if (bindings.get(typeId) !== binding) continue;
       for (const [id, instance] of [...binding.instances])
         if (!seen.has(id)) {
           binding.instances.delete(id);
-          instance.controller.onDetach?.();
+          instance.controller.onDetach?.("unload");
+          goals.detach(id);
         }
       const pending = binding.source.drain(loaded);
       for (const event of pending) {
@@ -86,6 +96,14 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
     }
   }
   return {
+    currentTick: () => tickNumber,
+    defineStaticActions(typeId: string, definition: EntityPlan) {
+      const release = registerStaticActions(typeId, definition);
+      const dispose = () => { release(); disposers.delete(dispose); };
+      disposers.add(dispose);
+    },
+    defineGoals(typeId:string,definition:EntityPlan){goals.register(typeId,definition);world.__enableGoalDispatch?.(true);},
+    dispatchGoal(id:string,goal:string,phase:GoalPhase){const entity=world.getEntity?.(id);return entity?goals.dispatch(entity,goal,phase):false;},
     defineStates(typeId: string, names: string[]) {
       world.__defineEntityStates?.(typeId, names);
     },
@@ -124,7 +142,8 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
         }
         for (const instance of instances)
           try {
-            instance.controller.onDetach?.();
+            instance.controller.onDetach?.("dispose");
+            goals.detach(instance.entity.id);
           } catch (error) {
             errors.push(error);
           }
@@ -141,6 +160,7 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
         } catch (error) {
           errors.push(error);
         }
+      goals.dispose();world.__enableGoalDispatch?.(false);
       if (errors.length) throw errors[0];
     },
   };
@@ -149,7 +169,7 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
 /** Generated entrypoints register the same definition that produced native assets. */
 export function bindEntityDefinitions(
   namespace: string,
-  definitions: EntityDefinition[],
+  definitions: EntityPlan[],
   bindings: ReturnType<typeof createEntityBindings>,
 ) {
   for (const definition of definitions) {
@@ -158,14 +178,19 @@ export function bindEntityDefinitions(
       Object.keys(definition.stateMachine?.states ?? {}),
     );
     const needsCode =
-      definition.controller ||
+      definition.parallelActions || definition.controller ||
       Object.values(definition.events ?? {}).some((event) => event.run) ||
-      Object.values(definition.stateMachine?.states ?? {}).some(
-        (state) =>
-          state.onEnter || state.onExit || state.onTick || nativeAnimationCues(state).length,
-      );
-    if (!needsCode) continue;
-    bindings.bind(namespace + ":" + definition.id, (entity) => {
+      Object.values(definition.stateMachine?.states ?? {}).some(state =>
+        state.run || state.onEnter || state.onExit || state.onTick || nativeAnimationCues(state).length);
+    const hasGoals=customGoals(definition).length||Object.keys(definition.stateMachine?.states??{}).some(state=>customGoals(definition,state).length);
+    if(hasGoals)bindings.defineGoals(namespace+":"+definition.id,definition);
+    if (!needsCode&&!hasGoals) {
+      if(definition.stateMachine) bindings.defineStaticActions(namespace+":"+definition.id,definition);
+      continue;
+    }
+    bindings.bind(namespace + ":" + definition.id, (nativeEntity) => {
+      const actionBinding = definition.stateMachine ? bindActions(nativeEntity, definition, bindings.currentTick) : undefined;
+      const entity = actionBinding?.self ?? nativeEntity;
       const controller = definition.controller?.(entity) ?? {};
       const states = definition.stateMachine?.states;
       const cueCallbacks = new Map(
@@ -178,15 +203,22 @@ export function bindEntityDefinitions(
       );
       return {
         onAttach() {
+          actionBinding?.attach();
           controller.onAttach?.();
         },
         onTick() {
           if (entity.state) states?.[entity.state]?.onTick?.(entity);
           controller.onTick?.();
+          actionBinding?.tick();
         },
         onStateChange(previous, current) {
+          entity.cancelAction?.("main");
           if (previous) states?.[previous]?.onExit?.(entity);
-          if (current) states?.[current]?.onEnter?.(entity);
+          if (current) {
+            states?.[current]?.onEnter?.(entity);
+            const run = states?.[current]?.run;
+            if (entity.state === current && run) entity.run(run, { channel: "main", interrupt: true });
+          }
           controller.onStateChange?.(previous, current);
         },
         onEvent(eventId) {
@@ -200,8 +232,8 @@ export function bindEntityDefinitions(
             definition.events?.[eventId.slice(prefix.length)]?.run?.(entity);
           controller.onEvent?.(eventId);
         },
-        onDetach() {
-          controller.onDetach?.();
+        onDetach(reason) {
+          try { controller.onDetach?.(reason); } finally { actionBinding?.dispose(reason === "dispose"); }
         },
       };
     });

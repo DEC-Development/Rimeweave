@@ -5,7 +5,10 @@ import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
-import { bedrockStorageSource,storagePlans } from "./storage.mts";
+import { storagePlans, legacyStorageIcons } from "./storage.mts";
+import { bedrockStorageSource } from "./legacy-storage.mts";
+import { nativeStorageSource } from "./native-storage.mts";
+import { bedrockEngine,bedrockServerVersion,nativeBlockEntities } from "./version.mts";
 import { bedrockProjectilePlans, bedrockProjectileRuntime } from "./projectiles.mts";
 import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -20,6 +23,7 @@ import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 const adapter = `
 __RIMEWEAVE_STORAGE_IMPORT__
 import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
+export {action} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
 import {createGameAccess} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
 import {createCombat} from ${JSON.stringify(combatRuntimePath.replaceAll("\\", "/"))};
 import {createStatusRuntime} from ${JSON.stringify(statusRuntimePath.replaceAll("\\", "/"))};
@@ -32,11 +36,13 @@ import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntim
 import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
 ${bedrockStorageSource}
-const storageInventory=installStorage(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}));
+${nativeStorageSource}
+const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__);
 ${bedrockGameSource}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
-  data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,
+  data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
+  __setGoalActive(entity,id,active){nativeEntity(entity.id).setProperty("__RIMEWEAVE_MOD_ID__"+":rw_goal_"+id,active);},
   __defineEntityStates(typeId,names) { entityStates.set(typeId,new Map(names.map(name=>[nativeStateId(name),name]))); },
   sendMessage(text) { nativeWorld.sendMessage(text); },
   spawnParticle(effect, location, overrides) {
@@ -139,24 +145,45 @@ const itemSource={
 };
 export const items=createItemAPI(itemSource);
 const componentDefinitions=[];
+export const __scripts=gameAccess.scripts;
+__scripts.install(system,world.spawnParticle,items);
 export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},events,system,{
+  dimension:world.getDimension,
   held:itemSource.held,
   register(kind,id,hooks) {
     if(kind==="projectile"){projectileSubscriptions.set(id,new Set(hooks));return;}
     if(kind==="item")wearSubscriptions.set(id,new Set(hooks));
     componentDefinitions.push({kind,id,hooks});
     if(componentInit)return; componentInit=true;
-    nativeWorld.beforeEvents.worldInitialize.subscribe(init=>{
+    (nativeWorld.beforeEvents.worldInitialize??nativeSystem.beforeEvents.startup).subscribe(init=>{
       for(const {kind,id,hooks} of componentDefinitions) {
         const [namespace,name]=id.split(":"), callbacks={};
         const notify=(hook,data)=>contentQueue.push({kind,id,hook,data});
         if(kind==="block") {
           if(hooks.includes("onRandomTick"))callbacks.onRandomTick=e=>notify("onRandomTick",{block:blockSnapshot(e,id)});
+          if(hooks.includes("onTick"))callbacks.onTick=e=>notify("onTick",{block:blockSnapshot(e,id)});
           if(hooks.includes("onPlace"))callbacks.onPlace=e=>notify("onPlace",{block:blockSnapshot(e,id),previousTypeId:e.previousBlock.type.id});
           if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
           if(Object.keys(callbacks).length)init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
         } else {
-          const used=(hook,e,extra={},actor=e.source)=>{if(actor?.typeId==="minecraft:player")notify(hook,{player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra});};
+          const used=(hook,e,extra={},actor=e.source)=>{
+            if(actor?.typeId!=="minecraft:player")return;
+            const data={player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra};
+            if(e.itemStack?.maxAmount===1 && ["onUse","onUseOnBlock","onHitEntity","onMineBlock"].includes(hook)){
+              const key=namespace+":instance",expected=e.itemStack.getDynamicProperty(key);
+              const hands=hook==="onUse"||hook==="onUseOnBlock"?["mainhand","offhand"]:["mainhand"];
+              const slots=hands.map(hand=>({hand,slot:heldSlot(actor,hand)}))
+                .map(v=>({...v,stack:v.slot?.getItem()}))
+                .filter(v=>v.stack?.typeId===id&&v.stack.getDynamicProperty(key)===expected);
+              if(slots.length===1){
+                const {hand,slot,stack}=slots[0];
+                data.hand=hand;
+                data.token=expected??actor.id+"-"+Date.now()+"-"+Math.random();
+                if(!expected){stack.setDynamicProperty(key,data.token);slot.setItem(stack);}
+              }
+            }
+            notify(hook,data);
+          };
           if(hooks.includes("onUse"))callbacks.onUse=e=>used("onUse",e);
           if(hooks.includes("onConsume"))callbacks.onConsume=e=>used("onConsume",e);
           if(hooks.includes("onUseComplete"))callbacks.onCompleteUse=e=>used("onUseComplete",e);
@@ -220,7 +247,15 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
     'import {defineItem} from "@dec-development/rimeweave/item";',
     ...(content.effects??[]).map(e=>"defineEffect("+JSON.stringify(e)+");"),
     ...(content.enchantments??[]).map(e=>"defineEnchantment("+JSON.stringify(e)+");"),
-    ...content.items.filter(item=>item.food?.effects?.length).map(item=>"defineItem("+JSON.stringify(item)+");"),
+    ...content.items.filter(item=>item.food?.effects?.length).map(item=>"defineItem("+JSON.stringify({id:item.id,food:item.food})+");"),
+  ].join("\n");
+  const plans = storagePlans(c, behaviorContent);
+  const ddui = plans.some(p => p.live);
+  const forms = !nativeBlockEntities(c) && plans.some(p => p.container && !p.live);
+  const storageImports = [
+    forms ? 'import {ActionFormData} from "@minecraft/server-ui";' : "",
+    ddui ? 'import * as DDUI from "@minecraft/server-ui";' : "",
+    !nativeBlockEntities(c) && plans.some(p => p.container) ? 'import {StructureSaveMode} from "@minecraft/server";' : "",
   ].join("\n");
   const result = await build({
     ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
@@ -237,7 +272,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
     plugins: [
       projectSources(c,"runtime"),
       ...registry.plugins,
-      contentEntry(c.root),
+      contentEntry(c.root, content.blocks),
       {
         name: "rimeweave-bedrock-runtime",
         setup(builder) {
@@ -246,7 +281,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
             namespace: "rimeweave-bedrock",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter.replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(storagePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_IMPORT__",storagePlans(c,behaviorContent).some(p=>!p.native)?'import {ActionFormData} from "@minecraft/server-ui";':"").replace("__RIMEWEAVE_STORAGE_FORM__",storagePlans(c,behaviorContent).some(p=>!p.native)?"ActionFormData":"undefined"),
+            contents: adapter.replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));
@@ -262,13 +297,13 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
       ...part("header"),
       name: c.name,
       description: c.name,
-      min_engine_version: [1, 21, 50],
+      min_engine_version: bedrockEngine(c),
     },
     modules: [
       { ...part("data"), type: "data" },
       { ...part("script"), type: "script", language: "javascript", entry: "scripts/main.js" },
     ],
-    dependencies: [{ module_name: "@minecraft/server", version: "1.16.0" }],
+    dependencies: [{ module_name: "@minecraft/server", version: bedrockServerVersion(c, ddui) }],
   };
   const prefix = c.id + "_BP/";
   return {

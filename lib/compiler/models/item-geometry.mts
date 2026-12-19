@@ -106,10 +106,20 @@ export function loadItemGeometry(c: Config, model: ItemModelDefinition): Geometr
 function vector(value: unknown, length: number): value is number[] {
   return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 }
+
+/** NetEase's legacy block model uses per-face UV and terrain texture aliases. */
+export function neteaseBlockGeometry(geometry: Geometry, identifier: string, texture: string) {
+  const {texture_width:width,texture_height:length}=geometry.description;
+  if(width>64||length>64)throw Error("NetEase block textures are limited to 64 pixels: "+identifier);
+  return {format_version:"1.13.0","netease:block_geometry":{
+    description:{identifier,textures:[texture],textures_descriptions:[{width,length}]},
+    bones:geometry.bones.map(bone=>({...bone,cubes:bone.cubes?.map(cube=>({...cube,uv:Array.isArray(cube.uv)?boxUV(cube.uv,cube.size):cube.uv}))})),
+  }};
+}
 const faces: Face[] = ["north", "south", "east", "west", "up", "down"];
 
 /** Converts static Bedrock cuboids into Java's baked item model elements. */
-export function javaItemElements(geometry: Geometry) {
+export function javaItemElements(geometry: Geometry, offset: readonly [number,number,number] = [8,8,8]) {
   const { texture_width: w, texture_height: h } = geometry.description;
   const elements: object[] = [];
   for (const bone of geometry.bones) {
@@ -119,8 +129,8 @@ export function javaItemElements(geometry: Geometry) {
       if (cube.mirror)
         throw Error("Java item geometry does not support mirrored cubes; export per-face UVs");
       const inflate = cube.inflate ?? 0;
-      const from = cube.origin.map((n) => n + 8 - inflate),
-        to = cube.origin.map((n, i) => n + cube.size[i] + 8 + inflate);
+      const from = cube.origin.map((n,i) => n + offset[i] - inflate),
+        to = cube.origin.map((n, i) => n + cube.size[i] + offset[i] + inflate);
       if ([...from, ...to].some((n) => !Number.isFinite(n) || n < -16 || n > 32))
         throw Error("Java item model coordinates must fit within [-16,32]");
       const uv = Array.isArray(cube.uv) ? boxUV(cube.uv, cube.size) : cube.uv;
@@ -146,7 +156,7 @@ export function javaItemElements(geometry: Geometry) {
       const transform = axes.length
         ? {
             rotation: {
-              origin: (cube.pivot ?? cube.origin).map((n) => n + 8),
+              origin: (cube.pivot ?? cube.origin).map((n,i) => n + offset[i]),
               axis: ["x", "y", "z"][axes[0].i],
               angle: axes[0].value,
               rescale: false,

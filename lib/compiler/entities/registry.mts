@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { relative, resolve, isAbsolute } from "node:path";
 import { mkdirSync, unlinkSync } from "node:fs";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { Config } from "../../project/types.mts";
 import { validateEntityBehavior, validateEntityStateMachine } from "./validate.mts";
 import { discoverDeclarations, mergeLegacyDeclarations } from "../declarations.mts";
@@ -11,13 +11,13 @@ const require = createRequire(import.meta.url);
 const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
 
 /** Validate auto-discovered declarations, including explicit registries from existing projects. */
-export async function loadEntities(c: Config, discovered?: EntityDefinition[]): Promise<EntityDefinition[]> {
+export async function loadEntities(c: Config, discovered?: EntityPlan[]): Promise<EntityPlan[]> {
   const automatic = discovered ?? (await discoverDeclarations(c)).entities;
   const definitions = c.entities === undefined ? automatic : mergeLegacyDeclarations(automatic, await loadLegacyEntities(c));
   return validateEntities(c, definitions);
 }
 
-async function loadLegacyEntities(c: Config): Promise<EntityDefinition[]> {
+async function loadLegacyEntities(c: Config): Promise<EntityPlan[]> {
   if (typeof c.entities !== "string" || !c.entities) throw Error("Invalid entities registry path");
   const entry = resolve(c.root, c.entities);
   const rel = relative(resolve(c.root, "src"), entry);
@@ -48,7 +48,7 @@ async function loadLegacyEntities(c: Config): Promise<EntityDefinition[]> {
       },
     ],
   });
-  let definitions: EntityDefinition[];
+  let definitions: EntityPlan[];
   try {
     definitions = require(output).default;
   } finally {
@@ -59,7 +59,7 @@ async function loadLegacyEntities(c: Config): Promise<EntityDefinition[]> {
   return definitions;
 }
 
-function validateEntities(c: Config, definitions: EntityDefinition[]): EntityDefinition[] {
+function validateEntities(c: Config, definitions: EntityPlan[]): EntityPlan[] {
   const seen = new Set<string>();
   for (const d of definitions) {
     if (!d || typeof d.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(d.id))
@@ -110,10 +110,10 @@ function validateEntities(c: Config, definitions: EntityDefinition[]): EntityDef
     validateEntityStateMachine(d);
     if (
       c.mode !== "runtime" &&
-      (d.controller ||
+      (d.parallelActions || d.controller || [...d.behaviors??[],...Object.values(d.stateMachine?.states??{}).flatMap(state=>state.behaviors??[])].some(goal=>goal.kind==="custom") ||
         Object.values(d.events ?? {}).some((event) => event.run) ||
         Object.values(d.stateMachine?.states ?? {}).some(
-          (state) => state.onEnter || state.onExit || state.onTick || state.animation?.cues?.some(cue=>cue.run),
+          (state) => state.run || state.onEnter || state.onExit || state.onTick || state.timeline?.some(cue=>cue.run) || state.animation?.cues?.some(cue=>cue.run),
         ))
     )
       throw Error("Entity code bindings require runtime mode: " + d.id);

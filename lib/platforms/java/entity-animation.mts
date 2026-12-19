@@ -1,5 +1,5 @@
 import type { Config } from "../../project/types.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type {
   AnimationAttachment,
   AnimationEffect,
@@ -58,7 +58,7 @@ function keyframes(value: unknown, clip: string): Keyframe[] {
 /** Emit compiled clips and one independent animation clock per entity and controller. */
 export function javaAnimation(
   c: Config,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   names: Map<string, number>,
   assets: Record<string, AnimationAsset>,
   controllers: VisualController[],
@@ -204,7 +204,7 @@ export function javaAnimation(
       `private void ${cues}(Clock clock,float elapsed){switch(clock.state){${switchCases(controller, (state) => `{${(state.effects ?? []).map((effect) => `if(clock.lastElapsed<0)pending.add(${literal(effect)});`).join("\n")}${(state.cues ?? []).map((cue) => `if(clock.lastElapsed<${javaFloat(cue.tick / 20)}&&elapsed>=${javaFloat(cue.tick / 20)})pending.add(${literal(cue.effect)});`).join("\n")}${(state.attachments ?? []).map((value) => `activeAttachments.add(${attached(value)});`).join("\n")}}`)}default->{}}clock.lastElapsed=elapsed;}`,
     );
     return `{Clock clock=clocks[${index}];float elapsed=Math.max(0,(ageInTicks-clock.since)/20f);String next=${transitions}(entity,clock.state,elapsed,moving,behaviorState,speed,visualAge);
-      if(!next.equals(clock.state)){clock.previous=clock.state;clock.previousSince=clock.since;clock.fade=${blend}(clock.state);clock.state=next;${controller.behavior ? "float stateAge=Math.min(behaviorAge.applyAsLong(entity),10000000L);clock.since=ageInTicks-stateAge;elapsed=stateAge/20f;clock.lastElapsed=elapsed>0.1f?elapsed-0.1f:-1;" : "clock.since=ageInTicks;clock.lastElapsed=-1;elapsed=0;"}}
+      if(!next.equals(clock.state)){clock.previous=clock.state;clock.previousSince=clock.since;clock.fade=${blend}(clock.state);clock.state=next;${controller.channel ? `float stateAge=Math.min(actionAge.applyAsLong(entity,${JSON.stringify(controller.channel)}),10000000L);clock.since=ageInTicks-stateAge;elapsed=stateAge/20f;clock.lastElapsed=elapsed>0.1f?elapsed-0.1f:-1;` : controller.behavior ? "float stateAge=Math.min(behaviorAge.applyAsLong(entity),10000000L);clock.since=ageInTicks-stateAge;elapsed=stateAge/20f;clock.lastElapsed=elapsed>0.1f?elapsed-0.1f:-1;" : "clock.since=ageInTicks;clock.lastElapsed=-1;elapsed=0;"}}
       float progress=clock.fade<=0?1:Math.min(1,(ageInTicks-clock.since)/clock.fade);
       if(clock.previous!=null&&progress<1)${apply}(entity,clock.previous,Math.max(0,(ageInTicks-clock.previousSince)/20f),1-progress,moving,behaviorState,speed,visualAge);else clock.previous=null;
       ${apply}(entity,clock.state,elapsed,progress,moving,behaviorState,speed,visualAge);${cues}(clock,elapsed);}`;

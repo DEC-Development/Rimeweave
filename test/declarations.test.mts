@@ -22,7 +22,7 @@ test("resource declarations are discovered throughout imported modules without e
       `import {defineEntity as entity} from "@dec-development/rimeweave/entity";
 import * as effects from "@dec-development/rimeweave/particles";
 const base={health:20,size:{width:1,height:1}};
-export const frost=entity({...base,id:"frost",events:{greet:{run(){throw Error("game callback");}}}});
+export const frost=entity({...base,id:"frost",on:{interact(){throw Error("game callback");}}});
 export const snow=effects.defineParticle("demo:snow",{scale:2},{texture:"textures/particle/snow",emitter:{rate:{kind:"instant",count:25}},particle:{lifetime:1,appearance:{size:[({vars})=>vars.scale,0.1]}}});`,
     );
     write("reexports.mts", `export {frost,snow} from "./resources.mts";`);
@@ -53,7 +53,7 @@ world.sendMessage(frost.id);particles.spawn(snow,{dimension:"overworld",x:0,y:80
       entities.map((entity) => entity.id),
       ["frost", "direct"],
     );
-    assert.equal(typeof entities[0].events?.greet.run, "function");
+    assert.equal(typeof entities[0].events?.interact.run, "function");
     const particles = await loadParticleDefinitions(project, declarations.particles);
     assert.deepEqual(
       particles.map((particle) => particle.id),

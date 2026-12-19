@@ -18,19 +18,17 @@ export const frostPickaxe = defineItem({
   weapon: { attackDamage: 5 },
   durability: 400,
   repair: { items: ["minecraft:iron_ingot"] },
-  events: {
-    beforeMine(event) {
-      if (event.block.y < -32) event.cancel();
-    },
-    onMineBlock({ block, item }) {
-      world.sendMessage(block.typeId);
-    },
-    onDurabilityChange({ previousRemaining, remaining }) {
-      world.sendMessage(`${previousRemaining} → ${remaining}`);
-    },
-    onBreak({ player }) {
-      world.sendMessage(player.name + "'s pickaxe broke");
-    },
+  beforeMine(event) {
+    if (event.block.y < -32) event.cancel();
+  },
+  onMineBlock(item, player, { block }) {
+    world.sendMessage(block.typeId);
+  },
+  onDurabilityChange(self, player, { previousRemaining, remaining }) {
+    world.sendMessage(`${previousRemaining} → ${remaining}`);
+  },
+  onBreak(self, player) {
+    world.sendMessage(player.name + "'s pickaxe broke");
   },
 });
 ```
@@ -63,11 +61,11 @@ const spent = items.damageHeld(player, 2);
 ## 事件
 
 - `beforeMine` 在玩家持有该工具、服务器即将破坏方块时触发，可以同步取消。
-- `onMineBlock` 和 `onHitEntity` 提供方块、目标实体、玩家和物品快照。
+- `onMineBlock` 和 `onHitEntity` 依次传入手持物品、玩家和事件。用第三个参数读取方块或目标实体快照。
 - `onDurabilityChange` 提供实际变化前后的剩余耐久、最大耐久及原因。
 - `onBreak` 在工具真实损坏消失时触发，剩余耐久为 0。
 - `onRepair` 在通过 SDK 的 `items.repairHeld` 成功恢复耐久时触发。独立铁砧操作的完成事件仍有待统一。
 
 这些耐久事件覆盖工具的攻击、挖掘和 SDK 主动修改；原生护甲受击、经验修补和铁砧操作的统一监听仍需扩展。NetEase 的物品注册、攻击、挖掘及原生等级修复可以使用数据模式，TS 事件桥接仍待接入。
 
-[完整回调示例](../examples/tools/src/main.mts) 展示三端运行时。 [四端数据示例](../examples/tools-data/src/main.mts) 展示不带脚本回调的原生工具构建。
+[完整回调示例](../examples/items/src/tools.mts) 展示三端运行时。 [四端数据示例](../examples/workshop-data/src/tools.mts) 展示不带脚本回调的原生工具构建。

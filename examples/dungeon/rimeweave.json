@@ -1,0 +1,8 @@
+{
+  "id": "winter_dungeon",
+  "name": "Winter Dungeon",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock", "netease"]
+}

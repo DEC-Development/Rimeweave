@@ -19,6 +19,8 @@ description: Compile Rimeweave Minecraft gameplay descriptions from design/*.md 
 
 成功时 diagnostics 为空。blocks 的 code 按顺序连接成一个严格类型的 .mts 模块。首段使用具名 import，后续按行为拆分，避免重复导入。每段 sources 填入其实现的一个或多个正文编号，覆盖所有需求。优先一条行为一段，让报错能定位到最小原文。每个代码块自行提供所需的具名 import，不用别名或默认导入。编译器会合并重复导入。尽量让每节独立，局部变量放在回调或独立作用域中。每段包含完整语句。仅允许引用 @dec-development/rimeweave/ 下公开的 SDK 模块。仅生成游戏逻辑。禁止主机 API、动态加载、执行字符串、类型断言逃逸、忽略检查、空实现和占位注释。
 
+- 方块和物品在定义上直接写 onInteract(self, player)、onUse(self, player, event) 等回调。玩家可直接操作，前置回调只接收同步事件。用 data 声明字段默认值，直接读写 self.data，方块用 render(self) 返回静态外观分支，物品用 cooldown 指定冷却。投射物直接写 onLaunch(event) 和命中回调。
+- 实体用 on 响应交互和受伤，用 actions 组织命名动作，play 指定剪辑，timeline 同步效果。不同动作通道通过 channel 独立执行，使用 self.actions.start(name)、stop(channel) 或显式 interrupt。主通道负责原生移动与 AI。动作的 async run(self) 随动作结束自动取消。脚本等待使用 await self.waitTicks(n)，复用脚本通过 self.run(action(...)) 启动。玩家可读取 movement、experience、equipment，原生堆栈交换用 equipment.swap，提示用 actionBar 或 title。
 - 用 events.player.join.subscribe(({player}) => { world.sendMessage(player.name); }); 处理进服。事件里的 player 是快照，单独发送消息时用 world.getPlayers() 中对应的玩家对象。
 - 核对事件支持表，尤其是破坏后、物品使用后。若描述明确要求所有目标都支持某个无法实现的行为，指出冲突的平台以及可选的替代行为。不要用 supported 静默跳过必需的玩法。
 - 同步取消必须发生在 before 回调内。例如 events.block.break.before.subscribe(event => { if (event.block.y < 0) event.cancel(); });。基岩前置阶段避免修改世界。

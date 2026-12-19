@@ -45,7 +45,7 @@ public final class GameAccess {
   private static Entity require(MinecraftServer server,String id){return Objects.requireNonNull(find(server,id),"Entity no longer loaded: "+id);}
   static Map<String,String> identity(Entity entity){Map<String,String> result=new HashMap<>();result.put("id",entity.getStringUUID());result.put("typeId",BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());if(entity instanceof ServerPlayer player)result.put("name",player.getGameProfile().getName());return result;}
   private static Container inventory(Entity entity){if(entity instanceof ServerPlayer player)return player.getInventory();if(entity instanceof Container container)return container;return null;}
-  private static Map<String,Object> snapshot(Entity entity){Map<String,Object> result=new HashMap<>();result.put("position",point(entity.position()));result.put("velocity",point(entity.getDeltaMovement()));result.put("viewDirection",point(entity.getViewVector(1)));result.put("dimension",dimension(entity.level()));result.put("alive",entity.isAlive());if(entity instanceof LivingEntity living){result.put("health",living.getHealth());result.put("maxHealth",living.getMaxHealth());}Container inventory=inventory(entity);if(inventory!=null)result.put("inventorySize",inventory.getContainerSize());return result;}
+  private static Map<String,Object> snapshot(Entity entity){Map<String,Object> result=new HashMap<>();result.put("position",point(entity.position()));result.put("velocity",point(entity.getDeltaMovement()));result.put("viewDirection",point(entity.getViewVector(1)));result.put("dimension",dimension(entity.level()));result.put("alive",entity.isAlive());if(entity instanceof LivingEntity living){result.put("health",living.getHealth());result.put("maxHealth",living.getMaxHealth());}Container inventory=inventory(entity);if(inventory!=null)result.put("inventorySize",insertionSize(inventory));return result;}
   private static Object stackInfo(ItemStack stack){if(stack.isEmpty())return null;Map<String,Object> result=new HashMap<>();result.put("typeId",BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());result.put("count",stack.getCount());if(stack.isDamageableItem())result.put("durability",Map.of("max",stack.getMaxDamage(),"remaining",stack.getMaxDamage()-stack.getDamageValue()));return result;}
   private static Container inventoryAt(MinecraftServer server,JsonObject a){String id=str(a,"id");if(id!=null)return inventory(require(server,id));ServerLevel level=level(server,str(a,"dimension"));BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));if(!level.hasChunkAt(pos))return null;return level.getBlockEntity(pos) instanceof Container container?container:null;}
   private static int insertionSize(Container c){return c instanceof net.minecraft.world.entity.player.Inventory?36:c.getContainerSize();}
@@ -63,15 +63,45 @@ public final class GameAccess {
     if(op.equals("status.tick"))return server.overworld().getGameTime();
     String id=str(a,"id");
     if(op.equals("entity.find")){Entity entity=find(server,id);return entity==null?null:identity(entity);}
+    if(op.startsWith("itemData.")){
+      ServerPlayer player=(ServerPlayer)require(server,id);
+      ItemStack stack="offhand".equals(str(a,"hand"))?player.getOffhandItem():player.getMainHandItem();
+      String token=str(a,"token");
+      var component=net.minecraft.core.component.DataComponents.CUSTOM_DATA;
+      var tag=stack.getOrDefault(component,net.minecraft.world.item.component.CustomData.EMPTY).copyTag();
+      boolean held=BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(str(a,"typeId"))
+        && (token==null?stack.getMaxStackSize()>1:token.equals(tag.getString("${modId}:instance")));
+      if(op.equals("itemData.valid"))return held;
+      if(!held||token==null)throw new IllegalStateException("Item no longer held");
+      String key="${modId}:data."+str(a,"key");
+      if(op.equals("itemData.get"))return tag.contains(key)?tag.getString(key):null;
+      net.minecraft.world.item.component.CustomData.update(component,stack,value->value.putString(key,str(a,"value")));
+      return null;
+    }
     if(op.startsWith("data.")){
       Data data=data(server);String key=(id==null?"world":id)+":"+str(a,"key");
       if(op.equals("data.get"))return data.values.contains(key)?data.values.getString(key):null;
       if(id!=null)require(server,id);
       String value=str(a,"value");if(value==null)data.values.remove(key);else data.values.putString(key,value);data.setDirty();return null;
     }
+    if(op.startsWith("blockData.")){
+      ServerLevel world=level(server,str(a,"dimension"));BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));
+      var block=world.hasChunkAt(pos)?world.getBlockEntity(pos):null;
+      if(op.equals("blockData.type"))return block instanceof RWBlockData?BuiltInRegistries.BLOCK.getKey(block.getBlockState().getBlock()).toString():null;
+      if(!(block instanceof RWBlockData holder)||!BuiltInRegistries.BLOCK.getKey(block.getBlockState().getBlock()).toString().equals(str(a,"typeId")))throw new IllegalStateException("Block entity no longer available");
+      String key=str(a,"key");CompoundTag values=holder.rwData();if(op.equals("blockData.get"))return values.contains(key)?values.getString(key):null;
+      String value=str(a,"value");if(value==null)values.remove(key);else values.putString(key,value);block.setChanged();return null;
+    }
     if(op.startsWith("dimension.")){
       ServerLevel level=level(server,str(a,"dimension"));
       switch(op){
+        case "dimension.sound":{
+          Vec3 pos=vector(a.getAsJsonObject("position"));
+          var sound=a.get("sound");
+          var key=ResourceLocation.parse(sound.isJsonObject()?str(sound.getAsJsonObject(),"java"):sound.getAsString());
+          level.playSound(null,pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.getOptional(key).orElseThrow(),net.minecraft.sounds.SoundSource.NEUTRAL,1f,1f);
+          return null;
+        }
         case "dimension.entities":{
           String wanted=str(a,"typeId");Vec3 origin=a.has("location")?vector(a.getAsJsonObject("location")):null;Double radius=a.has("radius")?num(a,"radius"):null;
           Iterable<Entity> entries=radius==null?level.getAllEntities():level.getEntities((Entity)null,new AABB(origin,origin).inflate(radius),e->true);
@@ -79,15 +109,52 @@ public final class GameAccess {
         }
         case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
         case "dimension.block":return block(level,BlockPos.containing(vector(a.getAsJsonObject("position"))));
+        case "dimension.redstone":return level.getBestNeighborSignal(BlockPos.containing(vector(a.getAsJsonObject("position"))));
         case "dimension.setBlock":{BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));if(!level.hasChunkAt(pos))throw new IllegalStateException("Chunk not loaded");ResourceLocation name=ResourceLocation.parse(str(a,"typeId"));if(!BuiltInRegistries.BLOCK.containsKey(name))throw new IllegalArgumentException("Unknown block: "+name);BlockState state=BuiltInRegistries.BLOCK.get(name).defaultBlockState();if(a.has("states")){for(var entry:a.getAsJsonObject("states").entrySet()){Property<?> property=state.getBlock().getStateDefinition().getProperty(entry.getKey());if(property==null)throw new IllegalArgumentException("Unknown block state: "+entry.getKey());state=withValue(state,property,entry.getValue().getAsString());}}level.setBlockAndUpdate(pos,state);return null;}
         case "dimension.raycastBlock":{Vec3 start=vector(a.getAsJsonObject("origin")),end=start.add(vector(a.getAsJsonObject("direction")).scale(num(a,"distance")));BlockHitResult hit=level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,CollisionContext.empty()));if(hit.getType()==HitResult.Type.MISS)return null;return Map.of("position",point(hit.getLocation()),"distance",start.distanceTo(hit.getLocation()),"block",block(level,hit.getBlockPos()));}
         case "dimension.raycastEntities":{Vec3 start=vector(a.getAsJsonObject("origin")),end=start.add(vector(a.getAsJsonObject("direction")).scale(num(a,"distance")));List<Map<String,Object>> result=new ArrayList<>();for(Entity e:level.getEntities((Entity)null,new AABB(start,end).inflate(1),Entity::isPickable)){AABB box=e.getBoundingBox().inflate(e.getPickRadius());Optional<Vec3> hit=box.contains(start)?Optional.of(start):box.clip(start,end);hit.ifPresent(p->result.add(Map.of("entity",identity(e),"position",point(p),"distance",start.distanceTo(p))));}return result;}
       }
     }
     if(op.startsWith("inventory.")){
-      Container container=inventoryAt(server,a);if(op.equals("inventory.size"))return container==null?null:container.getContainerSize();Objects.requireNonNull(container,"Inventory unavailable");
+      Container container=inventoryAt(server,a);if(op.equals("inventory.size"))return container==null?null:insertionSize(container);Objects.requireNonNull(container,"Inventory unavailable");
       int slot=integer(a,"slot",0);
       switch(op){
+        case "inventory.has":
+        case "inventory.take":{
+          ItemStack target=stack(a.getAsJsonObject("stack"));
+          int remaining=target.getCount();
+          Map<Integer,Integer> slots=new LinkedHashMap<>();
+          for(int i=0;i<insertionSize(container)&&remaining>0;i++){
+            ItemStack current=container.getItem(i);
+            if(!current.is(target.getItem()))continue;
+            int amount=Math.min(remaining,current.getCount());
+            slots.put(i,amount);remaining-=amount;
+          }
+          if(remaining>0)return false;
+          if(op.equals("inventory.take")){slots.forEach((index,amount)->container.removeItem(index,amount));container.setChanged();}
+          return true;
+        }
+        case "inventory.exchange":{
+          Map<Integer,ItemStack> before=new LinkedHashMap<>(),after=new LinkedHashMap<>();
+          for(JsonElement element:a.getAsJsonArray("edits")){
+            JsonObject edit=element.getAsJsonObject(),input=edit.getAsJsonObject("input");
+            int index=integer(edit,"slot",-1),count=integer(input,"count",1);
+            ItemStack old=container.getItem(index);
+            if(old.isEmpty()||old.getCount()<count||!BuiltInRegistries.ITEM.getKey(old.getItem()).toString().equals(str(input,"typeId")))return false;
+            int left=old.getCount()-count;
+            ItemStack next=old.copyWithCount(left);
+            if(!edit.get("result").isJsonNull()){
+              if(left!=0)return false;
+              next=stack(edit.getAsJsonObject("result"));
+              if(!container.canPlaceItem(index,next)||next.getCount()>Math.min(next.getMaxStackSize(),container.getMaxStackSize()))return false;
+            }
+            before.put(index,old.copy());
+            after.put(index,next);
+          }
+          try{after.forEach(container::setItem);container.setChanged();}
+          catch(RuntimeException error){before.forEach(container::setItem);container.setChanged();throw error;}
+          return true;
+        }
         case "inventory.get":return stackInfo(container.getItem(slot));
         case "inventory.set":container.setItem(slot,a.get("stack").isJsonNull()?ItemStack.EMPTY:stack(a.getAsJsonObject("stack")));container.setChanged();return null;
         case "inventory.add":return insert(container,stack(a.getAsJsonObject("stack")));
@@ -96,9 +163,28 @@ public final class GameAccess {
       }
     }
     Entity e=require(server,id);
+    if(op.startsWith("player.")){
+      if(!(e instanceof ServerPlayer p))throw new IllegalArgumentException("Expected a player");
+      return playerOperation(p,op,a);
+    }
+    if(op.equals("entity.eye"))return point(e.getEyePosition());
     if(op.startsWith("attribute.")||op.startsWith("effect.")||op.startsWith("enchantment.")){if(!(e instanceof LivingEntity living))return null;return statusOperation(server,living,op,a);}
     switch(op){
+      case "entity.rotation.get":return Map.of("pitch",e.getXRot(),"yaw",e.getYRot());
+      case "entity.rotation.set":{
+        float pitch=(float)num(a,"pitch"),yaw=(float)num(a,"yaw");
+        if(e instanceof ServerPlayer player)player.connection.teleport(player.getX(),player.getY(),player.getZ(),yaw,pitch);
+        else {e.setXRot(pitch);e.setYRot(yaw);e.setYHeadRot(yaw);e.setYBodyRot(yaw);}
+        return null;
+      }
+      case "entity.tags":return e.getTags().stream().sorted().toList();
+      case "entity.tag.add":return e.addTag(str(a,"tag"));
+      case "entity.tag.remove":return e.removeTag(str(a,"tag"));
       case "entity.snapshot":return snapshot(e);
+      case "entity.passengers":return e.getPassengers().stream().map(GameAccess::identity).toList();
+      case "entity.vehicle":return e.getVehicle()==null?null:identity(e.getVehicle());
+      case "entity.ride":return e.startRiding(require(server,str(a,"vehicle")));
+      case "entity.dismount":e.stopRiding();return null;
       case "entity.health":{LivingEntity living=living(e);living.setHealth((float)Math.min(num(a,"value"),living.getMaxHealth()));return null;}
       case "entity.velocity":e.setDeltaMovement(vector(a.getAsJsonObject("value")));e.hurtMarked=true;return null;
       case "entity.impulse":e.setDeltaMovement(e.getDeltaMovement().add(vector(a.getAsJsonObject("value"))));e.hurtMarked=true;return null;
@@ -107,6 +193,53 @@ public final class GameAccess {
       case "entity.addEffect","entity.removeEffect":{var effect=BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse(str(a,"typeId"))).orElseThrow();if(op.equals("entity.removeEffect"))living(e).removeEffect(effect);else living(e).addEffect(new MobEffectInstance(effect,integer(a,"duration",1),integer(a,"amplifier",0),false,bool(a,"showParticles",true)));return null;}
       case "entity.remove":if(e instanceof ServerPlayer)throw new IllegalArgumentException("Players cannot be removed");e.discard();return null;
       default:throw new IllegalArgumentException("Unknown game operation: "+op);
+    }
+  }
+  private static Object playerOperation(ServerPlayer player,String op,JsonObject args){
+    switch(op){
+      case "player.selected.get":return player.getInventory().selected;
+      case "player.selected.set":{
+        int slot=integer(args,"value",0);
+        if(slot<0||slot>8)throw new IllegalArgumentException("Invalid hotbar slot");
+        player.getInventory().selected=slot;
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket(slot));
+        return null;
+      }
+      case "player.mode.get":return player.gameMode.getGameModeForPlayer().getName();
+      case "player.mode.set":player.setGameMode(net.minecraft.world.level.GameType.byName(str(args,"mode")));return null;
+      case "player.movement":return Map.of("sneaking",player.isShiftKeyDown(),"sprinting",player.isSprinting(),"swimming",player.isSwimming(),"onGround",player.onGround());
+      case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());
+      case "player.experience.add":player.giveExperiencePoints(integer(args,"amount",0));return null;
+      case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
+      case "player.actionBar":player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));return null;
+      case "player.title":{
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(integer(args,"fadeInTicks",10),integer(args,"stayTicks",70),integer(args,"fadeOutTicks",20)));
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket(net.minecraft.network.chat.Component.literal(str(args,"subtitle"))));
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));
+        return null;
+      }
+      case "player.equipment.get","player.equipment.set","player.equipment.swap":{
+        var slot=net.minecraft.world.entity.EquipmentSlot.byName(str(args,"slot"));
+        ItemStack previous=player.getItemBySlot(slot);
+        if(op.equals("player.equipment.get"))return stackInfo(previous);
+        if(op.equals("player.equipment.set")){
+          ItemStack replacement=args.get("stack").isJsonNull()?ItemStack.EMPTY:stack(args.getAsJsonObject("stack"));
+          if(slot!=net.minecraft.world.entity.EquipmentSlot.MAINHAND&&slot!=net.minecraft.world.entity.EquipmentSlot.OFFHAND&&replacement.getCount()>1)return false;
+          player.setItemSlot(slot,replacement);
+          return true;
+        }
+        int index=integer(args,"index",0);
+        if(index<0||index>=36)throw new IllegalArgumentException("Invalid inventory slot");
+        var inventory=player.getInventory();
+        if(slot==net.minecraft.world.entity.EquipmentSlot.MAINHAND&&inventory.selected==index)return true;
+        ItemStack incoming=inventory.getItem(index);
+        if(slot!=net.minecraft.world.entity.EquipmentSlot.MAINHAND&&slot!=net.minecraft.world.entity.EquipmentSlot.OFFHAND&&incoming.getCount()>1)return false;
+        player.setItemSlot(slot,incoming);
+        inventory.setItem(index,previous);
+        inventory.setChanged();
+        return true;
+      }
+      default:throw new IllegalArgumentException("Unknown player operation: "+op);
     }
   }
   public static String invoke(MinecraftServer server,String operation,String args){return GSON.toJson(action(server,operation,JsonParser.parseString(args).getAsJsonObject()));}
@@ -129,9 +262,17 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.*;`}
 public final class GameEvents {
   private static final Gson GSON=new Gson();
+  private static BiFunction<Object,String[],Boolean> goalDispatch;
+  private static final ThreadLocal<Integer> goalDepth=ThreadLocal.withInitial(()->0);
+  public static boolean insideScriptGoal(){return goalDepth.get()>0;}
+  public static boolean scriptGoal(Entity entity,String id,String phase){
+    if(goalDispatch==null||!(entity.level() instanceof ServerLevel level))return false;
+    int previous=goalDepth.get();goalDepth.set(previous+1);try{return goalDispatch.apply(level.getServer(),new String[]{"__goal",GSON.toJson(Map.of("id",entity.getStringUUID(),"goal",id,"phase",phase))});}finally{goalDepth.set(previous);}
+  }
   private static boolean send(BiFunction<Object,String[],Boolean> dispatch,Entity entity,String event,Map<String,Object> data){if(!(entity.level() instanceof ServerLevel level))return false;return dispatch.apply(level.getServer(),new String[]{event,GSON.toJson(data)});}
   private static Map<String,Object> damage(Entity entity,DamageSource source,Float amount){Map<String,Object> data=new HashMap<>();data.put("entity",GameAccess.identity(entity));data.put("cause",source.getMsgId());if(source.getEntity()!=null)data.put("source",GameAccess.identity(source.getEntity()));if(amount!=null)data.put("amount",amount);return data;}
   public static void register(BiFunction<Object,String[],Boolean> dispatch){
+    goalDispatch=dispatch;
     ${target==="fabric"?`
     ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->!send(dispatch,entity,"entity.hurt.before",damage(entity,source,amount)));
     ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,base,amount,blocked)->send(dispatch,entity,"entity.hurt.after",damage(entity,source,amount)));

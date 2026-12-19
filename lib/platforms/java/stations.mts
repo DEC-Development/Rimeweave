@@ -4,6 +4,8 @@ import type { RecipeIngredient } from "../../../sdk/recipe.mts";
 import { qualifyItem } from "../../compiler/recipes/validate.mts";
 import { containerSize } from "../../compiler/ui/container.mts";
 
+export function javaBlockDataSource(namespace:string){return `package rimeweave.mod_${namespace};\npublic interface RWBlockData {net.minecraft.nbt.CompoundTag rwData();}`;}
+
 export function javaStationSource(c: Config, content: ContentDefinitions) {
   if (!content.blocks.some((b) => b.craftingTable)) return "";
   const item = (id: string) =>
@@ -77,27 +79,50 @@ export function javaStorageSource(c: Config, content: ContentDefinitions, neo: b
   const fields: string[] = [],
     classes: string[] = [];
   for (const [index, b] of content.blocks.entries()) {
-    if (!b.container) continue;
+    if (!b.container&&!b.blockEntity) continue;
     const field = "STORAGE_" + index,
       cls = "Storage" + index,
-      size = containerSize(b);
+      size = b.container?containerSize(b):0;
     const builder = `BlockEntityType.Builder.<${cls}>of(${cls}::new,BLOCK_${index}${neo ? ".get()" : ""}).build(null)`;
     fields.push(
       neo
         ? `static final Supplier<BlockEntityType<${cls}>> ${field}=BLOCK_ENTITIES.register("${b.id}",()->${builder});`
         : `static final BlockEntityType<${cls}> ${field}=Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE,ResourceLocation.parse("${c.id}:${b.id}"),${builder});`,
     );
+    const defaults=Object.entries(b.blockEntity?.initialData??{}).map(([key,value])=>`rwData.putString(${JSON.stringify(key)},${JSON.stringify(JSON.stringify(value))});`).join("");
+    const dataFields=`CompoundTag rwData=new CompoundTag();public CompoundTag rwData(){return rwData;}`;
+    if(!b.container){classes.push(`static final class ${cls} extends BlockEntity implements RWBlockData {
+      ${dataFields}
+      ${cls}(BlockPos pos,BlockState state){super(${field}${neo?".get()":""},pos,state);${defaults}}
+      @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries){super.loadAdditional(tag,registries);if(tag.contains("rw_data"))rwData=tag.getCompound("rw_data");}
+      @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries){super.saveAdditional(tag,registries);tag.put("rw_data",rwData.copy());}
+    }`);continue;}
+    const loot=b.container.loot;
+    const lootSource=loot?`
+      private boolean lootFilled;
+      private void ensureLoot(Player player){
+        if(lootFilled||!(getLevel() instanceof net.minecraft.server.level.ServerLevel level))return;
+        lootFilled=true;
+        try{
+          var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,ResourceLocation.parse("${c.id}:rimeweave/${loot.id}"));
+          var builder=new net.minecraft.world.level.storage.loot.LootParams.Builder(level).withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,Vec3.atCenterOf(getBlockPos()));
+          if(player!=null)builder.withOptionalParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.THIS_ENTITY,player).withLuck(player.getLuck());
+          level.getServer().reloadableRegistries().getLootTable(key).fill(this,builder.create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.CHEST),level.random.nextLong());setChanged();
+        }catch(RuntimeException error){items=NonNullList.withSize(${size},ItemStack.EMPTY);lootFilled=false;throw error;}
+      }`:"";
     classes.push(
-      `static final class ${cls} extends BaseContainerBlockEntity {
+      `static final class ${cls} extends BaseContainerBlockEntity implements RWBlockData {
+      ${dataFields}
       NonNullList<ItemStack> items=NonNullList.withSize(${size},ItemStack.EMPTY);
-      ${cls}(BlockPos pos,BlockState state){super(${field}${neo ? ".get()" : ""},pos,state);}
+      ${cls}(BlockPos pos,BlockState state){super(${field}${neo ? ".get()" : ""},pos,state);${defaults}}
+      ${lootSource}
       @Override public int getContainerSize(){return ${size};}
-      @Override protected NonNullList<ItemStack> getItems(){return items;}
+      @Override protected NonNullList<ItemStack> getItems(){${loot?"ensureLoot(null);":""}return items;}
       @Override protected void setItems(NonNullList<ItemStack> value){items=value;}
       @Override protected Component getDefaultName(){return Component.literal(${JSON.stringify(b.container.title ?? b.displayName ?? b.id)});}
-      @Override protected AbstractContainerMenu createMenu(int id,Inventory inv){return ${b.container.screen?`ContainerMenus.open(${index},id,inv,this)`:`new ChestMenu(MenuType.GENERIC_9x${b.container.rows},id,inv,this,${b.container.rows})`};}
-      @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries){super.loadAdditional(tag,registries);items=NonNullList.withSize(${size},ItemStack.EMPTY);ContainerHelper.loadAllItems(tag,items,registries);}
-      @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries){super.saveAdditional(tag,registries);ContainerHelper.saveAllItems(tag,items,registries);}
+      @Override protected AbstractContainerMenu createMenu(int id,Inventory inv){${loot?"ensureLoot(inv.player);":""}return ${b.container.screen?`ContainerMenus.open(${index},id,inv,this)`:`new ChestMenu(MenuType.GENERIC_9x${b.container.rows},id,inv,this,${b.container.rows})`};}
+      @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries){super.loadAdditional(tag,registries);items=NonNullList.withSize(${size},ItemStack.EMPTY);ContainerHelper.loadAllItems(tag,items,registries);if(tag.contains("rw_data"))rwData=tag.getCompound("rw_data");${loot?'lootFilled=tag.contains("rw_loot_filled")?tag.getBoolean("rw_loot_filled"):items.stream().anyMatch(item->!item.isEmpty());':""}}
+      @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries){super.saveAdditional(tag,registries);ContainerHelper.saveAllItems(tag,items,registries);tag.put("rw_data",rwData.copy());${loot?'tag.putBoolean("rw_loot_filled",lootFilled);':""}}
     }`,
     );
   }

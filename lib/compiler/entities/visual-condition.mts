@@ -5,7 +5,8 @@ import type {
   VisualNumber,
   EntityMaterial,
 } from "../../../sdk/entity-visuals.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
+import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
 type Field = keyof AnimationContext;
@@ -67,6 +68,8 @@ export function parseVisualPredicate(
   resolveConstant?: (name: string) => unknown,
   expected: "boolean" | "number" = "boolean",
 ): Expr {
+  if ("$action" in predicate && typeof predicate.$action === "string")
+    return { op: "==", left: { field: "behavior" }, right: { value: predicate.$action } };
   const source = ts.createSourceFile(
     "visual-condition.ts",
     "(" + predicate.toString() + ")",
@@ -215,13 +218,14 @@ type CachedPredicate = ((state: AnimationContext) => number | boolean) & {
   $visualExpression?: Expr;
 };
 export function normalizeVisualPredicates(
-  entity: EntityDefinition,
+  entity: EntityPlan,
   resolveConstant?: (name: string) => unknown,
 ) {
   function compile(predicate: AnimationPredicate | undefined) {
     if (predicate) {
       if (typeof predicate !== "function")
         throw Error("Animation condition must be a TS predicate");
+      if ("$actionChannel" in predicate && predicate.$actionChannel !== "main") return;
       Object.defineProperty(predicate, "$visualExpression", {
         value: parseVisualPredicate(predicate, resolveConstant),
         configurable: true,
@@ -242,6 +246,7 @@ export function normalizeVisualPredicates(
   }
   const poses = [
     ...Object.values(entity.stateMachine?.states ?? {}).map((state) => state.animation),
+    ...Object.values(entity.parallelActions ?? {}).map(action => action.state.animation),
     ...Object.values(entity.client?.controller?.states ?? {}),
   ];
   for (const pose of poses)
@@ -265,12 +270,19 @@ export function normalizeVisualPredicates(
 /** The same checked condition lowers to native Molang or Java. No JS runs on clients. */
 export function visualCondition(
   predicate: AnimationPredicate | undefined,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   namespace: string,
   target: "java" | "bedrock",
   inController = true,
 ) {
   if (!predicate) return target === "java" ? "true" : "1.0";
+  if ("$actionChannel" in predicate && typeof predicate.$actionChannel === "string" &&
+      predicate.$actionChannel !== "main" && "$action" in predicate && typeof predicate.$action === "string") {
+    const channel = predicate.$actionChannel, name = predicate.$action;
+    return target === "java"
+      ? `java.util.Objects.equals(actionState.apply(entity,${JSON.stringify(channel)}),${JSON.stringify(name)})`
+      : `query.property('${namespace}:${actionProperty(channel)}') == ${nativeStateId(name)}`;
+  }
   const expression =
     (predicate as CachedPredicate).$visualExpression ?? parseVisualPredicate(predicate);
   return emitVisualExpression(expression, entity, namespace, target, inController);
@@ -278,7 +290,7 @@ export function visualCondition(
 
 export function visualNumber(
   value: VisualNumber,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   namespace: string,
   target: "java" | "bedrock",
   inController = true,
@@ -302,7 +314,7 @@ export function visualNumber(
 
 function emitVisualExpression(
   expression: Expr,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   namespace: string,
   target: "java" | "bedrock",
   inController: boolean,

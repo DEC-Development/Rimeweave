@@ -1,7 +1,7 @@
 import type { DamageCause } from "../../../sdk/game.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { nativeDamageCauses } from "../../compiler/entities/resistance.mts";
-export function bedrockResistanceTriggers(entity: EntityDefinition, namespace: string) {
+export function bedrockResistanceTriggers(entity: EntityPlan, namespace: string) {
   const hurt = entity.triggers?.hurt;
   const entries = Object.entries(entity.damageResistance ?? {}).flatMap(([cause, value]) =>
     nativeDamageCauses[cause as DamageCause].map((native) => ({

@@ -2,6 +2,7 @@ import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { toolProfile } from "../../compiler/tools/tool-profile.mts";
 import { javaProjectileSources } from "./projectile-source.mts";
+import { rangedAppearance } from "../../compiler/items/projectiles.mts";
 import { javaStationSource, javaStorageSource } from "./stations.mts";
 import { javaEffectFields } from "./status.mts";
 import { javaItemSource } from "./item-source.mts";
@@ -73,10 +74,10 @@ export function javaContentSources(
       "f," +
       resistance +
       "f).lightLevel(state->" +
-      (block.light ?? 0) +
+      cls + ".light(state)" +
       ")" +
-      (block.dropsSelf === false ? ".noLootTable()" : "")+
-      (block.events?.onRandomTick?".randomTicks()":"")+(block.collision!==undefined?".noOcclusion()":"");
+      (block.dropsSelf === false && !block.loot ? ".noLootTable()" : "")+
+      (block.events?.onRandomTick?".randomTicks()":"")+(block.collision!==undefined||block.model||block.variants?.some(variant=>variant.model||variant.collision!==undefined)?".noOcclusion()":"");
     register("Block", field, block.id, "new " + cls + "(" + props + ")");
     blockEntries.push("BLOCK_ITEM_" + index + (neo ? ".get()" : ""));
     register(
@@ -258,6 +259,20 @@ public final class ContentEvents {
   static void item(ServerPlayer player,ItemStack stack,String hook,Map<String,Object> extra) {
     String id=BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     Map<String,Object> data=new HashMap<>(extra);data.put("player",player(player));data.put("item",itemSnapshot(stack));
+    if(stack.getMaxStackSize()==1 && Set.of("onUse","onUseOnBlock","onHitEntity","onMineBlock").contains(hook)){
+      ItemStack held=player.getItemBySlot(hand((String)extra.getOrDefault("hand","mainhand")));
+      if(held.is(stack.getItem())){
+        var component=net.minecraft.core.component.DataComponents.CUSTOM_DATA;
+        String key=NAMESPACE+":instance";
+        String token=held.getOrDefault(component,net.minecraft.world.item.component.CustomData.EMPTY).copyTag().getString(key);
+        if(token.isEmpty()){
+          String instance=UUID.randomUUID().toString();
+          net.minecraft.world.item.component.CustomData.update(component,held,tag->tag.putString(key,instance));
+          token=instance;
+        }
+        data.put("token",token);
+      }
+    }
     emit(player.getServer(),"item",id,hook,data);
   }
 }`;
@@ -272,19 +287,24 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
     c.id + ":" + path.replace(/^textures\//, "").replace(/\.png$/, "");
   for (const block of content.blocks) {
     const id = c.id + ":" + block.id;
-    const textures=[...new Set(blockCombinations(block).map(value=>value.texture))];
-    const model=(value:`textures/${string}`)=>value===block.texture?block.id:block.id+"_rw_variant_"+textures.indexOf(value);
+    const combinations=blockCombinations(block);
+    const models=new Map<string,string>();
+    function model(value:{texture:`textures/${string}`;model?:import("../../../sdk/block.mts").BlockModel|false}){
+      const key=JSON.stringify([value.texture,value.model||null]);
+      let name=models.get(key);
+      if(name)return name;
+      name=models.size?block.id+"_rw_variant_"+models.size:block.id;
+      models.set(key,name);
+      json(base+"models/block/"+name+".json",value.model?{parent:"minecraft:block/block",textures:{layer0:texture(value.texture),particle:texture(value.texture)},elements:javaItemElements(loadItemGeometry(c,value.model),[8,0,8])}:{parent:"minecraft:block/cube_all",textures:{all:texture(value.texture)}});
+      return name;
+    }
+    const initialModel=model(combinations[0]);
     json(base + "blockstates/" + block.id + ".json", {
-      variants: Object.fromEntries(blockCombinations(block).map(({state,texture})=>[Object.entries(state).sort(([a],[b])=>a.localeCompare(b)).map(([name,value])=>name+"="+value).join(","),{model:c.id+":block/"+model(texture)}])),
+      variants: Object.fromEntries(combinations.map(value=>[Object.entries(value.state).sort(([a],[b])=>a.localeCompare(b)).map(([name,value])=>name+"="+value).join(","),{model:c.id+":block/"+model(value)}])),
     });
-    for(const value of textures.filter(value=>value!==block.texture))json(base+"models/block/"+model(value)+".json",{parent:"minecraft:block/cube_all",textures:{all:texture(value)}});
-    json(base + "models/block/" + block.id + ".json", {
-      parent: "minecraft:block/cube_all",
-      textures: { all: texture(block.texture) },
-    });
-    json(base + "models/item/" + block.id + ".json", { parent: c.id + ":block/" + block.id });
+    json(base + "models/item/" + block.id + ".json", { parent: c.id + ":block/" + initialModel });
     lang["block." + c.id + "." + block.id] = block.displayName ?? block.id;
-    if (block.dropsSelf !== false)
+    if (!block.loot && block.dropsSelf !== false)
       json("data/" + c.id + "/loot_table/blocks/" + block.id + ".json", {
         type: "minecraft:block",
         pools: [
@@ -311,7 +331,25 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
       const tag=tool.kind==="sword"?"swords":tool.kind==="axe"?"axes":tool.kind==="hoe"?"hoes":tool.kind+"s";
       const values=toolTags.get(tag)??[];values.push(c.id+":"+item.id);toolTags.set(tag,values);
     }
-    if (item.model) {
+    if(item.ranged){
+      for(const tag of ["enchantable/"+item.ranged.kind,"enchantable/durability","enchantable/vanishing"]){
+        const values=toolTags.get(tag)??[];values.push(c.id+":"+item.id);toolTags.set(tag,values);
+      }
+    }
+    if(item.ranged?.appearance){
+      const appearance=rangedAppearance(item)!,parent="minecraft:item/"+item.ranged.kind;
+      const overrides=appearance.pulling.map((frame,index)=>{
+        const name=item.id+"_rw_pull_"+index;
+        json(base+"models/item/"+name+".json",{parent,textures:{layer0:texture(frame)}});
+        return {predicate:{[c.id+":pulling"]:1,[c.id+":pull"]:index/appearance.pulling.length},model:c.id+":item/"+name};
+      });
+      if(appearance.loaded){
+        const name=item.id+"_rw_loaded";
+        json(base+"models/item/"+name+".json",{parent,textures:{layer0:texture(appearance.loaded)}});
+        overrides.push({predicate:{[c.id+":loaded"]:1},model:c.id+":item/"+name});
+      }
+      json(base+"models/item/"+item.id+".json",{parent,textures:{layer0:texture(item.texture)},overrides});
+    } else if (item.model) {
       json(base + "models/item/" + item.id + ".json", {
         parent: "minecraft:block/block",
         textures: {

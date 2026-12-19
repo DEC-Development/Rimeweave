@@ -158,6 +158,7 @@ export const hud={show(){},update(){},hide(){}};
 export const particles = Object.freeze({spawn: world.spawnParticle});
 export const system = globalThis.__rimeweavePreview.system;
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
+export const action = body => body;
 export const events = createGameEvents({supports(){return false;},subscribe(){throw new Error("Game events require a game runtime");}});
 export const entities = {defineStates(){},bind(){throw new Error("Entity code bindings require a game runtime");},dispose(){}};`,
             loader: "js",

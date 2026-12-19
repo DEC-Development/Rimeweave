@@ -239,18 +239,18 @@ test("animation timeline dispatches typed callbacks in native event order per en
 });
 
 test("a built Bedrock example automatically runs entity trigger code through native script events", async () => {
-  const [artifact] = await build(resolve("examples/entity-triggers"), "bedrock", false);
+  const [artifact] = await build(resolve("examples/custom-entity"), "bedrock", false);
   const files = unzipSync(readFileSync(artifact));
-  const definition = JSON.parse(strFromU8(files["trigger_demo_BP/entities/listener.json"]))[
+  const definition = JSON.parse(strFromU8(files["custom_entity_BP/entities/listener.json"]))[
     "minecraft:entity"
   ];
   assert.equal(
-    definition.events["trigger_demo:hello"].sequence[0].queue_command.command,
-    "scriptevent trigger_demo:rw_entity_event hello",
+    definition.events["custom_entity:interact"].sequence[0].queue_command.command,
+    "scriptevent custom_entity:rw_entity_event interact",
   );
   assert.equal(
     definition.components["minecraft:interact"].interactions[0].on_interact.event,
-    "trigger_demo:hello",
+    "custom_entity:interact",
   );
   const callbacks = new Map<number, () => void>(),
     listeners = new Set<(event: any) => void>(),
@@ -258,7 +258,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
   let next = 0;
   const entity = {
     id: "native-1",
-    typeId: "trigger_demo:listener",
+    typeId: "custom_entity:listener",
     getProperty() {
       return undefined;
     },
@@ -270,7 +270,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
       getAllPlayers: () => [],
       getEntity: (id: string) => (id === entity.id ? entity : undefined),
       getDimension: (name: string) => ({
-        getEntities: () => (name === "overworld" ? [entity] : []),
+        getEntities: ({ type }: { type: string }) => (name === "overworld" && type === entity.typeId ? [entity] : []),
       }),
     },
     system: {
@@ -301,16 +301,16 @@ test("a built Bedrock example automatically runs entity trigger code through nat
     Buffer.from(
       `export const world=globalThis.${key}.world;export const system=globalThis.${key}.system;export class MolangVariableMap { setFloat() {} } export class ItemStack {} export class BlockPermutation {}`,
     ).toString("base64");
-  const source = strFromU8(files["trigger_demo_BP/scripts/main.js"]).replaceAll(
+  const source = strFromU8(files["custom_entity_BP/scripts/main.js"]).replaceAll(
     'from "@minecraft/server"',
     `from "${native}"`,
   );
   try {
     await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
-    assert.equal(listeners.size, 1);
+    assert.equal(listeners.size, 3); // listener, frostling and scout
     for (const callback of [...callbacks.values()]) callback();
     for (const listener of listeners)
-      listener({ id: "trigger_demo:rw_entity_event", message: "hello", sourceEntity: entity });
+      listener({ id: "custom_entity:rw_entity_event", message: "interact", sourceEntity: entity });
     for (const callback of [...callbacks.values()]) callback();
     assert.deepEqual(messages, ["native-1 收到了交互事件。"]);
   } finally {

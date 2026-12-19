@@ -5,6 +5,7 @@ import type { Files } from "./artifacts.mts";
 import type { Target } from "../../sdk/index.mts";
 import { projectAssets } from "../project/assets.mts";
 import { uuid as packUuid } from "../platforms/bedrock/pack.mts";
+import { bedrockEngine } from "../platforms/bedrock/version.mts";
 
 // Resource paths are relative to the mod JAR or the behavior pack root.
 export function resources(c: Config, target: Target, files: Files) {
@@ -14,13 +15,15 @@ export function resources(c: Config, target: Target, files: Files) {
   function visit(dir: string, path: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const src = join(dir, entry.name);
-      const dest = path + entry.name;
       if (entry.name.includes("\\") || entry.isSymbolicLink())
         throw Error("Unsupported resource " + src);
       if (entry.isDirectory()) {
-        visit(src, dest + "/");
+        // The shared SDK uses models/block, while Bedrock scans models/blocks.
+        const blockModels = target === "bedrock" && path === c.id + "_RP/models/" && entry.name === "block";
+        visit(src, path + (blockModels ? "blocks" : entry.name) + "/");
         continue;
       }
+      const dest = path + entry.name;
       if (!entry.isFile()) throw Error("Unsupported resource " + src);
       if (used.has(dest.toLowerCase())) {
         if (!mergeContentResource(dest, src, files)) throw Error("Duplicate resource: " + dest);
@@ -52,7 +55,7 @@ export function resources(c: Config, target: Target, files: Files) {
               description: c.name,
               uuid: packUuid(`rimeweave:${target}:${c.id}:resource-header`),
               version: versionParts,
-              min_engine_version: target === "netease" ? [1, 19, 50] : [1, 21, 50],
+              min_engine_version: target === "netease" ? [1, 19, 50] : bedrockEngine(c),
             },
             modules: [
               {

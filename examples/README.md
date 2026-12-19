@@ -1,34 +1,44 @@
-# 示例
+# 从一个玩法开始
 
-在仓库根目录执行 `npm ci`，然后用 `node lib/cli.mts build bedrock --project examples/custom-entity` 构建指定示例。把 `bedrock` 换成 `fabric` 或 `neoforge` 可构建相应的 Java 模组。Java 构建需要 JDK 21，首次自定义实体构建需要下载 Gradle 和游戏依赖。
+在框架根目录执行一次 `npm ci`。第一次写方块和物品，先看 [main.mts](blocks-items/src/main.mts)，再看[瞄准施法](blocks-items/src/combat.mts)。
 
-| 目录 | 内容 |
+```sh
+node lib/cli.mts build bedrock --project examples/blocks-items
+```
+
+将 `examples/blocks-items/dist/` 中的包载入游戏。用 `/give @s frost_content:frost_block` 放置方块，用 `/give @s frost_content:frost_staff` 测试瞄准和施法。构建其他项目时替换目录名。Java 目标使用 `fabric` 或 `neoforge`，需要 JDK 21。
+
+## 用 TypeScript 写玩法
+
+这些项目使用 runtime 模式，目标为 Fabric、NeoForge 和国际基岩版。每个项目只有一个入口。表中的链接直接指向对应功能的代码。
+
+| 想做什么 | 项目 | 从这里读 |
+| --- | --- | --- |
+| 处理事件与定时任务 | [runtime](runtime) | [玩家姿态、装备、经验与游戏事件](runtime/src/main.mts) |
+| 定义方块和物品 | [blocks-items](blocks-items) | [放置和交互](blocks-items/src/main.mts) · [射线、耐久、飞行攻击](blocks-items/src/combat.mts) |
+| 制作装备和武器 | [items](items) | [食物、盔甲和模型](items/src/main.mts) · [工具与修复](items/src/tools.mts) · [弓弩和投掷物](items/src/ranged-weapons.mts) |
+| 编写机器 | [block-machinery](block-machinery) | [信标和多方块结构](block-machinery/src/main.mts) · [熔炉、战利品容器、红石开关](block-machinery/src/machines.mts) |
+| 添加工作台和战斗规则 | [workshop](workshop) | [配方、伤害类型、抗性和暴击](workshop/src/main.mts) |
+| 添加属性和效果 | [status](status) | [属性、叠层、附魔](status/src/main.mts) |
+| 创建生物 | [custom-entity](custom-entity) | [直接响应交互](custom-entity/src/listener.mts) · [受惊和恢复](custom-entity/src/entities.mts) · [自定义 AI 与骑乘](custom-entity/src/goals.mts) |
+| 制作 Boss | [entity-visuals](entity-visuals) | [连招、并行动画、打断和转阶段](entity-visuals/src/main.mts) · [动画、材质与时间轴](entity-visuals/src/frost.mts) |
+| 制作粒子 | [particles](particles) | [变量和发射器](particles/src/particles.mts) · [触发效果](particles/src/main.mts) |
+| 绘制 HUD | [hud](hud) | [布局与预览](hud/src/overlay.mts) · [状态更新](hud/src/main.mts) |
+| 自定义容器界面 | [container-ui](container-ui) | [寒霜酿造台](container-ui/src/brewing.mts) · [箱子布局](container-ui/src/screen.mts) · [物品变化](container-ui/src/main.mts) |
+
+## 用原生规则覆盖更多平台
+
+前四个项目都支持 Fabric、NeoForge、国际基岩和网易。它们使用 rules 模式，玩法由原生资源和规则实现。界面项目单独列出目标范围。
+
+| 项目 | 从这里读 |
 | --- | --- |
-| `rules` | 原有四端规则编译示例，不使用实体代码绑定 |
-| `compiler-backend` | 显式替换编译后端、复用原生生成器及按游戏版本范围输出 |
-| [`design`](design) | Markdown 雪原驿站，跨文件编译、定时消息、进出服广播和路标保护，[使用说明](../docs/design.md) |
-| `runtime` | 在游戏中执行 TS 闭包、定时器和玩家消息 |
-| `entity-ai` | 原生生物行为、优先级互斥、受伤撤退、繁殖与昼夜决策 |
-| `entity-visuals` | 行为与动画状态联动、骨骼及逐面 UV、材质层、模型挂点和动画粒子时间轴 |
-| `custom-entity` | 自定义实体、两端资源、原生状态机、定时转换、受伤与交互回调 |
-| `entity-triggers` | 不使用状态机和控制器，直接把实体触发器绑定到 TS 函数 |
-| `events` | 玩家连接、方块破坏前同步取消及破坏后监听、tick 与取消订阅 |
-| `tools` | 工具、武器、耐久消耗、修复以及事件绑定 |
-| `tools-data` | 四端原生工具与武器声明，适用于规则模式 |
-| `workshop` | 自定义配方、容器、伤害类型、抗性、暴击与同步事件 |
-| `workshop-data` | 四端工作台、配方、容器与原生生物抗性 |
-| `ranged-weapons` | 自定义弓、弩、投掷物、弹射物与蓄力和命中事件 |
-| `ranged-weapons-data` | 四端远程武器与弹射物原生行为 |
-| `hud` | 原生 HUD、状态绑定、进度条和 @Preview |
-| `hud-rules` | 网易及国际基岩 rules 模式 HUD |
-| `container-ui` | 原生容器界面、自定义槽位、槽位变化回调、函数式动画和实时预览 |
-| `container-ui-data` | 网易及国际基岩 rules 模式原生容器 UI |
-| `items` | 食物、蓄力使用、冷却、盔甲与副手、共享立体手持和穿戴模型 |
-| `blocks-items` | 自定义方块、物品、原生注册和类型化交互事件 |
-| `particles` | TypeScript 粒子定义、外部类型化变量、Snowstorm 导入、瞬发及持续粒子 |
+| [rules](rules) | [首次进入、标签和定时规则](rules/src/main.mts) |
+| [workshop-data](workshop-data) | [配方与容器](workshop-data/src/main.mts) · [工具](workshop-data/src/tools.mts) · [远程武器](workshop-data/src/ranged-weapons.mts) · [状态效果](workshop-data/src/status.mts) |
+| [dungeon](dungeon) | [遗物、战利品和召唤](dungeon/src/main.mts) · [条件行为、繁殖和昼夜决策](dungeon/src/behaviors.mts) |
+| [winter-crossbows](winter-crossbows) | [多种弹药、拉弦帧与飞行增伤](winter-crossbows/src/main.mts) |
+| [ui-data](ui-data) | [国际基岩与网易共用 HUD 和容器布局](ui-data/src/main.mts) |
 
-`custom-entity` 与 `entity-triggers` 的实体声明和代码都在各自的 `src/entities.mts`，由 `src/main.mts` 普通导入。粒子定义采用相同的自动发现机制。构建器生成原生注册和资源，并自动绑定回调。公共模型和贴图位于 `assets/`，Java 与基岩均能使用共享实体几何；旧示例仍可显式使用猪模型渲染预设。资源包 manifest 由构建器生成。
+## 编译与创作工作流
 
-构建完成后，将模组或附加包加载到对应游戏，并使用示例入口给出的 `/summon` 指令创建实体。Java 和基岩的状态事件可能在不同的 tick 阶段应用，状态回调观察游戏已经应用的结果。控制器在实体加载时附着、卸载时释放；卸载不会被当作死亡。首次附着使用 `controller.onAttach`，不重放当前状态的 `onEnter`，后者仅处理绑定期间观察到的状态变化。
-
-网易脚本运行时与统一状态机尚未接入，这两个实体示例只声明 Fabric、NeoForge 和国际基岩目标。具体平台验证范围见根目录 README。
+- [design](design) 用 Markdown 描述雪原驿站，按[项目说明](design/README.md)配置设计编译。
+- [compiler-backend](compiler-backend) 展示[目标版本范围](compiler-backend/rimeweave.json)和[可替换的编译后端](compiler-backend/compilers)。

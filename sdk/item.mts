@@ -1,5 +1,14 @@
 import type { BlockSnapshot, PlayerSnapshot, EventListener, CancelableEvent } from "./events.mts";
 import type { EffectDefinition } from "./effects.mts";
+import type {
+  ActionHost,
+  TickScope,
+  ScriptData,
+  ScriptFields,
+  ScriptPlayer,
+  ScriptResult,
+  ScriptLocation,
+} from "./script.mts";
 
 export interface ItemDurability {
   readonly max: number;
@@ -32,7 +41,6 @@ export interface ItemEquipmentEvent extends ItemUseEvent {
 export interface ItemUseDefinition {
   readonly durationTicks?: number;
   readonly animation?: ItemUseAnimation;
-  readonly cooldownTicks?: number;
 }
 
 export interface FoodDefinition {
@@ -42,7 +50,12 @@ export interface FoodDefinition {
   /** Vanilla container returned when consumption completes. */
   readonly convertsTo?: `minecraft:${string}`;
   /** Applies a registered status effect upon successful consumption. */
-  readonly effects?: readonly { readonly effect: EffectDefinition; readonly durationTicks?: number; readonly stacks?: number; readonly chance?: number }[];
+  readonly effects?: readonly {
+    readonly effect: EffectDefinition;
+    readonly durationTicks?: number;
+    readonly stacks?: number;
+    readonly chance?: number;
+  }[];
 }
 
 export interface ArmorDefinition {
@@ -114,9 +127,18 @@ export interface ItemChargeEvent extends ItemUseEvent {
 }
 export interface RangedWeaponDefinition {
   readonly kind: "bow" | "crossbow";
-  /** ID of a locally registered ammunition item with a projectile. */
-  readonly ammunition: string;
+  /** Local ammunition item IDs or minecraft:arrow, in preference order. Defaults to vanilla arrows. */
+  readonly ammunition?: string | readonly string[];
   readonly chargeTicks?: number;
+  /** Enchantment table value on engines supporting native ranged enchantments. */
+  readonly enchantability?: number;
+  /** Held texture frames, ordered from the beginning to full charge. */
+  readonly appearance?: {
+    /** A count loads <texture>_pulling_1, _pulling_2, etc. Explicit paths are also supported. */
+    readonly pulling: number | readonly `textures/${string}`[];
+    /** true loads <texture>_loaded. */
+    readonly loaded?: true | `textures/${string}`;
+  };
 }
 export interface ThrowableDefinition {
   readonly chargeTicks?: number;
@@ -129,7 +151,7 @@ export interface ProjectileEvent {
   readonly projectile: ProjectileEntitySnapshot;
   readonly source?: ProjectileEntitySnapshot;
   readonly location: {
-    readonly dimensionId: string;
+    readonly dimensionId: import("./game.mts").DimensionId;
     readonly x: number;
     readonly y: number;
     readonly z: number;
@@ -143,7 +165,7 @@ export interface ProjectileCallbacks {
   readonly onHitBlock?: EventListener<ProjectileEvent & { readonly block: BlockSnapshot }>;
 }
 /** A registered physical projectile, reusable by ammunition and throwable items. */
-export interface ProjectileDefinition {
+export interface ProjectileDefinition extends ProjectileCallbacks {
   readonly id: string;
   readonly texture: `textures/${string}`;
   readonly damage: number;
@@ -151,7 +173,14 @@ export interface ProjectileDefinition {
   readonly speed?: number;
   /** Downward acceleration per tick. */
   readonly gravity?: number;
-  readonly events?: ProjectileCallbacks;
+  /** Ignites a successfully hit entity for this many game ticks. */
+  readonly igniteTicks?: number;
+  /** Increase damage during flight at a fixed tick interval, up to the given number of stages. */
+  readonly damageGrowth?: {
+    readonly multiplier: number;
+    readonly steps: number;
+    readonly intervalTicks?: number;
+  };
 }
 export function defineProjectile<const Id extends string>(
   definition: ProjectileDefinition & { readonly id: Id },
@@ -159,27 +188,27 @@ export function defineProjectile<const Id extends string>(
   return definition;
 }
 
-export interface ItemCallbacks {
-  readonly onChargeStart?: EventListener<ItemChargeEvent>;
-  readonly onChargeRelease?: EventListener<ItemChargeEvent>;
+export interface ItemEvents {
+  onChargeStart: ItemChargeEvent;
+  onChargeRelease: ItemChargeEvent;
 
-  readonly beforeUse?: EventListener<ItemUseEvent & CancelableEvent>;
-  readonly onUse?: EventListener<ItemUseEvent>;
-  readonly onUseComplete?: EventListener<ItemUseEvent>;
-  readonly onConsume?: EventListener<ItemUseEvent>;
-  readonly onEquip?: EventListener<ItemEquipmentEvent>;
-  readonly onUnequip?: EventListener<ItemEquipmentEvent>;
-  readonly onUseOnBlock?: EventListener<ItemUseOnBlockEvent>;
-  readonly onHitEntity?: EventListener<ItemHitEntityEvent>;
-  readonly beforeMine?: EventListener<ItemUseOnBlockEvent & CancelableEvent>;
-  readonly onMineBlock?: EventListener<ItemUseOnBlockEvent>;
-  readonly onDurabilityChange?: EventListener<ItemDurabilityEvent>;
-  readonly onBreak?: EventListener<ItemDurabilityEvent>;
-  readonly onRepair?: EventListener<ItemDurabilityEvent>;
+  beforeUse: ItemUseEvent & CancelableEvent;
+  onUse: ItemUseEvent;
+  onUseComplete: ItemUseEvent;
+  onConsume: ItemUseEvent;
+  onEquip: ItemEquipmentEvent;
+  onUnequip: ItemEquipmentEvent;
+  onUseOnBlock: ItemUseOnBlockEvent;
+  onHitEntity: ItemHitEntityEvent;
+  beforeMine: ItemUseOnBlockEvent & CancelableEvent;
+  onMineBlock: ItemUseOnBlockEvent;
+  onDurabilityChange: ItemDurabilityEvent;
+  onBreak: ItemDurabilityEvent;
+  onRepair: ItemDurabilityEvent;
 }
 
 /** Registered inventory item, with optional game-backed use and combat hooks. */
-export interface ItemDefinition {
+export interface ItemProperties {
   readonly id: string;
   readonly displayName?: string;
   readonly texture: `textures/${string}`;
@@ -201,11 +230,31 @@ export interface ItemDefinition {
   readonly food?: FoodDefinition;
   readonly equipment?: EquipmentDefinition;
   readonly model?: ItemModelDefinition;
-  readonly events?: ItemCallbacks;
 }
 
-export function defineItem<const Id extends string>(
-  definition: ItemDefinition & { readonly id: Id },
+export interface ScriptItem<D extends ScriptData = {}>
+  extends ItemSnapshot, ActionHost, TickScope, ScriptLocation {
+  readonly data: ScriptFields<D>;
+  damage(amount: number): number;
+  repair(amount: number): number;
+}
+export type ItemScript<D extends ScriptData> = {
+  data?: D;
+  cooldown?: number;
+  beforeUse?: EventListener<ItemEvents["beforeUse"]>;
+  beforeMine?: EventListener<ItemEvents["beforeMine"]>;
+} & {
+  [K in Exclude<keyof ItemEvents, "beforeUse" | "beforeMine">]?: (
+    self: K extends "onUse" | "onUseOnBlock" | "onHitEntity" | "onMineBlock"
+      ? ScriptItem<D>
+      : ItemSnapshot,
+    player: ScriptPlayer,
+    event: ItemEvents[K],
+  ) => ScriptResult;
+};
+export type ItemDefinition<D extends ScriptData = {}> = ItemProperties & ItemScript<D>;
+export function defineItem<const Id extends string, D extends ScriptData = {}>(
+  definition: ItemDefinition<D> & { readonly id: Id },
 ) {
   return definition;
 }

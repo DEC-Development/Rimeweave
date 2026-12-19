@@ -1,6 +1,6 @@
 import type { DamageCause } from "../../../sdk/game.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
-export function javaResistanceSource(entity: EntityDefinition) {
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
+export function javaResistanceSource(entity: EntityPlan) {
   const tag = (name: string) => `source.is(net.minecraft.tags.DamageTypeTags.${name})`;
   const kind = (name: string) => `source.is(net.minecraft.world.damagesource.DamageTypes.${name})`;
   const own = (name: string) =>

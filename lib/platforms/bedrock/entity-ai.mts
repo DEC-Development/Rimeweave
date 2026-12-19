@@ -1,6 +1,6 @@
 import type { EntityBehavior, EntityCondition } from "../../../sdk/entity-ai.mts";
 import { condition, controls, isTargetGoal } from "../../compiler/entities/ai.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
 type Components = Record<string, unknown>;
@@ -23,7 +23,8 @@ export function bedrockCondition(value: EntityCondition): Filter {
 export function bedrockGoal(
   behavior: EntityBehavior,
   followRange: number,
-  target: "bedrock" | "netease",navigation?:string,
+  target: "bedrock" | "netease",
+  navigation?: string,
 ): Components {
   const b = behavior,
     speed = "speedMultiplier" in b ? (b.speedMultiplier ?? 1) : 1;
@@ -32,11 +33,21 @@ export function bedrockGoal(
   let name: string,
     properties: Record<string, unknown> = {};
   const filters = (targets: readonly string[]) => ({
-    any_of: targets.map((value) => ({ test: "is_family", subject: "other", value })),
+    any_of: targets.map((value) => ({
+      test: "is_family",
+      subject: "other",
+      value: value.replace(":", "_"),
+    })),
   });
   switch (b.kind) {
+    case "custom": throw Error("Custom goals are registered through the Bedrock runtime scheduler");
     case "wander":
-      name = navigation==="fly"?"random_fly":navigation==="swim"?"random_swim":"random_stroll";
+      name =
+        navigation === "fly"
+          ? "random_fly"
+          : navigation === "swim"
+            ? "random_swim"
+            : "random_stroll";
       properties = { speed_multiplier: speed, interval: b.interval ?? 120 };
       break;
     case "lookAtPlayer":
@@ -88,10 +99,62 @@ export function bedrockGoal(
       properties = { speed_multiplier: speed, track_target: b.trackTarget ?? true };
       break;
     case "rangedAttack":
-      return {"minecraft:behavior.ranged_attack":{...options,speed_multiplier:speed,attack_interval_min:b.interval/20,attack_interval_max:b.interval/20,attack_radius:b.distance},"minecraft:shooter":{def:b.projectile}};
+      return {
+        "minecraft:behavior.ranged_attack": {
+          ...options,
+          speed_multiplier: speed,
+          attack_interval_min: b.interval / 20,
+          attack_interval_max: b.interval / 20,
+          attack_radius: b.distance,
+        },
+        "minecraft:shooter": { def: b.projectile },
+      };
     case "moveTowardsTarget":
       name = "move_towards_target";
       properties = { speed_multiplier: speed, within_radius: b.distance ?? 16 };
+      break;
+    case "leapAtTarget":
+      name = "leap_at_target";
+      properties = { yd: b.height ?? 0.4, must_be_on_ground: true };
+      break;
+    case "fleeSun":
+      name = "flee_sun";
+      properties = { speed_multiplier: speed };
+      break;
+    case "openDoor":
+      name = "open_door";
+      properties = { close_door_after: b.closeAfter ?? true };
+      break;
+    case "lookAtTarget":
+      name = "look_at_target";
+      properties = { look_distance: b.distance ?? 16, probability: 1 };
+      break;
+    case "summon":
+      name = "summon_entity";
+      properties = {
+        summon_choices: [
+          {
+            min_activation_range: 0,
+            max_activation_range: b.range ?? 16,
+            cooldown_time: b.cooldownTicks / 20,
+            cast_duration: (b.castTicks ?? 20) / 20,
+            weight: 1,
+            sequence: [
+              {
+                shape: "circle",
+                target: "self",
+                base_delay: (b.castTicks ?? 20) / 20,
+                delay_per_summon: 0,
+                num_entities_spawned: b.count ?? 1,
+                entity_type: b.entity,
+                size: b.radius ?? 2,
+                summon_cap: b.cap ?? 8,
+                summon_cap_radius: b.capRadius ?? 16,
+              },
+            ],
+          },
+        ],
+      };
       break;
     case "nearestTarget":
       name = "nearest_attackable_target";
@@ -120,7 +183,7 @@ export function bedrockGoal(
 /** A sensor activates native goals only when eligibility changes; it never schedules movement. */
 export function createBedrockAI(
   namespace: string,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   target: "bedrock" | "netease",
   groups: Record<string, Components>,
   events: Record<string, unknown>,
@@ -130,12 +193,16 @@ export function createBedrockAI(
   const property = namespace + ":state";
   let next = 0;
   function add(components: Components, behaviors: EntityBehavior[], state?: string) {
+    const scripts=behaviors.filter(behavior=>behavior.kind==="custom");
     for (const behavior of behaviors) {
+      if(behavior.kind==="custom")continue;
       if (target === "netease" && "controls" in behavior && behavior.controls?.length)
         throw Error("Explicit goal controls require newer engine support on NetEase: " + entity.id);
-      const goal = bedrockGoal(behavior, entity.followRange ?? 16, target,entity.navigation);
+      const goal = bedrockGoal(behavior, entity.followRange ?? 16, target, entity.navigation);
       const when = condition(behavior);
-      if (!when || isTargetGoal(behavior)) {
+      const blockers=scripts.filter(script=>controls(behavior).some(flag=>script.controls.includes(flag)));
+      if(blockers.some(script=>script.priority>=behavior.priority))throw Error("Bedrock script goals must have higher priority than conflicting native goals: "+entity.id);
+      if ((!when&&!blockers.length) || isTargetGoal(behavior)) {
         Object.assign(components, goal);
         continue;
       }
@@ -148,7 +215,8 @@ export function createBedrockAI(
         operator: value ? "==" : "!=",
         value: goalComponent,
       });
-      const decision = bedrockCondition(when);
+      const decisions=[...(when?[bedrockCondition(when)]:[]),...blockers.map(script=>({test:"bool_property",subject:"self",domain:namespace+":rw_goal_"+script.id,value:false}))];
+      const decision:Filter=decisions.length===1?decisions[0]:{all_of:decisions};
       const stateFilter = state
         ? [{ test: "int_property", subject: "self", domain: property, value: nativeStateId(state) }]
         : [];

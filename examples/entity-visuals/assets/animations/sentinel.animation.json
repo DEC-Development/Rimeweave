@@ -2,24 +2,211 @@
   "format_version": "1.8.0",
   "animations": {
     "animation.winter_sentinel.idle": {
-      "loop": true, "animation_length": 2,
-      "bones": { "body": {"position": {"0.0": [0,0,0], "1.0": [0,0.7,0], "2.0": [0,0,0]}} }
+      "loop": true,
+      "animation_length": 2,
+      "bones": {
+        "body": {
+          "position": {
+            "0.0": [
+              0,
+              0,
+              0
+            ],
+            "1.0": [
+              0,
+              0.7,
+              0
+            ],
+            "2.0": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      }
     },
     "animation.winter_sentinel.walk": {
-      "loop": true, "animation_length": 0.8,
+      "loop": true,
+      "animation_length": 0.8,
       "bones": {
-        "left_leg": {"rotation": {"0.0": [28,0,0], "0.4": [-28,0,0], "0.8": [28,0,0]}},
-        "right_leg": {"rotation": {"0.0": [-28,0,0], "0.4": [28,0,0], "0.8": [-28,0,0]}},
-        "arm": {"rotation": {"0.0": [-15,0,0], "0.4": [15,0,0], "0.8": [-15,0,0]}},
-        "other_arm": {"rotation": {"0.0": [15,0,0], "0.4": [-15,0,0], "0.8": [15,0,0]}}
+        "left_leg": {
+          "rotation": {
+            "0.0": [
+              28,
+              0,
+              0
+            ],
+            "0.4": [
+              -28,
+              0,
+              0
+            ],
+            "0.8": [
+              28,
+              0,
+              0
+            ]
+          }
+        },
+        "right_leg": {
+          "rotation": {
+            "0.0": [
+              -28,
+              0,
+              0
+            ],
+            "0.4": [
+              28,
+              0,
+              0
+            ],
+            "0.8": [
+              -28,
+              0,
+              0
+            ]
+          }
+        },
+        "arm": {
+          "rotation": {
+            "0.0": [
+              -15,
+              0,
+              0
+            ],
+            "0.4": [
+              15,
+              0,
+              0
+            ],
+            "0.8": [
+              -15,
+              0,
+              0
+            ]
+          }
+        },
+        "other_arm": {
+          "rotation": {
+            "0.0": [
+              15,
+              0,
+              0
+            ],
+            "0.4": [
+              -15,
+              0,
+              0
+            ],
+            "0.8": [
+              15,
+              0,
+              0
+            ]
+          }
+        }
       }
     },
     "animation.winter_sentinel.cast": {
-      "animation_length": 1.4, "loop": "hold_on_last_frame",
+      "animation_length": 1.4,
+      "loop": "hold_on_last_frame",
       "bones": {
-        "arm": {"rotation": {"0.0": [0,0,0], "0.5": {"post": [-105,0,0], "lerp_mode": "catmullrom"}, "0.9": [-80,0,0], "1.4": [0,0,0]}},
-        "head": {"rotation": {"0.0": [0,0,0], "0.5": [-12,0,0], "1.4": [0,0,0]}},
-        "core": {"scale": {"0.0": [1,1,1], "0.5": [1.15,1.15,1.15], "1.4": [1,1,1]}}
+        "arm": {
+          "rotation": {
+            "0.0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": {
+              "post": [
+                -105,
+                0,
+                0
+              ],
+              "lerp_mode": "catmullrom"
+            },
+            "0.9": [
+              -80,
+              0,
+              0
+            ],
+            "1.4": [
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "head": {
+          "rotation": {
+            "0.0": [
+              0,
+              0,
+              0
+            ],
+            "0.5": [
+              -12,
+              0,
+              0
+            ],
+            "1.4": [
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "core": {
+          "scale": {
+            "0.0": [
+              1,
+              1,
+              1
+            ],
+            "0.5": [
+              1.15,
+              1.15,
+              1.15
+            ],
+            "1.4": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      }
+    },
+    "animation.winter_sentinel.ward": {
+      "animation_length": 1.2,
+      "loop": "hold_on_last_frame",
+      "bones": {
+        "other_arm": {
+          "rotation": {
+            "0.0": [
+              0,
+              0,
+              0
+            ],
+            "0.2": [
+              -75,
+              0,
+              -15
+            ],
+            "0.9": [
+              -75,
+              0,
+              -15
+            ],
+            "1.2": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
       }
     }
   }

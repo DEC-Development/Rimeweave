@@ -1,3 +1,4 @@
+import { signal, projectileSignals } from "./bedrock-signals.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,7 +15,11 @@ import type { Files } from "../lib/build/artifacts.mts";
 const root = resolve("examples/blocks-items");
 test("block and item declarations generate the native pack resource formats", async () => {
   const c = config(root),
-    content = validateContent(c, await discoverDeclarations(c));
+    compiled = validateContent(c, await discoverDeclarations(c));
+  const content = {
+    blocks: compiled.blocks.filter(block => block.id === "frost_block"),
+    items: compiled.items.filter(item => item.id === "frost_wand"),
+  };
   assert.equal(content.blocks[0].id, "frost_block");
   assert.equal(content.items[0].id, "frost_wand");
   assert.throws(
@@ -67,18 +72,6 @@ test("Bedrock pack registers custom components, dispatches typed code and cancel
   assert.ok(files[rp + "textures/block/frost.png"]);
   assert.ok(files[rp + "textures/item_texture.json"]);
   type Handler = (e: any) => void;
-  const signal = () => ({
-    handlers: new Set<Handler>(),
-    subscribe(fn: Handler) {
-      this.handlers.add(fn);
-    },
-    unsubscribe(fn: Handler) {
-      this.handlers.delete(fn);
-    },
-    fire(e: object) {
-      for (const fn of this.handlers) fn(e);
-    },
-  });
   const init = signal(),
     breakBlock = signal(),
     interact = signal(),
@@ -89,6 +82,7 @@ test("Bedrock pack registers custom components, dispatches typed code and cancel
   const timers: (() => void)[] = [];
   const mock = {
     world: {
+      afterEvents: projectileSignals(),
       beforeEvents: {
         worldInitialize: init,
         playerBreakBlock: breakBlock,

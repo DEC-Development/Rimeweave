@@ -50,6 +50,13 @@ export const guardian = defineEntity({
 | `lookAtPlayer`、`randomLook` | 观察玩家或周围 |
 | `nearestTarget`、`retaliate` | 选择目标、受伤反击 |
 | `meleeAttack`、`moveTowardsTarget` | 对当前目标发动近战或靠近 |
+| `leapAtTarget`、`lookAtTarget` | 跳向当前目标、持续注视目标 |
+| `fleeSun`、`openDoor` | 躲避阳光、允许穿过并开启木门 |
+| `summon` | 带施法时间、冷却、目标距离、数量及附近存活数量约束的召唤 |
+
+`nearestTarget` 与 `avoid` 可填写原版家族名称，也可使用通过 Rimeweave 注册的完整实体 ID。Java 匹配原生实体类型，基岩与网易使用对应的原生家族过滤器。`ai.summon` 将召唤作为具有移动和观察互斥资源的行为，Java 由原生 GoalSelector 调度，基岩由 `summon_entity` 组件调度。示例 `ai.summon(1, { entity: "winter_dungeon:wraith", count: 2, castTicks: 20, cooldownTicks: 100, cap: 6 })` 在目标有效时召唤两个生物，并在冷却期间让其他行为接管。
+
+综合示例见 [dungeon](../examples/dungeon/src/main.mts)。
 
 原版各引擎的寻路、目标距离、随机概率和行为时间存在细节差异，统一接口给出相同的行为意图和控制关系。
 
@@ -65,12 +72,18 @@ ai.meleeAttack(2, {
 
 编译器解析 TS 语法树。Java 条件在原生 Goal 的 eligibility 与 continuation 中执行，基岩条件由 native filters 和环境传感器控制组件组的启停。目标选择可使用原生候选目标过滤器。任意 JS 函数调用、可变外部变量仍不能编译为原生条件。
 
-只有在玩法阶段确实需要切换时使用 `stateMachine`。正常游荡和观察由原生行为自行决策，无需用计时器切换 idle/walking。
+需要切换玩法阶段时，在 `actions` 中分别定义各阶段的行为。正常游荡和观察交由原生 AI 决策。
+
+## 自定义行为与骑乘
+
+用 `ai.custom(priority, { id, controls, create })` 定义可执行 TS 行为。`create(entity)` 为每个生物创建独立控制器，提供 `canStart`、`canContinue`、`onStart`、`onTick`、`onStop`。Java 由原生 GoalSelector 调度，国际基岩由 SDK 根据优先级和控制资源调度，并在自定义行为运行时禁用低优先级冲突组件。基岩会在构建期间报告无法一致协调的高优先级原生行为。
+
+`rideable: { seat: [0, 0.95, 0], control: true }` 声明可骑乘生物及其座位。运行时通过 `entity.ride(vehicle)`、`entity.dismount()`、`entity.vehicle` 和 `entity.passengers` 操作乘骑关系。完整代码参见 [自定义目标与骑乘](../examples/custom-entity/src/goals.mts)。网易支持原生骑乘声明，TS 自定义 Goal 需要进一步接入网易运行时。
 
 ## 示例
 
-[entity-ai](../examples/entity-ai/src/entities.mts) 包含三个完整生物。守卫在低生命值时撤退，群居生物会繁殖、跟随和避狼，夜行生物使用昼夜环境作战。它们由四端数据编译及原生注册，因此使用 rules 模式，无需 JS 或网易 TS 运行时。
+[地牢生物行为](../examples/dungeon/src/behaviors.mts) 包含三个完整生物。守卫在低生命值时撤退，群居生物会繁殖、跟随和避狼，夜行生物使用昼夜环境作战。它们由四端数据编译及原生注册，因此使用 rules 模式，无需 JS 或网易 TS 运行时。
 
-构建命令为 `node lib/cli.mts build --project examples/entity-ai`。可在对应游戏中通过 `/summon entity_ai:guardian`、`/summon entity_ai:herdwisp`、`/summon entity_ai:nightwatch` 创建生物。
+构建命令为 `node lib/cli.mts build --project examples/dungeon`。可在对应游戏中通过 `/summon winter_dungeon:sentinel`、`/summon winter_dungeon:herdwisp`、`/summon winter_dungeon:nightwatch` 创建生物。
 
 参考 [Bedrock AI 组件](https://learn.microsoft.com/en-us/minecraft/creator/documents/entitybehaviorcomponents)、[环境传感器](https://learn.microsoft.com/en-us/minecraft/creator/documents/entitycomponentsguide) 和 [Java 1.21.1 GoalSelector](https://mappings.xhyrom.dev/1.21.1/net/minecraft/world/entity/ai/goal/goalselector)。

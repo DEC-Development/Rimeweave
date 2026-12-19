@@ -214,10 +214,10 @@ test("attribute operations follow native Java calculation order", () => {
 });
 
 test("data-mode addons include the actual status and enchantment adapters", async () => {
-  const root = resolve("examples/status-data");
+  const root = resolve("examples/workshop-data");
   const [bedrock] = await build(root, "bedrock", false);
   const be = unzipSync(readFileSync(bedrock)),
-    prefix = "status_data_BP/";
+    prefix = "winter_workshop_data_BP/";
   const script = strFromU8(be[prefix + "scripts/status.js"]);
   assert.ok(script.includes("getDynamicProperty") && script.includes("setCurrentValue"));
   assert.ok(script.includes("frost_haste") && script.includes("frost_stride"));
@@ -227,16 +227,16 @@ test("data-mode addons include the actual status and enchantment adapters", asyn
   const item = JSON.parse(strFromU8(be[prefix + "items/frost_berry.json"]));
   assert.ok(
     item["minecraft:item"].components["minecraft:custom_components"].includes(
-      "status_data:rw_item_frost_berry",
+      "winter_workshop_data:rw_item_frost_berry",
     ),
   );
   const [netease] = await build(root, "netease", false);
   const cn = unzipSync(readFileSync(netease));
-  assert.ok(cn["behavior_pack/netease_effects/status_data_frost_haste.json"]);
-  assert.ok(cn["resource_pack/textures/ui/status_data_frost_haste_effect.png"]);
+  assert.ok(cn["behavior_pack/netease_effects/winter_workshop_data_frost_haste.json"]);
+  assert.ok(cn["resource_pack/textures/ui/winter_workshop_data_frost_haste_effect.png"]);
   assert.ok(cn["behavior_pack/netease_enchants/frost_stride.json"]);
   assert.ok(cn["resource_pack/netease_enchants/frost_stride.json"]);
-  const python = strFromU8(cn["behavior_pack/rimeweave_status_data/status.py"]);
+  const python = strFromU8(cn["behavior_pack/rimeweave_winter_workshop_data/status.py"]);
   for (const api of [
     "PlayerEatFoodServerEvent",
     "AddEffectToEntity",

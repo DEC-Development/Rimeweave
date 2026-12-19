@@ -1,0 +1,17 @@
+import type { Config } from "../../project/types.mts";
+import { compareVersions,versionParts } from "../../project/versions.mts";
+export const bedrockVersion=(c:Config)=>c.resolvedMinecraft??"1.21.50";
+export const bedrockEngine=(c:Config)=>versionParts(bedrockVersion(c));
+export const nativeBlockEntities=(c:Config)=>compareVersions(bedrockVersion(c),"1.26.50")>=0;
+/** Stable DDUI arrived before native block inventories. Keep the two gates independent. */
+export function observableFormsVersion(c: Config) {
+  const v = bedrockVersion(c);
+  return compareVersions(v, "1.26.70") >= 0 ? "2.4.0"
+    : compareVersions(v, "1.26.50") >= 0 ? "2.2.0"
+    : compareVersions(v, "1.26.30") >= 0 ? "2.1.0" : undefined;
+}
+export function bedrockServerVersion(c: Config, observableForms = false) {
+  if (compareVersions(bedrockVersion(c), "1.26.70") >= 0) return "2.12.0";
+  if (nativeBlockEntities(c)) return "2.10.0";
+  return observableForms && observableFormsVersion(c) ? "2.8.0" : "1.16.0";
+}

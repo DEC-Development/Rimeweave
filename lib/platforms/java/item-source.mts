@@ -1,10 +1,11 @@
+import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import {
   toolProfile,
   maxDurability,
   repairIngredients,
 } from "../../compiler/tools/tool-profile.mts";
 import { javaRangedConstructor } from "./projectile-source.mts";
-import type { ItemDefinition, ArmorSlot } from "../../../sdk/item.mts";
+import type { ArmorSlot } from "../../../sdk/item.mts";
 
 const armorTypes: Record<ArmorSlot, string> = {
   head: "HELMET",
@@ -17,7 +18,7 @@ const floats = (n: number) => String(n) + "f";
 /** Native 1.21.1 food, equipment, use and combat behavior for one registered item. */
 export function javaItemSource(
   namespace: string,
-  item: ItemDefinition,
+  item: ItemPlan,
   index: number,
   neo: boolean,
   runtime = false,
@@ -85,7 +86,7 @@ export function javaItemSource(
         "))",
     );
   }
-  if(item.ranged||item.throwable){parent="RangedItem";constructor=javaRangedConstructor(namespace,item);}
+  if(item.ranged||item.throwable){parent=item.ranged?.kind==="crossbow"?"RangedCrossbowItem":"RangedItem";constructor=javaRangedConstructor(namespace,item);}
   if (armor) {
     parent = "ArmorItem";
     const type = "ArmorItem.Type." + armorTypes[armor.slot];
@@ -172,7 +173,7 @@ export function javaItemSource(
       ${duration && !item.food ? "player.startUsingItem(hand);" : ""}
       InteractionResultHolder<ItemStack> result=${use};
       if(!level.isClientSide && player instanceof ServerPlayer p && result.getResult().consumesAction()){
-        ${hooks?.onUse ? 'ContentEvents.item(p,before,"onUse",Map.of());' : ""}
+        ${hooks?.onUse ? 'ContentEvents.item(p,before,"onUse",Map.of("hand",hand==InteractionHand.OFF_HAND?"offhand":"mainhand"));' : ""}
         ${cooldown && !duration ? "p.getCooldowns().addCooldown(this," + cooldown + ");" : ""}
       }
       return result;
@@ -211,7 +212,7 @@ export function javaItemSource(
   if (hooks?.onUseOnBlock)
     methods.push(`@Override public InteractionResult useOn(UseOnContext ctx){
     Level level=ctx.getLevel();BlockPos pos=ctx.getClickedPos();
-    if(!level.isClientSide && ctx.getPlayer() instanceof ServerPlayer p)ContentEvents.item(p,ctx.getItemInHand(),"onUseOnBlock",Map.of("block",ContentEvents.snapshot(level,level.getBlockState(pos),pos)));
+    if(!level.isClientSide && ctx.getPlayer() instanceof ServerPlayer p)ContentEvents.item(p,ctx.getItemInHand(),"onUseOnBlock",Map.of("hand",ctx.getHand()==InteractionHand.OFF_HAND?"offhand":"mainhand","block",ContentEvents.snapshot(level,level.getBlockState(pos),pos)));
     return ${tool || item.ranged || item.throwable ? "super.useOn(ctx)" : "InteractionResult.sidedSuccess(level.isClientSide)"};
   }`);
   if (hooks?.onHitEntity)

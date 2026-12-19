@@ -1,3 +1,4 @@
+import "./combat.mts";
 import { defineBlock } from "@dec-development/rimeweave/block";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { events, world } from "@dec-development/rimeweave/runtime";
@@ -9,21 +10,19 @@ export const frostBlock = defineBlock({
   destroyTime: 1.5,
   explosionResistance: 3,
   light: 5,
-  events: {
-    onPlace({ block, previousTypeId }) {
-      world.sendMessage(
-        `Frost placed at ${block.x}, ${block.y}, ${block.z} over ${previousTypeId}`,
-      );
-    },
-    beforeInteract(event) {
-      if (event.block.y < 0) event.cancel();
-    },
-    onInteract({ player }) {
-      world.sendMessage(`${player.name} touched the frost block`);
-    },
-    beforeBreak(event) {
-      if (event.block.y < 0) event.cancel();
-    },
+  onPlace(block, previousTypeId) {
+    world.sendMessage(
+      `Frost placed at ${block.x}, ${block.y}, ${block.z} over ${previousTypeId}`,
+    );
+  },
+  beforeInteract(event) {
+    if (event.block.y < 0) event.cancel();
+  },
+  onInteract(block, player) {
+    world.sendMessage(`${player.name} touched the frost block`);
+  },
+  beforeBreak(event) {
+    if (event.block.y < 0) event.cancel();
   },
 });
 
@@ -33,22 +32,20 @@ export const frostWand = defineItem({
   texture: "textures/item/wand",
   maxStackSize: 1,
   handEquipped: true,
-  events: {
-    beforeUse(event) {
-      if (event.item.count !== 1) event.cancel();
-    },
-    onUse({ player }) {
-      world.sendMessage(`${player.name} activated the wand`);
-    },
-    onUseOnBlock({ block }) {
-      world.sendMessage(`Target: ${block.typeId}`);
-    },
-    onHitEntity({ target }) {
-      world.sendMessage(`Hit ${target.typeId}`);
-    },
-    onMineBlock({ block }) {
-      world.sendMessage(`Mined ${block.typeId}`);
-    },
+  beforeUse(event) {
+    if (event.item.count !== 1) event.cancel();
+  },
+  onUse(self, player) {
+    world.sendMessage(`${player.name} activated the wand`);
+  },
+  onUseOnBlock(self, player, { block }) {
+    world.sendMessage(`Target: ${block.typeId}`);
+  },
+  onHitEntity(self, player, { target }) {
+    world.sendMessage(`Hit ${target.typeId}`);
+  },
+  onMineBlock(self, player, { block }) {
+    world.sendMessage(`Mined ${block.typeId}`);
   },
 });
 

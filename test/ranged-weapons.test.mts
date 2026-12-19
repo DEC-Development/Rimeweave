@@ -1,3 +1,4 @@
+import { signal, projectileSignals } from "./bedrock-signals.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,9 +10,62 @@ import { validateContent } from "../lib/compiler/content.mts";
 import { javaContentResources, javaContentSources } from "../lib/platforms/java/content-source.mts";
 import { build } from "../lib/build/build.mts";
 import type { Files } from "../lib/build/artifacts.mts";
+import { ammunitionIds, projectileDamageStages } from "../lib/compiler/items/projectiles.mts";
 
-const runtimeRoot = resolve("examples/ranged-weapons"),
-  dataRoot = resolve("examples/ranged-weapons-data");
+const runtimeRoot = resolve("examples/items"),
+  dataRoot = resolve("examples/workshop-data");
+
+test("Winter crossbows use real arrow ammunition, shared draw frames and growing projectile damage", async () => {
+  const root = resolve("examples/winter-crossbows"),
+    c = config(root);
+  const content = validateContent(c, await discoverDeclarations(c));
+  const heavy = content.items.find((item) => item.id === "iron_crossbow")!;
+  const sunlight = content.items.find((item) => item.id === "sunlight_crossbow")!;
+  assert.deepEqual(ammunitionIds(heavy), ["minecraft:arrow"]);
+  assert.deepEqual(ammunitionIds(sunlight), ["sunlight_arrow", "minecraft:arrow"]);
+  assert.deepEqual(projectileDamageStages(content.projectiles![0]), [25, 31, 39, 48, 61, 76, 95]);
+  const resources: Files = {};
+  javaContentResources(c, content, resources);
+  const javaModel = JSON.parse(
+    String(resources["assets/winter_crossbows/models/item/iron_crossbow.json"]),
+  );
+  assert.equal(javaModel.overrides.length, 5);
+  for (const target of ["fabric", "neoforge"] as const) {
+    const sources = javaContentSources(c, content, target);
+    assert.match(sources["ContentInit.java"], /RangedCrossbowItem extends CrossbowItem/);
+    assert.match(sources["ContentInit.java"], /createArrow\(level,ammunition/);
+    assert.match(sources["ContentInit.java"], /DAMAGE_STAGES=\{25,31,39,48,61,76,95\}/);
+  }
+  const [bedrock] = await build(root, "bedrock", false);
+  const be = unzipSync(readFileSync(bedrock)),
+    bp = "winter_crossbows_BP/",
+    rp = "winter_crossbows_RP/";
+  const json = (path: string) => JSON.parse(strFromU8(be[path]));
+  const item = json(bp + "items/sunlight_crossbow.json")["minecraft:item"];
+  assert.deepEqual(
+    item.components["minecraft:shooter"].ammunition.map((entry: { item: string }) => entry.item),
+    ["winter_crossbows:sunlight_arrow", "minecraft:arrow"],
+  );
+  assert.equal(item.components["minecraft:shooter"].charge_on_draw, true);
+  const model = json(rp + "models/entity/rimeweave/sunlight_crossbow.ranged.geo.json");
+  assert.equal(model["minecraft:geometry"].length, 6);
+  const projectile = json(bp + "entities/sunlight_projectile.json")["minecraft:entity"];
+  assert.equal(
+    projectile.component_groups.rw_flight_6["minecraft:projectile"].on_hit.impact_damage.damage,
+    95,
+  );
+  const [netease] = await build(root, "netease", false),
+    cn = unzipSync(readFileSync(netease));
+  assert.ok(cn["behavior_pack/rimeweave_winter_crossbows/ranged_client.py"]);
+  assert.match(
+    strFromU8(cn["behavior_pack/rimeweave_winter_crossbows/ranged.py"]),
+    /consumed\[2\]\["item"\]/,
+  );
+  assert.match(
+    strFromU8(cn["resource_pack/attachables/rimeweave/iron_crossbow.json"]),
+    /rw_winter_crossbows_loaded/,
+  );
+});
 
 test("projectile declarations resolve ammunition and generate native Java entities and charge state", async () => {
   const c = config(runtimeRoot),
@@ -53,24 +107,24 @@ test("projectile declarations resolve ammunition and generate native Java entiti
   }
   const resources: Files = {};
   javaContentResources(c, content, resources);
-  assert.ok(resources["assets/winter_ranged/models/item/rw_projectile_frost_shard.json"]);
+  assert.ok(resources["assets/winter_items/models/item/rw_projectile_frost_shard.json"]);
 });
 
 test("four-platform ranged data declarations lower to native Bedrock and NetEase resources", async () => {
   const [bedrock] = await build(dataRoot, "bedrock", false),
     files = unzipSync(readFileSync(bedrock));
-  const bp = "winter_ranged_data_BP/";
+  const bp = "winter_workshop_data_BP/";
   const item = (id: string) =>
     JSON.parse(strFromU8(files[bp + "items/" + id + ".json"]))["minecraft:item"].components;
   assert.equal(item("frost_bow")["minecraft:shooter"].max_draw_duration, 1);
   assert.equal(item("frost_crossbow")["minecraft:shooter"].charge_on_draw, true);
   assert.equal(
     item("frost_arrow")["minecraft:projectile"].projectile_entity,
-    "winter_ranged_data:frost_shard",
+    "winter_workshop_data:shard_projectile",
   );
   assert.equal(item("charged_ball")["minecraft:throwable"].max_draw_duration, 0.75);
   assert.equal(
-    JSON.parse(strFromU8(files[bp + "entities/frost_shard.json"]))["minecraft:entity"].components[
+    JSON.parse(strFromU8(files[bp + "entities/shard_projectile.json"]))["minecraft:entity"].components[
       "minecraft:projectile"
     ].on_hit.impact_damage.damage,
     7,
@@ -78,17 +132,17 @@ test("four-platform ranged data declarations lower to native Bedrock and NetEase
   const [netease] = await build(dataRoot, "netease", false),
     cn = unzipSync(readFileSync(netease));
   const netItem = (id: string) =>
-    JSON.parse(strFromU8(cn["behavior_pack/netease_items_beh/winter_ranged_data_" + id + ".json"]))[
+    JSON.parse(strFromU8(cn["behavior_pack/netease_items_beh/winter_workshop_data_" + id + ".json"]))[
       "minecraft:item"
     ];
   assert.equal(netItem("frost_bow").description.custom_item_type, "ranged_weapon");
   assert.equal(netItem("frost_crossbow").description.custom_item_type, "ranged_weapon");
   assert.equal(
     netItem("frost_ball").components["netease:projectile"],
-    "winter_ranged_data:frost_orb",
+    "winter_workshop_data:frost_orb",
   );
   assert.equal(netItem("frost_arrow").components["netease:projectile"], undefined);
-  const python = strFromU8(cn["behavior_pack/rimeweave_winter_ranged_data/ranged.py"]);
+  const python = strFromU8(cn["behavior_pack/rimeweave_winter_workshop_data/ranged.py"]);
   for (const method of [
     "ItemReleaseUsingServerEvent",
     "ServerItemTryUseEvent",
@@ -102,31 +156,7 @@ test("four-platform ranged data declarations lower to native Bedrock and NetEase
 test("built Bedrock script routes native charge and hit events through typed declarations", async () => {
   const [artifact] = await build(runtimeRoot, "bedrock", false),
     files = unzipSync(readFileSync(artifact));
-  type Listener = (event: any) => void;
-  function signal() {
-    const callbacks = new Set<Listener>();
-    return {
-      subscribe(fn: Listener) {
-        callbacks.add(fn);
-      },
-      unsubscribe(fn: Listener) {
-        callbacks.delete(fn);
-      },
-      fire(event: any) {
-        for (const cb of callbacks) cb(event);
-      },
-    };
-  }
-  const after = {
-    itemStartUse: signal(),
-    itemReleaseUse: signal(),
-    itemCompleteUse: signal(),
-    itemStopUse: signal(),
-    playerLeave: signal(),
-    entitySpawn: signal(),
-    projectileHitEntity: signal(),
-    projectileHitBlock: signal(),
-  };
+  const after = projectileSignals();
   const messages: string[] = [],
     timers: (() => void)[] = [],
     scheduled: (() => void)[] = [];
@@ -144,7 +174,7 @@ test("built Bedrock script routes native charge and hit events through typed dec
   const mock = {
     world: {
       afterEvents: after,
-      beforeEvents: { worldInitialize: signal() },
+      beforeEvents: { worldInitialize: signal(), playerBreakBlock: signal() },
       getAllPlayers: () => [],
       sendMessage: (s: string) => messages.push(s),
     },
@@ -158,13 +188,13 @@ test("built Bedrock script routes native charge and hit events through typed dec
       Buffer.from(
         "export const world=globalThis.__rangedMock.world;export const system=globalThis.__rangedMock.system;export class MolangVariableMap {} export class ItemStack {} export class BlockPermutation {}",
       ).toString("base64");
-    const script = strFromU8(files["winter_ranged_BP/scripts/main.js"]).replaceAll(
+    const script = strFromU8(files["winter_items_BP/scripts/main.js"]).replaceAll(
       'from "@minecraft/server"',
       'from "' + native + '"',
     );
     await import("data:text/javascript;base64," + Buffer.from(script).toString("base64"));
     const player = { id: "player", typeId: "minecraft:player", name: "Alex" },
-      itemStack = { typeId: "winter_ranged:frost_bow", amount: 1 };
+      itemStack = { typeId: "winter_items:frost_bow", amount: 1 };
     after.itemStartUse.fire({ source: player, itemStack });
     system.currentTick = 10;
     after.itemReleaseUse.fire({ source: player, itemStack });
@@ -173,7 +203,7 @@ test("built Bedrock script routes native charge and hit events through typed dec
       location = { x: 1, y: 2, z: 3 };
     const projectile = {
       id: "arrow",
-      typeId: "winter_ranged:frost_shard",
+      typeId: "winter_items:frost_shard",
       dimension,
       location,
       getComponent: () => ({ owner: player }),
@@ -198,7 +228,7 @@ test("built Bedrock script routes native charge and hit events through typed dec
     assert.deepEqual(messages, [
       "Alex starts drawing",
       "Charge 50%",
-      "Launched winter_ranged:frost_shard",
+      "Launched winter_items:frost_shard",
       "Hit minecraft:pig",
       "Impact minecraft:stone",
     ]);

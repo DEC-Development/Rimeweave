@@ -15,6 +15,7 @@ import {createGameEvents} from ${path(eventRuntimePath)};
 import {resolveParticle} from ${path(particleRuntimePath)};
 import {createContentBindings,createItemAPI} from ${path(contentRuntimePath)};
 import {createHudRuntime} from ${path(hudRuntimePath)};
+export {action} from ${path(gameRuntimePath)};
 import {createGameAccess} from ${path(gameRuntimePath)};
 import {createCombat} from ${path(combatRuntimePath)};
 import {createStatusRuntime} from ${path(statusRuntimePath)};
@@ -23,7 +24,8 @@ export {vec} from ${path(gameTypesPath)};
 const nativeWorld = ${global}.world;
 const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name));
 function wrap(entity){return gameAccess.entity({id:entity.id,typeId:entity.typeId??'minecraft:player',name:entity.name});}
-export const world = {...nativeWorld, data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,
+export const world = {...nativeWorld, data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
+  __enableGoalDispatch(enabled){nativeEvents.watch("__goal",enabled);},
   getPlayers(){return nativeWorld.getPlayers().map(wrap);},
   spawnEntity(type,location){return wrap(nativeWorld.spawnEntity(type,location));},
   getEntities(type){return nativeWorld.getEntities(type).map(wrap);},
@@ -58,12 +60,16 @@ export const events = createGameEvents({
 });
 export const __status=createStatusRuntime(${JSON.stringify(modId)},"java",world,system,events,(op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),${JSON.stringify(plans)});
 export const {attributes,effects,enchantments}=__status;
+export const __scripts=gameAccess.scripts;
+__scripts.install(system,world.spawnParticle,items);
 export const __content=createContentBindings(${JSON.stringify(modId)},events,system,{
+  dimension:world.getDimension,
   held:itemSource.held,
   register(){},watch(enabled){nativeWorld.__watchContentEvents(enabled);},drain(){return nativeWorld.__contentEvents().map(record=>JSON.parse(record));},
   equipment(slots){return nativeWorld.__equipment(slots.join(",")).map(record=>JSON.parse(record));}
 });
 globalThis.__rimeweaveDispatch = (name,payload) => {
+  if(name==="__goal"){const {id,goal,phase}=JSON.parse(payload);return entities.dispatchGoal(id,goal,phase);}
   const dispatch = dispatchers.get(name);
   if (!dispatch) return false;
   if (name === "system.tick") {dispatch();return false;}
@@ -75,7 +81,7 @@ globalThis.__rimeweaveDispatch = (name,payload) => {
   dispatch(data,name.endsWith(".before") ? ()=>{canceled=true;} : undefined);
   return canceled;
 };
-globalThis.__rimeweaveDispose = () => {try {__status.dispose();combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
+globalThis.__rimeweaveDispose = () => {try {__scripts.dispose();__status.dispose();combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
 }
 
 /** Bundle the SDK facade against the Java host supplied by ServerAdapter. */
@@ -94,7 +100,7 @@ export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[],co
     plugins: [
       projectSources(c,"runtime"),
       ...registry.plugins,
-      contentEntry(c.root),
+      contentEntry(c.root, content.blocks),
       {
         name: "rimeweave-java-runtime",
         setup(builder) {

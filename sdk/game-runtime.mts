@@ -1,5 +1,10 @@
+import { actionControl } from "./entity-action-runtime.mts";
+import { createScriptRuntime } from "./script-runtime.mts";
+export { action } from "./script.mts";
 import { vec } from "./game.mts";
-import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, InventoryStack, InventoryItemSnapshot, Vector3, WorldBlock } from "./game.mts";
+import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, InventoryStack, InventoryItemSnapshot, Rotation, Vector3, WorldBlock } from "./game.mts";
+import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, PlayerExperience } from "./player.mts";
+import type { ItemSnapshot } from "./item.mts";
 import type { Entity, Player } from "./runtime.d.mts";
 
 type Identity = { id: string; typeId: string; name?: string };
@@ -24,13 +29,14 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value)) throw Error("Expected a namespaced identifier: " + value);
     return value;
   }
-  function data(id?: string): DataStore {
+  function data(id?: string, block?: {dimension:DimensionId;position:Vector3;typeId:string}, item?: Arguments): DataStore {
+    const operation=item?"itemData":block?"blockData":"data",owner=item??block??{id};
     function key(key: string) {
       if (!/^[a-zA-Z0-9_.-]{1,100}$/.test(key)) throw Error("Invalid data key: " + key);
       return key;
     }
     return {
-      get<T extends DataValue>(name: string) { const value=call<string | null>("data.get",{id,key:key(name)}); return value == null ? undefined : JSON.parse(value) as T; },
+      get<T extends DataValue>(name: string) { const value=call<string | null>(operation+".get",{...owner,key:key(name)}); return value == null ? undefined : JSON.parse(value) as T; },
       set(name,value) {
         const encoded=JSON.stringify(value,(_key,item)=>{
           if (typeof item === "number" && !Number.isFinite(item)) throw Error("Data numbers must be finite");
@@ -39,9 +45,46 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         });
         // Keep values within the common Bedrock dynamic property limit.
         if (encoded.length>8000) throw Error("Data value exceeds 8000 UTF-16 code units");
-        call("data.set",{id,key:key(name),value:encoded});
+        call(operation+".set",{...owner,key:key(name),value:encoded});
       },
-      delete(name) { call("data.set",{id,key:key(name),value:null}); },
+      delete(name) { call(operation+".set",{...owner,key:key(name),value:null}); },
+    };
+  }
+  function integral(value: number, min: number, max: number, label: string) {
+    if (!Number.isInteger(value) || value < min || value > max) throw RangeError("Invalid " + label);
+    return value;
+  }
+  function equipmentSlot(slot: PlayerEquipmentSlot) {
+    if (!["mainhand", "offhand", "head", "chest", "legs", "feet"].includes(slot))
+      throw Error("Unknown equipment slot: " + slot);
+    return slot;
+  }
+  function stack(value: InventoryStack) {
+    return {typeId:identifier(value.typeId),count:integral(value.count, 1, 64, "stack count")};
+  }
+  function playerAccess(id: string): PlayerAccess {
+    return {
+      equipment: {
+        get(slot) { return call<ItemSnapshot | null>("player.equipment.get", {id, slot:equipmentSlot(slot)}) ?? undefined; },
+        set(slot,value) { return call<boolean>("player.equipment.set", {id, slot:equipmentSlot(slot), stack:value?stack(value):null}); },
+        swap(slot,inventorySlot) { return call<boolean>("player.equipment.swap", {id,slot:equipmentSlot(slot),index:integral(inventorySlot,0,35,"inventory slot")}); },
+      },
+      get selectedSlot() { return call<number>("player.selected.get",{id}); },
+      set selectedSlot(value) { call("player.selected.set",{id,value:integral(value,0,8,"hotbar slot")}); },
+      get gameMode() { return call<GameMode>("player.mode.get",{id}); },
+      set gameMode(mode) {
+        if(!["survival","creative","adventure","spectator"].includes(mode))throw Error("Unknown game mode: "+mode);
+        call("player.mode.set",{id,mode});
+      },
+      get movement() { return call<PlayerMovement>("player.movement",{id}); },
+      get experience() { return call<PlayerExperience>("player.experience",{id}); },
+      addExperience(points) { call("player.experience.add",{id,amount:integral(points,-2147483647,2147483647,"experience amount")}); },
+      addLevels(levels) { call("player.levels.add",{id,amount:integral(levels,-1000000,1000000,"level amount")}); },
+      actionBar(text) { call("player.actionBar",{id,text}); },
+      title(text,{subtitle="",fadeInTicks=10,stayTicks=70,fadeOutTicks=20}={}) {
+        const ticks=(value:number)=>integral(value,0,2147483647,"title duration");
+        call("player.title",{id,text,subtitle,fadeInTicks:ticks(fadeInTicks),stayTicks:ticks(stayTicks),fadeOutTicks:ticks(fadeOutTicks)});
+      },
     };
   }
   type InventoryLocation = {id:string}|{dimension:DimensionId;position:Vector3};
@@ -51,29 +94,57 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       if (!Number.isInteger(slot)||slot<0||slot>=size) throw RangeError("Invalid inventory slot");
       return slot;
     }
-    function stack(value: InventoryStack) {
-      if (!Number.isInteger(value.count)||value.count<1||value.count>64) throw RangeError("Invalid stack count");
-      return {typeId:identifier(value.typeId),count:value.count};
-    }
     const handle:Inventory={
       size,
       get(slot) { return call<InventoryItemSnapshot | null>("inventory.get",{...location,slot:index(slot)}) ?? undefined; },
       set(slot,value) { call("inventory.set",{...location,slot:index(slot),stack:value?stack(value):null}); },
-      add(value) { return call<number>("inventory.add",{...location,stack:stack(value)}); },
+      add(value,count=1) { return call<number>("inventory.add",{...location,stack:stack(typeof value==="string"?{typeId:value,count}:value)}); },
+      has(typeId,count=1) { return call<boolean>("inventory.has",{...location,stack:stack({typeId,count})}); },
+      take(typeId,count=1) { return call<boolean>("inventory.take",{...location,stack:stack({typeId,count})}); },
+      exchange(changes) {
+        if (!changes.length) throw Error("Expected at least one inventory change");
+        const seen = new Set<number>();
+        const edits = changes.map(({slot, consume, count = 1, result}) => {
+          if (seen.has(slot)) throw Error("Duplicate exchange slot: " + slot);
+          seen.add(slot);
+          return {slot:index(slot), input:stack({typeId:consume, count}), result:result ? stack(result) : null};
+        });
+        return call<boolean>("inventory.exchange", {...location, edits});
+      },
       transferTo(slot,target){const destination=inventoryLocations.get(target);if(!destination)throw Error("Expected an inventory from this runtime");if(JSON.stringify(destination)===JSON.stringify(location))return 0;return call<number>("inventory.transfer",{...location,slot:index(slot),target:destination});},
     };
     inventoryLocations.set(handle,location);return handle;
   }
+  const scripts = createScriptRuntime(invoke, entity, args => data(undefined, undefined, args));
   function entity(identity: Identity): Entity {
     const {id}=identity;
+    const native=base(identity);
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
     const access: EntityAccess = {
+      get rotation() { const value=call<Rotation>("entity.rotation.get",{id});return {pitch:value.pitch,yaw:(value.yaw%360+360)%360}; },
+      set rotation(value) {
+        if(!Number.isFinite(value.pitch)||Math.abs(value.pitch)>90||!Number.isFinite(value.yaw))throw RangeError("Invalid rotation");
+        call("entity.rotation.set",{id,pitch:value.pitch,yaw:(value.yaw%360+360)%360});
+      },
+      lookAt(target) {
+        const direction=vec.subtract(point(target),call<Vector3>("entity.eye",{id}));
+        if(!vec.length(direction))return;
+        access.rotation={yaw:Math.atan2(-direction.x,direction.z)*180/Math.PI,pitch:-Math.atan2(direction.y,Math.hypot(direction.x,direction.z))*180/Math.PI};
+      },
+      get tags() { return call<string[]>("entity.tags",{id}); },
+      addTag(tag) { if(!tag||tag.length>100||/\s/.test(tag))throw Error("Invalid entity tag");return call<boolean>("entity.tag.add",{id,tag}); },
+      removeTag(tag) { return call<boolean>("entity.tag.remove",{id,tag}); },
       get position() { return snapshot().position; },
       get dimension() { return dimension(snapshot().dimension); },
       get velocity() { return snapshot().velocity; },
       set velocity(value) { call("entity.velocity",{id,value:point(value)}); },
       get viewDirection() { return snapshot().viewDirection; },
       get isAlive() { return snapshot().alive; },
+      setState(state){if(!/^[a-z][a-z0-9_]{0,31}$/.test(state))throw Error("Invalid entity state: "+state);native.triggerEvent("rw_set_state_"+state);},
+      get passengers(){return call<Identity[]>("entity.passengers",{id}).map(entity);},
+      get vehicle(){const value=call<Identity|null>("entity.vehicle",{id});return value?entity(value):undefined;},
+      ride(vehicle){return call<boolean>("entity.ride",{id,vehicle:vehicle.id});},
+      dismount(){call("entity.dismount",{id});},
       get health() { return snapshot().health ?? undefined; },
       set health(value) { if(value===undefined)throw Error("Health must be a number");call("entity.health",{id,value:positive(value)}); },
       get maxHealth() { return snapshot().maxHealth ?? undefined; },
@@ -89,7 +160,9 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       removeEffect(typeId) { call("entity.removeEffect",{id,typeId:identifier(typeId)}); },
       remove() { call("entity.remove",{id}); },
     };
-    return Object.defineProperties(base(identity),Object.getOwnPropertyDescriptors(access)) as Entity;
+    if (identity.typeId === "minecraft:player") Object.defineProperties(native,Object.getOwnPropertyDescriptors(playerAccess(id)));
+    Object.defineProperty(native, "actions", { get: () => actionControl(id,native as Entity) });
+    return scripts.actor(Object.defineProperties(native,Object.getOwnPropertyDescriptors(access)) as Entity);
   }
   const dimensions = new Map<DimensionId, Dimension>();
   function dimension(id: DimensionId): Dimension {
@@ -109,6 +182,8 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       },
       spawnEntity(typeId,position) { return entity(call<Identity>("dimension.spawn",{dimension:id,typeId:identifier(typeId),position:point(position)})); },
       getInventory(position){const location={dimension:id,position:{x:Math.floor(point(position).x),y:Math.floor(position.y),z:Math.floor(position.z)}};const size=call<number|null>("inventory.size",location);return size==null?undefined:inventory(location,size);},
+      getBlockEntity(position){const location={dimension:id,position:point(position)};const typeId=call<string|null>("blockData.type",location);if(!typeId)return undefined;return {typeId,position:location.position,dimension:value,data:data(undefined,{...location,typeId}),get inventory(){return value.getInventory(location.position);}};},
+      getRedstonePower(position){return call<number>("dimension.redstone",{dimension:id,position:point(position)});},
       getBlock(position) { return call<WorldBlock | null>("dimension.block",{dimension:id,position:point(position)})??undefined; },
       setBlock(position,typeId,states) { call("dimension.setBlock",{dimension:id,position:point(position),typeId:identifier(typeId),states}); },
       raycastBlock(origin,direction,distance) { return call<NativeBlockHit | null>("dimension.raycastBlock",ray(origin,direction,distance))??undefined; },
@@ -116,5 +191,8 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     };
     dimensions.set(id,value);return value;
   }
-  return { entity, dimension, data:data(), getEntity(id:string) {const identity=call<Identity | null>("entity.find",{id});return identity?entity(identity):undefined;} };
+  function getEntity(id:string) {const identity=call<Identity | null>("entity.find",{id});return identity?entity(identity):undefined;}
+  return { scripts, entity, dimension, data:data(), getEntity, getPlayer(id:string) {
+    const value=getEntity(id);return value?.typeId==="minecraft:player"?value as Player:undefined;
+  } };
 }

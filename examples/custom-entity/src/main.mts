@@ -1,3 +1,5 @@
+import "./listener.mts";
+import "./goals.mts";
 import { system, world } from "@dec-development/rimeweave/runtime";
 import "./entities.mts";
 
@@ -7,7 +9,7 @@ system.runInterval(() => {
     if (!greeted.has(player.id)) {
       greeted.add(player.id);
       player.sendMessage(
-        "用 /summon custom_entity:frostling ~ ~ ~ 创建霜灵，观察游荡，交互或攻击它触发 TS 回调。",
+        "用 /summon custom_entity:frostling ~ ~ ~ 创建霜灵，观察受惊动作。也可召唤 custom_entity:listener、custom_entity:scout 或 custom_entity:mount。",
       );
     }
 }, 20);

@@ -85,8 +85,8 @@ export function layoutHud(
         if (node.background) primitives.push({ ...bounds, kind: "rect", color: node.background });
         const pad = node.padding ?? 0,
           gap = node.gap ?? 0;
-        let cx = x + pad,
-          cy = y + pad;
+        let cx = x + pad + (node.offset?.[0] ?? 0),
+          cy = y + pad + (node.offset?.[1] ?? 0);
         for (const child of node.children) {
           visit(child, cx, cy, visible);
           if (node.kind === "row") cx += child.width + gap;

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { unzipSync } from "fflate";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
@@ -17,6 +17,7 @@ import { javaArmorClient } from "../java/armor-source.mts";
 import {javaEntityModel} from "../java/entity-model.mts";
 import { javaGameSource,javaGameEventsSource } from "../java/game-source.mts";
 import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
+import { javaBlockDataSource } from "../java/stations.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
@@ -27,7 +28,7 @@ import {
 } from "../java/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
-export function fabricEntities(c: Config, entities: EntityDefinition[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
+export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
   if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
   const gameSource=c.mode==="runtime"?javaGameSource(c.id):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
@@ -61,6 +62,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
         ...(particleSources ? { particleSources } : {}),
@@ -123,6 +125,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
     const bridge = join(dir, "src", "main", "java", "rimeweave", "mod_" + c.id);
     mkdirSync(bridge, { recursive: true });
     if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
+    writeFileSync(join(bridge,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
     if(hudSources){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(bridge,"HudPackets.java"),hudSources.common);writeFileSync(join(clientBridge,"HudClient.java"),hudSources.client);}
     if(containerSources||uiMotion){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});if(containerSources){writeFileSync(join(bridge,"ContainerMenus.java"),containerSources.common);writeFileSync(join(clientBridge,"ContainerClient.java"),containerSources.client);}if(uiMotion)writeFileSync(join(clientBridge,"UiMotion.java"),uiMotion);}
@@ -155,7 +158,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
       const model=models[index];
       if(model)writeFileSync(join(client,model.clazz+".java"),`package ${pkg};\n${model.source}`);
       renderers.push(
-        model?`EntityRendererRegistry.register(EntityInit.${constant},context->${model.clazz}.renderer(context,${clazz}::rimeweaveState,${clazz}::rimeweaveStateAge,ResourceLocation.parse("${texture}")));`:`EntityRendererRegistry.register(EntityInit.${constant}, context -> new MobRenderer<${clazz},PigModel<${clazz}>>(context,new PigModel<>(context.bakeLayer(ModelLayers.PIG)),.5f) { @Override public ResourceLocation getTextureLocation(${clazz} entity){return ResourceLocation.parse("${texture}");} });`,
+        model?`EntityRendererRegistry.register(EntityInit.${constant},context->${model.clazz}.renderer(context,${clazz}::rimeweaveState,${clazz}::rimeweaveStateAge,${clazz}::rimeweaveAction,${clazz}::rimeweaveActionAge,ResourceLocation.parse("${texture}")));`:`EntityRendererRegistry.register(EntityInit.${constant}, context -> new MobRenderer<${clazz},PigModel<${clazz}>>(context,new PigModel<>(context.bakeLayer(ModelLayers.PIG)),.5f) { @Override public ResourceLocation getTextureLocation(${clazz} entity){return ResourceLocation.parse("${texture}");} });`,
       );
     }
     writeFileSync(
@@ -187,6 +190,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
       (name.startsWith(packagePath + "/") ||
         name.startsWith("rimeweave/mod_" + c.id + "/EntityEvents") ||
         name.startsWith("rimeweave/mod_" + c.id + "/GameAccess") ||
+        name === "rimeweave/mod_" + c.id + "/RWBlockData.class" ||
         name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Container") ||
@@ -208,7 +212,7 @@ export function fabricEntities(c: Config, entities: EntityDefinition[], particle
 /** Add generated entity classes and loader entrypoints to a Fabric JAR. */
 export function applyFabricEntities(
   c: Config,
-  entities: EntityDefinition[],
+  entities: EntityPlan[],
   files: Files,
   generated?: Files,
   particles: ParticleAsset[] = [],

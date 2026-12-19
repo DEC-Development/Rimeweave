@@ -1,21 +1,22 @@
-import type { BlockCallbacks, BlockDefinition } from "./block.mts";
+import type { ItemPlan, BlockPlan, ProjectilePlan, BlockSource, BlockCallbacks, ItemCallbacks } from "./content-plan.mts";
+import type { Dimension, DimensionId } from "./game.mts";
+import type { BlockSnapshot } from "./events.mts";
 import type {
-  ItemCallbacks,
-  ItemDefinition,
   EquipmentSlot,
   ItemEquipmentEvent,
   ItemSnapshot,
   ItemAPI,
   ItemHand,
   ProjectileCallbacks,
-  ProjectileDefinition,
 } from "./item.mts";
 import type { GameEventBus, Unsubscribe, PlayerSnapshot } from "./events.mts";
+import { normalizeEventDimensions } from "./event-runtime.mts";
 
 export type ContentKind = "block" | "item" | "projectile";
 export type NativeContentHook =
   | "onPlace"
   | "onRandomTick"
+  | "onTick"
   | "onInteract"
   | "onContainerChange"
   | "onUse"
@@ -48,9 +49,10 @@ export interface ContentSource {
   drain(): ContentNotification[];
   held?(playerId: string, hand: ItemHand): ItemSnapshot | undefined;
   equipment?(slots: readonly EquipmentSlot[]): EquipmentSnapshot[];
+  dimension?(id: DimensionId): Dimension;
 }
 
-const blockHooks = ["onPlace", "onInteract", "onRandomTick", "onContainerChange"] as const;
+const blockHooks = ["onPlace", "onInteract", "onRandomTick", "onTick", "onContainerChange"] as const;
 const itemHooks = [
   "onUse",
   "onUseOnBlock",
@@ -90,7 +92,7 @@ export function createContentBindings(
         const handler = handlers.get(
           `${notification.kind}/${notification.id}/${notification.hook}`,
         );
-        assertSync(handler?.(notification.data));
+        assertSync(handler?.(normalizeEventDimensions(notification.data)));
       }
       if (slots.size) {
         const current = new Map<string, EquipmentSnapshot>();
@@ -143,15 +145,33 @@ export function createContentBindings(
     startPump();
   }
   return {
-    projectile(definition: ProjectileDefinition) {
+    projectile(definition: ProjectilePlan) {
       register("projectile", definition.id, definition.events, [
         "onLaunch",
         "onHitEntity",
         "onHitBlock",
       ]);
     },
-    block(definition: BlockDefinition) {
-      register("block", definition.id, definition.events, blockHooks);
+    block(definition: BlockPlan) {
+      const callbacks:BlockCallbacks={...definition.events};
+      const nativeCallbacks:Record<string,(data:any)=>void>={};
+      for(const hook of blockHooks){
+        const original=callbacks[hook] as ((event:any)=>unknown)|undefined;
+        if (!original) continue;
+        nativeCallbacks[hook] = event => {
+          const snapshot: BlockSnapshot = event.block;
+          const dimension = source.dimension!(snapshot.dimensionId);
+          const position = { x: snapshot.x, y: snapshot.y, z: snapshot.z };
+          const block: BlockSource = {
+            ...snapshot, dimension, position,
+            get redstonePower() { return dimension.getRedstonePower(position); },
+            get data() { return dimension.getBlockEntity(position)?.data; },
+            get inventory() { return dimension.getInventory(position); },
+          };
+          assertSync(original({ ...event, block }));
+        };
+      }
+      register("block", definition.id, nativeCallbacks as BlockCallbacks, blockHooks);
       const typeId = namespace + ":" + definition.id;
       if (definition.events?.beforeInteract)
         subscriptions.push(
@@ -172,7 +192,7 @@ export function createContentBindings(
           }),
         );
     },
-    item(definition: ItemDefinition) {
+    item(definition: ItemPlan) {
       register("item", definition.id, definition.events, itemHooks);
       const typeId = namespace + ":" + definition.id;
       if (definition.equipment && (definition.events?.onEquip || definition.events?.onUnequip)) {

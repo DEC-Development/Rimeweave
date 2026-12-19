@@ -57,7 +57,7 @@ events.block.interact.before.subscribe(event=>{
   event.cancel();
 });
 events.block.break.before.subscribe(event => {
-  if(event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "minecraft:overworld" || event.block.x !== 3 || event.block.y !== 64 || event.block.z !== -5) throw Error("block snapshot: " + JSON.stringify(event));
+  if(event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "overworld" || event.block.x !== 3 || event.block.y !== 64 || event.block.z !== -5) throw Error("block snapshot: " + JSON.stringify(event));
   event.cancel();
 });
 if(events.block.break.after.supported) events.block.break.after.subscribe(() => world.getPlayers()[0].runCommand("say broken"));

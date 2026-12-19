@@ -77,7 +77,7 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
         case "stack": {
           if (
             !Array.isArray(n.children) ||
-            ![n.padding ?? 0, n.gap ?? 0].every((v) => Number.isInteger(v) && v >= 0)
+            ![n.padding ?? 0, n.gap ?? 0, ...(n.offset ?? [])].every((v) => Number.isInteger(v) && v >= 0)
           )
             throw Error("Invalid HUD layout");
           if (n.background && !isColor(n.background)) throw Error("Invalid HUD background");
@@ -92,7 +92,7 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
             n.kind === "column"
               ? n.children.reduce((a, b) => a + b.height, 0) + gap
               : Math.max(0, ...n.children.map((child) => child.height));
-          if (width + pad > n.width || height + pad > n.height)
+          if (width + pad + (n.offset?.[0] ?? 0) > n.width || height + pad + (n.offset?.[1] ?? 0) > n.height)
             throw Error("HUD children overflow: " + hud.id);
           break;
         }

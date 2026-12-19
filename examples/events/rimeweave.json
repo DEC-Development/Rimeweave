@@ -1,9 +1,0 @@
-{
-  "$schema": "../rules/rimeweave.schema.json",
-  "id": "events_demo",
-  "name": "跨平台游戏事件",
-  "version": "1.0.0",
-  "mode": "runtime",
-  "entry": "src/main.mts",
-  "targets": ["fabric", "neoforge", "bedrock"]
-}

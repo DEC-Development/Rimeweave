@@ -50,13 +50,9 @@ defineItem({
   id: "frost_rune",
   displayName: "Frost Rune",
   texture: "textures/item/wand",
-  events: {
-    onUse: ({ player }) => {
-      const entity = world.getEntity(player.id);
-      if (!entity) return;
-      effects.apply(entity, winterHaste);
-      world.sendMessage("Focus: " + attributes.get(entity, focus)?.value);
-    },
+  onUse(self, entity) {
+    effects.apply(entity, winterHaste);
+    world.sendMessage("Focus: " + attributes.get(entity, focus)?.value);
   },
 });
 
@@ -66,12 +62,9 @@ defineItem({
   texture: "textures/item/wand",
   tool: { kind: "sword", tier: "iron" },
   weapon: { attackDamage: 6 },
-  events: {
-    onUse: ({ player }) => {
-      const entity = world.getEntity(player.id);
-      if (entity && enchantments.apply(entity, frostEdge, 2)) {
-        world.sendMessage("Frost Edge II");
-      }
-    },
+  onUse(self, entity) {
+    if (enchantments.apply(entity, frostEdge, 2)) {
+      world.sendMessage("Frost Edge II");
+    }
   },
 });

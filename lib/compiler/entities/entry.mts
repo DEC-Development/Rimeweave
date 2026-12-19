@@ -19,6 +19,7 @@ export function entityEntry(c: Config, nativeEntityIds?: string[]): { inject: st
           build.onLoad({ filter: /.*/, namespace: "rimeweave-entity-api" }, () => ({
             contents: `export {ai} from ${path(fileURLToPath(new URL("../../../sdk/entity-ai.mts",import.meta.url)))};
 import {bindEntityDefinitions} from ${path(entityRuntimePath)};
+import {lowerEntityActions} from ${path(fileURLToPath(new URL("../../../sdk/entity-actions.mts",import.meta.url)))};
 import {entities} from "@dec-development/rimeweave/runtime";
 const registered=new Map();
 const nativeIds=${nativeEntityIds ? `new Set(${JSON.stringify(nativeEntityIds)})` : "undefined"};
@@ -34,8 +35,8 @@ export function registerEntityDefinitions(definitions) {
     registered.set(definition.id,definition);
   }
 }
-export function defineEntity(definition) { registerEntityDefinitions([definition]); return definition; }
-export function defineEntities(...definitions) { registerEntityDefinitions(definitions); return definitions; }`,
+export function defineEntity(definition) { const result=lowerEntityActions(definition); registerEntityDefinitions([result]); return result; }
+export function defineEntities(...definitions) { const results=definitions.map(lowerEntityActions); registerEntityDefinitions(results); return results; }`,
             resolveDir: c.root,
             loader: "js",
           }));

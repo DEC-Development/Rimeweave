@@ -18,10 +18,9 @@ function EnergyBar(energy: number, max: number) {
   ], { gap: 4, padding: 8, background: "#102332df" });
 }
 
-@Preview
-export function EnergyPreview(state: { energy: number; max: number }) {
+export const EnergyPreview = Preview((state: { energy: number; max: number }) => {
   return EnergyBar(state.energy, state.max);
-}
+});
 
 const definition = defineHud({
   id: "energy",
@@ -70,21 +69,20 @@ Java 后端直接传输已解析的渲染指令。基岩与网易共享 `sdk/ui/
 
 ## 预览工具
 
-在 UI 函数上直接添加 `@Preview`。编译器扫描项目 `src` 下标记的函数，使用对应 `defineHud` 的状态和布局。独立预览函数也可以直接返回组件，并通过默认参数提供预览状态，例如：
+使用 `Preview` 包装 UI 函数。它返回原函数并保留函数类型。编译器扫描项目 `src` 下声明的预览组件，使用对应 `defineHud` 的状态和布局。独立预览组件也可以直接返回组件，并通过默认参数提供预览状态，例如：
 
 ```ts
-@Preview
-function EnergyBarPreview(state = { energy: 72, max: 100 }) {
+const EnergyBarPreview = Preview((state = { energy: 72, max: 100 }) => {
   return EnergyBar(state.energy, state.max);
-}
+});
 ```
 
-Rimeweave 编译器和 VS Code 扩展支持函数上的 `@Preview` 注解。使用 `rimeweave check` 进行项目类型检查，其他 TypeScript 语法和类型诊断仍正常生效。预览无需启动游戏。
+`Preview` 是标准 TypeScript 函数，可以直接通过原生类型检查。Rimeweave 编译器和 VS Code 扩展会识别它，预览无需启动游戏。
 
 ```powershell
 node lib/cli.mts hud-preview --project examples/hud
 ```
 
-命令输出本地预览地址。在 VS Code 内可点击 `@Preview` 上方的 **Preview HUD** CodeLens，或侧栏的 **HUD 预览**，打开内嵌编辑器预览。修改源文件自动重新编译，右侧状态表单实时驱动界面；编译错误时保留上次有效的 HUD。
+命令输出本地预览地址。在 VS Code 内可点击 `Preview` 声明上方的 **Preview HUD** CodeLens，或侧栏的 **HUD 预览**，打开内嵌编辑器预览。修改源文件自动重新编译，右侧状态表单实时驱动界面；编译错误时保留上次有效的 HUD。
 
-完整源码位于 [examples/hud](../examples/hud/src/overlay.mts) 和 [examples/hud-rules](../examples/hud-rules/src/main.mts)。
+完整源码位于 [examples/hud](../examples/hud/src/overlay.mts) 和 [examples/ui-data](../examples/ui-data/src/main.mts)。

@@ -1,0 +1,9 @@
+{
+  "id": "winter_machinery",
+  "name": "Winter Machinery",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/main.mts",
+  "minecraft": { "bedrock": ">=1.21.120" },
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

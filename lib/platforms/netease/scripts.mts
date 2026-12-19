@@ -1,5 +1,5 @@
 import type { HudDefinition } from "../../../sdk/ui/index.mts";
-import { neteaseRangedRuntime } from "./ranged.mts";
+import { neteaseRangedRuntime, neteaseRangedClient } from "./ranged.mts";
 import { neteaseStatusRuntime } from "./status.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { neteaseContainerRuntime } from "./storage.mts";
@@ -8,6 +8,7 @@ import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 export function scripts(c: Config, timers: { interval: number; fn: string }[], huds:HudDefinition[]=[],content:ContentDefinitions={blocks:[],items:[]}): Files {
   const ranged=neteaseRangedRuntime(c,content);
+  const rangedClient=neteaseRangedClient(c,content);
   const status=neteaseStatusRuntime(c,content);
   const containers=neteaseContainerRuntime(c,content);
   const pkg = "rimeweave_" + c.id;
@@ -27,7 +28,8 @@ class Main(object):
 
     @Mod.InitClient()
     def init_client(self):
-        pass
+${rangedClient?`        import mod.client.extraClientApi as api
+        api.RegisterSystem("${c.id}", "RangedClient", "${pkg}.ranged_client.RangedClient")`:"        pass"}
 
     @Mod.DestroyClient()
     def destroy_client(self):
@@ -54,6 +56,7 @@ ${huds.length?"        self.hud = HudController()":""}
 
     def Update(self):
         self.ticks += 1
+${rangedClient?"        if self.ticks % 5 == 0:\n            self.ranged.publish_appearance()":""}
 ${status?"        if self.ticks % 5 == 0:\n            self.status.tick()":""}
 ${huds.length?"        if self.ticks % 20 == 0:\n            self.hud.tick()":""}
         for interval, command in TIMERS:
@@ -65,6 +68,7 @@ ${huds.length?"        if self.ticks % 20 == 0:\n            self.hud.tick()":""
     [pkg + "/modMain.py"]: binding,
     [pkg + "/server.py"]: server,
     ...(ranged?{[pkg+"/ranged.py"]:ranged}:{}),
+    ...(rangedClient?{[pkg+"/ranged_client.py"]:rangedClient}:{}),
     ...(status?{[pkg+"/status.py"]:status}:{}),
     ...(containers?{[pkg+"/containers.py"]:containers}:{}),
     ...(huds.length?{[pkg+"/hud.py"]:neteaseHud(c,huds)}:{}),

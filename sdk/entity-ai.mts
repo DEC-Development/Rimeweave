@@ -1,7 +1,21 @@
 /** A native goal owns these controls while running. Lower priority numbers take precedence. */
 export type BehaviorControl = "move" | "look" | "jump";
 export type TargetFamily =
-  "player" | "zombie" | "skeleton" | "creeper" | "wolf" | "pig" | "cow" | "rabbit";
+  | "player"
+  | "zombie"
+  | "skeleton"
+  | "creeper"
+  | "wolf"
+  | "pig"
+  | "cow"
+  | "rabbit"
+  | "monster"
+  | "villager"
+  | "spider"
+  | "witch"
+  | "slime";
+/** A family or a Rimeweave entity's namespaced ID. */
+export type EntityTarget = TargetFamily | `${string}:${string}`;
 export type EntityCondition =
   | { all: readonly EntityCondition[] }
   | { any: readonly EntityCondition[] }
@@ -18,6 +32,19 @@ export interface EntityDecisionContext {
   readonly onGround: boolean;
 }
 export type EntityPredicate = (self: EntityDecisionContext) => boolean;
+export interface ScriptGoalController {
+  canStart(): boolean;
+  canContinue?(): boolean;
+  onStart?(): void;
+  onTick?(): void;
+  onStop?(): void;
+}
+export interface ScriptGoalOptions {
+  readonly id: string;
+  readonly controls: readonly BehaviorControl[];
+  /** Owns independent state for each loaded entity. */
+  create(entity: import("./runtime.d.mts").Entity): ScriptGoalController;
+}
 interface Priority {
   priority: number;
 }
@@ -31,6 +58,7 @@ interface Speed {
   speedMultiplier?: number;
 }
 export type EntityBehavior =
+  | (Priority & ScriptGoalOptions & { kind: "custom" })
   | (ActionGoal & Speed & { kind: "wander"; interval?: number })
   | (ActionGoal & { kind: "lookAtPlayer"; distance?: number; probability?: number })
   | (ActionGoal & { kind: "randomLook" })
@@ -39,11 +67,32 @@ export type EntityBehavior =
   | (ActionGoal & Speed & { kind: "breed" })
   | (ActionGoal & Speed & { kind: "followParent" })
   | (ActionGoal & Speed & { kind: "meleeAttack"; trackTarget?: boolean })
-  | (ActionGoal & Speed & { kind: "rangedAttack"; projectile: `${string}:${string}`; interval: number; distance: number })
+  | (ActionGoal &
+      Speed & {
+        kind: "rangedAttack";
+        projectile: `${string}:${string}`;
+        interval: number;
+        distance: number;
+      })
   | (ActionGoal & Speed & { kind: "moveTowardsTarget"; distance?: number })
+  | (ActionGoal & { kind: "leapAtTarget"; height?: number })
+  | (ActionGoal & Speed & { kind: "fleeSun" })
+  | (ActionGoal & { kind: "openDoor"; closeAfter?: boolean })
+  | (ActionGoal & { kind: "lookAtTarget"; distance?: number })
+  | (ActionGoal & {
+      kind: "summon";
+      entity: `${string}:${string}`;
+      count?: number;
+      radius?: number;
+      range?: number;
+      castTicks?: number;
+      cooldownTicks: number;
+      cap?: number;
+      capRadius?: number;
+    })
   | (ActionGoal & {
       kind: "avoid";
-      targets: readonly TargetFamily[];
+      targets: readonly EntityTarget[];
       distance: number;
       walkSpeed?: number;
       sprintSpeed?: number;
@@ -52,7 +101,7 @@ export type EntityBehavior =
       Speed & { kind: "tempt"; items: readonly `${string}:${string}`[]; scared?: boolean })
   | (Priority & {
       kind: "nearestTarget";
-      targets: readonly TargetFamily[];
+      targets: readonly EntityTarget[];
       mustSee?: boolean;
       when?: EntityCondition | EntityPredicate;
     })
@@ -76,6 +125,7 @@ function required<K extends GoalKind>(kind: K) {
 }
 /** Declare native behavior with ordinary TypeScript calls and predicate functions. */
 export const ai = {
+  custom: required("custom"),
   float: optional("float"),
   panic: optional("panic"),
   avoid: required("avoid"),
@@ -90,4 +140,9 @@ export const ai = {
   meleeAttack: optional("meleeAttack"),
   rangedAttack: required("rangedAttack"),
   moveTowardsTarget: optional("moveTowardsTarget"),
+  leapAtTarget: optional("leapAtTarget"),
+  fleeSun: optional("fleeSun"),
+  openDoor: optional("openDoor"),
+  lookAtTarget: optional("lookAtTarget"),
+  summon: required("summon"),
 };

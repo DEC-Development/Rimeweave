@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type {
   AnimationEffect,
   AnimationPose,
@@ -12,6 +12,7 @@ import type {
 } from "../../../sdk/entity-visuals.mts";
 import type { Config } from "../../project/types.mts";
 import { projectAssets } from "../../project/assets.mts";
+import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 import { visualCondition, visualNumber } from "./visual-condition.mts";
 
@@ -61,13 +62,14 @@ export type AnimationAsset = {
   sound_effects?: unknown;
   [key: string]: unknown;
 };
-export type VisualTransition = { to: string; when?: AnimationPredicate; behavior?: string };
+export type VisualTransition = { to: string; when?: AnimationPredicate; behavior?: string; channel?: string };
 export type VisualState = AnimationPose & { transitions: readonly VisualTransition[] };
 export type VisualController = {
   name: string;
   initial: string;
   states: Record<string, VisualState>;
   behavior?: boolean;
+  channel?: string;
 };
 
 export const zero: VisualVector = [0, 0, 0];
@@ -87,16 +89,17 @@ const identifier = (value: string) => /^[a-z][a-z0-9_]*$/.test(value);
 const texturePath = (value: string) =>
   /^textures\/[a-z0-9_./-]+$/.test(value) && !value.split("/").includes("..");
 const fileTexture = (value: string) => (value.endsWith(".png") ? value : value + ".png");
-export function hasTypedVisuals(entity: EntityDefinition) {
+export function hasTypedVisuals(entity: EntityPlan) {
   return !!(
     entity.client?.controller ||
     entity.client?.locators ||
     entity.client?.render ||
-    Object.values(entity.stateMachine?.states ?? {}).some((state) => state.animation)
+    Object.values(entity.stateMachine?.states ?? {}).some((state) => state.animation) ||
+    Object.values(entity.parallelActions ?? {}).some(action => action.state.animation)
   );
 }
 
-export function getVisualControllers(entity: EntityDefinition): VisualController[] {
+export function getVisualControllers(entity: EntityPlan): VisualController[] {
   const result: VisualController[] = [];
   const authored = entity.client?.controller;
   if (authored) {
@@ -134,15 +137,39 @@ export function getVisualControllers(entity: EntityDefinition): VisualController
     }
     result.push({ name: "behavior", initial: "entry", states, behavior: true });
   }
+  const parallel = Object.entries(entity.parallelActions ?? {});
+  for (const channel of new Set(parallel.map(([,action])=>action.channel))) {
+    const actions = parallel.filter(([,action])=>action.channel===channel);
+    if (!actions.some(([,action]) => action.state.animation)) continue;
+    const routes: VisualTransition[] = [
+      { to: "idle", behavior: "idle", channel },
+      ...actions.map(([name]) => ({ to: name, behavior: name, channel })),
+    ];
+    const states: Record<string, VisualState> = {
+      idle: { transitions: routes.filter(route=>route.to!=="idle") },
+    };
+    for (const [name, action] of actions) {
+      states[name] = {
+        ...action.state.animation,
+        cues: action.state.animation?.cues?.flatMap(cue => cue.effect ? [{tick:cue.tick,effect:cue.effect}] : []),
+        transitions: routes.filter(route=>route.to!==name),
+      };
+    }
+    result.push({ name: "action_" + channel, initial: "idle", states, channel });
+  }
   return result;
 }
 
 export function transitionCondition(
   t: VisualTransition,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   namespace: string,
   target: "java" | "bedrock",
 ) {
+  if (t.behavior !== undefined && t.channel)
+    return target === "java"
+      ? `java.util.Objects.equals(actionState.apply(entity,${JSON.stringify(t.channel)}),${JSON.stringify(t.behavior)})`
+      : `query.property('${namespace}:${actionProperty(t.channel)}') == ${nativeStateId(t.behavior)}`;
   if (t.behavior !== undefined)
     return target === "java"
       ? `java.util.Objects.equals(behaviorState,${JSON.stringify(t.behavior)})`
@@ -184,11 +211,11 @@ export function material(value: EntityMaterial | undefined): Required<EntityMate
     throw Error("Invalid entity render material");
   return data;
 }
-export function layers(entity: EntityDefinition): readonly EntityRenderLayer[] {
+export function layers(entity: EntityPlan): readonly EntityRenderLayer[] {
   return entity.client?.render?.layers ?? [];
 }
 
-export function loadVisuals(c: Config, entity: EntityDefinition) {
+export function loadVisuals(c: Config, entity: EntityPlan) {
   const client = entity.client,
     assets = projectAssets(c);
   if (!client || !assets || assets.legacy)

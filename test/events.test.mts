@@ -38,6 +38,7 @@ test("event subscriptions share a native listener and cancellation expires after
     () => canceled++,
   );
   assert.equal(canceled, 1);
+  assert.equal(received!.block.dimensionId,"overworld");
   assert.throws(() => received!.cancel(), /synchronous/);
   stopFirst();
   stopFirst();

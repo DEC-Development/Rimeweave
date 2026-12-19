@@ -1,11 +1,11 @@
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { animationCueEvent, nativeAnimationCues } from "../../../sdk/entity-timeline.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
 /** A single active native timer advances through the callback and state-exit milestones. */
 export function bedrockEntityTimeline(
   namespace: string,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   groups: Record<string, Record<string, unknown>>,
   events: Record<string, unknown>,
 ) {

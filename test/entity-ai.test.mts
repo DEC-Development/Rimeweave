@@ -85,7 +85,7 @@ test("declaration discovery compiles constant thresholds and rejects mutated cap
   const root = mkdtempSync(join(tmpdir(), "rimeweave-ai-"));
   try {
     const entry = join(root, "main.mts"),
-      c = { ...config(resolve("examples/entity-ai")), root, entry };
+      c = { ...config(resolve("examples/dungeon")), root, entry };
     const program = (
       prefix: string,
     ) => `import { defineEntity, ai as goals } from "@dec-development/rimeweave/entity";
@@ -108,16 +108,16 @@ test("declaration discovery compiles constant thresholds and rejects mutated cap
 });
 
 test("native goal backends compile the same example and use conditional group transitions", async () => {
-  const c = config(resolve("examples/entity-ai")),
+  const c = config(resolve("examples/dungeon")),
     entities = await loadEntities(c);
-  assert.equal(entities.length, 3);
+  assert.deepEqual(entities.map(e => e.id).sort(), ["guardian", "herdwisp", "nightwatch", "sentinel", "summoner", "wraith"]);
   for (const target of ["bedrock", "netease"] as const) {
     const files: Files = {};
     bedrockEntities(c, entities, files, target);
     const prefix = target === "bedrock" ? c.id + "_BP/" : "behavior_pack/";
     const get = (id: string) =>
       JSON.parse(String(files[prefix + "entities/" + id + ".json"]))["minecraft:entity"];
-    const guardian = get("guardian"),
+    const guardian = get("sentinel"),
       herd = get("herdwisp"),
       night = get("nightwatch");
     assert.equal(guardian.components["minecraft:behavior.random_stroll"].priority, 5);
@@ -129,21 +129,21 @@ test("native goal backends compile the same example and use conditional group tr
       20,
     );
     assert.equal(
-      guardian.component_groups["entity_ai:rw_ai_0"]["minecraft:behavior.avoid_mob_type"].priority,
+      guardian.component_groups["winter_dungeon:rw_ai_0"]["minecraft:behavior.avoid_mob_type"].priority,
       1,
     );
     assert.ok(guardian.components["minecraft:environment_sensor"]);
-    assert.deepEqual(guardian.events["entity_ai:rw_ai_0_on"].sequence[0].filters.all_of[0], {
+    assert.deepEqual(guardian.events["winter_dungeon:rw_ai_0_on"].sequence[0].filters.all_of[0], {
       test: "has_component",
       subject: "self",
       operator: "!=",
       value: "minecraft:behavior.avoid_mob_type",
     });
-    assert.deepEqual(guardian.events["entity_ai:rw_ai_0_off"].sequence[0].remove.component_groups, [
-      "entity_ai:rw_ai_0",
+    assert.deepEqual(guardian.events["winter_dungeon:rw_ai_0_off"].sequence[0].remove.component_groups, [
+      "winter_dungeon:rw_ai_0",
     ]);
-    assert.ok(herd.component_groups["entity_ai:rw_adult"]["minecraft:breedable"]);
-    assert.ok(herd.component_groups["entity_ai:rw_baby"]["minecraft:ageable"]);
+    assert.ok(herd.component_groups["winter_dungeon:rw_adult"]["minecraft:breedable"]);
+    assert.ok(herd.component_groups["winter_dungeon:rw_baby"]["minecraft:ageable"]);
     assert.equal(herd.components["minecraft:behavior.follow_parent"].priority, 5);
     assert.equal(
       night.components["minecraft:behavior.nearest_attackable_target"].entity_types[0]
@@ -156,13 +156,13 @@ test("native goal backends compile the same example and use conditional group tr
         "look",
       ]);
   }
-  const java = javaEntitySource(entities[0], "Guardian", c.id);
+  const java = javaEntitySource(entities.find(e => e.id === "sentinel")!, "Sentinel", c.id);
   assert.match(java, /new PanicGoal|new AvoidEntityGoal/);
   assert.match(java, /targetSelector:goalSelector/);
   assert.match(java, /new MeleeAttackGoal/);
   assert.match(java, /getHealth\(\) >= 10/);
   assert.match(
-    javaEntitySource(entities[1], "Herdwisp", c.id),
+    javaEntitySource(entities.find(e => e.id === "herdwisp")!, "Herdwisp", c.id),
     /extends net\.minecraft\.world\.entity\.animal\.Animal/,
   );
   const old = config(resolve("examples/custom-entity"));
@@ -170,7 +170,7 @@ test("native goal backends compile the same example and use conditional group tr
 });
 
 test("state switches remove conditional groups and stale sensor events are state-guarded", () => {
-  const c = config(resolve("examples/entity-ai")),
+  const c = config(resolve("examples/dungeon")),
     files: Files = {};
   bedrockEntities(
     c,
@@ -180,26 +180,23 @@ test("state switches remove conditional groups and stale sensor events are state
         health: 20,
         size: { width: 1, height: 1 },
         movement: 0.3,
-        stateMachine: {
-          initial: "calm",
-          states: {
-            calm: { behaviors: [ai.wander(4, { when: (self) => self.daytime })] },
-            active: { behaviors: [ai.wander(4)] },
-          },
+        actions: {
+          idle: { behaviors: [ai.wander(4, { when: (self) => self.daytime })] },
+          active: { behaviors: [ai.wander(4)] },
         },
-        events: { activate: { to: "active" } },
+        on: { interact: "active" },
       }),
     ],
     files,
     "bedrock",
   );
-  const entity = JSON.parse(String(files["entity_ai_BP/entities/switcher.json"]))[
+  const entity = JSON.parse(String(files["winter_dungeon_BP/entities/switcher.json"]))[
     "minecraft:entity"
   ];
-  const transition = entity.events["entity_ai:activate"].sequence[0];
-  assert.ok(transition.remove.component_groups.includes("entity_ai:rw_ai_0"));
+  const transition = entity.events["winter_dungeon:interact"].sequence[0];
+  assert.ok(transition.remove.component_groups.includes("winter_dungeon:rw_ai_0"));
   assert.equal(
-    entity.events["entity_ai:rw_ai_0_on"].sequence[0].filters.all_of[0].domain,
-    "entity_ai:state",
+    entity.events["winter_dungeon:rw_ai_0_on"].sequence[0].filters.all_of[0].domain,
+    "winter_dungeon:state",
   );
 });

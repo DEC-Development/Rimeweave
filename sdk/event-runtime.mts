@@ -6,6 +6,19 @@ import type {
   GameEvents,
   Unsubscribe,
 } from "./events.mts";
+import { canonicalDimension } from "./game.mts";
+
+/** Normalize snapshots at the shared boundary for native and mocked sources alike. */
+export function normalizeEventDimensions(data: object): object {
+  let normalized = data;
+  for(const key of ["block","location"] as const){
+    const value=(data as Record<string,unknown>)[key];
+    if(value&&typeof value==="object"&&"dimensionId" in value&&typeof value.dimensionId==="string"){
+      normalized={...normalized,[key]:Object.freeze({...value,dimensionId:canonicalDimension(value.dimensionId)})};
+    }
+  }
+  return normalized;
+}
 
 type Listener = (event: object) => unknown;
 export type EventSource = {
@@ -34,6 +47,7 @@ export function createGameEvents(source: EventSource): GameEventBus & { dispose(
       try {
         const current = channel;
         channel.unsubscribe = source.subscribe(name, (data, cancel, initiallyCanceled = false) => {
+          data=normalizeEventDimensions(data);
           let active = true,
             canceled = initiallyCanceled;
           const event = cancel

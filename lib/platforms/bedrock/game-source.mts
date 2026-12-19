@@ -11,21 +11,77 @@ function stackInfo(stack){return toolItemSnapshot(stack)??null;}
 function inventoryAt(a){return a.id?nativeInventory(nativeEntity(a.id)):storageInventory(nativeDimension(a.dimension),a.position);}
 function blockInfo(block){return block?{typeId:block.typeId,position:block.location,states:Object.fromEntries(Object.entries(block.permutation.getAllStates()).map(([key,value])=>[key.startsWith("__RIMEWEAVE_MOD_ID__"+':')?key.split(':')[1]:key,value]))}:null;}
 ${bedrockStatusOperations}
+function playerOperation(player,op,a){
+  if(player.typeId!=="minecraft:player")throw Error("Expected a player");
+  switch(op){
+    case "player.selected.get":return player.selectedSlotIndex;
+    case "player.selected.set":player.selectedSlotIndex=a.value;return;
+    case "player.mode.get":return player.getGameMode().toLowerCase();
+    case "player.mode.set":player.setGameMode("__RIMEWEAVE_GAME_MODE_STYLE__"==="capitalized"?a.mode[0].toUpperCase()+a.mode.slice(1):a.mode);return;
+    case "player.movement":return {sneaking:player.isSneaking,sprinting:player.isSprinting,swimming:player.isSwimming,onGround:player.isOnGround};
+    case "player.experience":return {level:player.level,points:player.xpEarnedAtCurrentLevel,nextLevelPoints:player.totalXpNeededForNextLevel};
+    case "player.experience.add":player.addExperience(a.amount);return;
+    case "player.levels.add":player.addLevels(a.amount);return;
+    case "player.actionBar":player.onScreenDisplay.setActionBar(a.text);return;
+    case "player.title":player.onScreenDisplay.setTitle(a.text,{subtitle:a.subtitle,fadeInDuration:a.fadeInTicks,stayDuration:a.stayTicks,fadeOutDuration:a.fadeOutTicks});return;
+    case "player.equipment.get":
+    case "player.equipment.set":
+    case "player.equipment.swap":{
+      const names={mainhand:"Mainhand",offhand:"Offhand",head:"Head",chest:"Chest",legs:"Legs",feet:"Feet"};
+      const name=names[a.slot],equipment=player.getComponent("minecraft:equippable");
+      if(!name||!equipment)throw Error("Player equipment unavailable");
+      const previous=equipment.getEquipment(name);
+      if(op==="player.equipment.get")return stackInfo(previous);
+      const armor=a.slot!=="mainhand"&&a.slot!=="offhand";
+      if(op==="player.equipment.set"){
+        if(armor&&a.stack?.count>1)return false;
+        return equipment.setEquipment(name,a.stack?nativeStack(a.stack):undefined);
+      }
+      const inventory=nativeInventory(player);
+      if(a.slot==="mainhand"&&a.index===player.selectedSlotIndex)return true;
+      const incoming=inventory.getItem(a.index);
+      if(armor&&incoming?.amount>1)return false;
+      if(!equipment.setEquipment(name,incoming))return false;
+      try{inventory.setItem(a.index,previous);}
+      catch(error){equipment.setEquipment(name,previous);throw error;}
+      return true;
+    }
+  }
+  throw Error("Unknown player operation: "+op);
+}
 function gameOperation(op,a){
   if(op==="status.tick"||op.startsWith("attribute.")||op.startsWith("enchantment."))return nativeStatusOperation(op,a);
   if(op==='entity.find'){const value=nativeWorld.getEntity(a.id);return value?identity(value):null;}
+  if(op.startsWith('itemData.')){
+    const slot=heldSlot(nativeEntity(a.id),a.hand),stack=slot?.getItem();
+    const held=stack?.typeId===a.typeId && (a.token?stack.getDynamicProperty("__RIMEWEAVE_MOD_ID__"+":instance")===a.token:stack.maxAmount>1);
+    if(op==="itemData.valid")return held;
+    if(!held||!a.token)throw Error("Item no longer held");
+    const key="__RIMEWEAVE_MOD_ID__"+":data."+a.key;
+    if(op==="itemData.get")return stack.getDynamicProperty(key)??null;
+    stack.setDynamicProperty(key,a.value);slot.setItem(stack);return;
+  }
   if(op.startsWith('data.')){
     const owner=a.id?nativeEntity(a.id):nativeWorld;
     const key="__RIMEWEAVE_MOD_ID__"+':'+a.key;
     if(op==='data.get')return owner.getDynamicProperty(key)??null;
     owner.setDynamicProperty(key,a.value===null?undefined:a.value);return;
   }
+  if(op.startsWith('blockData.')){
+    const dim=nativeDimension(a.dimension),block=dim.getBlock(a.position),owner=storageInventory.owner(dim,a.position);
+    if(op==='blockData.type')return owner?block.typeId:null;
+    if(!owner||block.typeId!==a.typeId)throw Error('Block entity no longer available');
+    const key='rw:data:'+a.key;if(op==='blockData.get')return owner.getDynamicProperty(key)??null;
+    owner.setDynamicProperty(key,a.value===null?undefined:a.value);return;
+  }
   if(op.startsWith('dimension.')){
     const dim=nativeDimension(a.dimension);
     switch(op){
+      case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position);return;
       case 'dimension.entities':return dim.getEntities({...a.typeId&&{type:a.typeId},...a.location&&{location:a.location},...a.radius!==undefined&&{maxDistance:a.radius}}).map(identity);
       case 'dimension.spawn':return identity(dim.spawnEntity(a.typeId,a.position));
       case 'dimension.block':return blockInfo(dim.getBlock(a.position));
+      case 'dimension.redstone':return dim.getBlock(a.position)?.getRedstonePower()??0;
       case 'dimension.setBlock':{const block=dim.getBlock(a.position);if(a.states){const states=Object.fromEntries(Object.entries(a.states).map(([key,value])=>[key.includes(':')?key:"__RIMEWEAVE_MOD_ID__"+':'+key,value]));block.setPermutation(BlockPermutation.resolve(a.typeId,states));}else block.setType(a.typeId);return;}
       case 'dimension.raycastBlock':{const hit=dim.getBlockFromRay(a.origin,a.direction,{maxDistance:a.distance});if(!hit)return null;const position={x:hit.block.location.x+hit.faceLocation.x,y:hit.block.location.y+hit.faceLocation.y,z:hit.block.location.z+hit.faceLocation.z};return {position,distance:Math.hypot(position.x-a.origin.x,position.y-a.origin.y,position.z-a.origin.z),block:blockInfo(hit.block)};}
       case 'dimension.raycastEntities':return dim.getEntitiesFromRay(a.origin,a.direction,{maxDistance:a.distance}).map(hit=>({entity:identity(hit.entity),distance:hit.distance,position:{x:a.origin.x+a.direction.x*hit.distance,y:a.origin.y+a.direction.y*hit.distance,z:a.origin.z+a.direction.z*hit.distance}}));
@@ -34,15 +90,71 @@ function gameOperation(op,a){
   if(op.startsWith('inventory.')){
     const inventory=inventoryAt(a);if(op==='inventory.size')return inventory?.size??null;if(!inventory)throw Error('Inventory no longer loaded');
     switch(op){
+      case 'inventory.has':
+      case 'inventory.take':{
+        let remaining=a.stack.count;
+        const slots=[];
+        for(let i=0;i<inventory.size&&remaining>0;i++){
+          const item=inventory.getItem(i);
+          if(item?.typeId!==a.stack.typeId)continue;
+          const amount=Math.min(remaining,item.amount);
+          slots.push({i,item,amount});remaining-=amount;
+        }
+        if(remaining)return false;
+        if(op==='inventory.take')for(const {i,item,amount} of slots){
+          if(amount===item.amount)inventory.setItem(i,undefined);
+          else {item.amount-=amount;inventory.setItem(i,item);}
+        }
+        return true;
+      }
+      case 'inventory.exchange':{
+        const changes=[];
+        for(const {slot,input,result} of a.edits){
+          const old=inventory.getItem(slot);
+          if(old?.typeId!==input.typeId||old.amount<input.count)return false;
+          if(old.lockMode && old.lockMode!=='none')return false;
+          const left=old.amount-input.count;
+          if(result&&left)return false;
+          const next=left?old.clone():result?nativeStack(result):undefined;
+          if(left)next.amount=left;
+          if(result&&next.amount!==result.count)return false;
+          changes.push({slot,old,next});
+        }
+        if(inventory.rwStructureInventory){
+          const items=Array.from({length:inventory.size},(_,index)=>inventory.getItem(index));
+          for(const change of changes)items[change.slot]=change.next;
+          inventory.replace(items);
+        }else{
+          let written=0;
+          try{
+            for(const {slot,next} of changes){inventory.setItem(slot,next);written++;}
+          }catch(error){
+            while(written>0){const {slot,old}=changes[--written];inventory.setItem(slot,old);}
+            throw error;
+          }
+        }
+        return true;
+      }
       case 'inventory.get':return stackInfo(inventory.getItem(a.slot));
       case 'inventory.set':inventory.setItem(a.slot,a.stack?nativeStack(a.stack):undefined);return;
       case 'inventory.add':return inventory.addItem(nativeStack(a.stack))?.amount??0;
-      case 'inventory.transfer':{const target=inventoryAt(a.target);if(!target)throw Error('Target inventory unavailable');const source=inventory.getItem(a.slot);if(!source)return 0;const remainder=inventory.transferItem(a.slot,target);return source.amount-(remainder?.amount??0);}
+      case 'inventory.transfer':{const target=inventoryAt(a.target);if(!target)throw Error('Target inventory unavailable');if(storageInventory.transfer)return storageInventory.transfer(inventory,a.slot,target);const source=inventory.getItem(a.slot);if(!source)return 0;const remainder=inventory.transferItem(a.slot,target);return source.amount-(remainder?.amount??0);}
     }
   }
-  const value=nativeEntity(a.id),health=()=>value.getComponent('minecraft:health');
+  const value=nativeEntity(a.id);if(op.startsWith("player."))return playerOperation(value,op,a);
+  const health=()=>value.getComponent('minecraft:health');
   switch(op){
-    case 'entity.snapshot':{const hp=health();return {position:value.location,velocity:value.getVelocity(),viewDirection:value.getViewDirection(),dimension:dimensionId(value.dimension),alive:value.isValid()&&(!hp||hp.currentValue>0),health:hp?.currentValue,maxHealth:hp?.effectiveMax,inventorySize:value.getComponent('minecraft:inventory')?.container?.size};}
+    case 'entity.passengers':return (value.getComponent('minecraft:rideable')?.getRiders()??[]).map(identity);
+    case 'entity.vehicle':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;return vehicle?identity(vehicle):null;}
+    case 'entity.eye':return value.getHeadLocation();
+    case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
+    case 'entity.dismount':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;vehicle?.getComponent('minecraft:rideable')?.ejectRider(value);return;}
+    case 'entity.rotation.get':{const r=value.getRotation();return {pitch:r.x,yaw:r.y};}
+    case 'entity.rotation.set':value.setRotation({x:a.pitch,y:a.yaw});return;
+    case 'entity.tags':return value.getTags().sort();
+    case 'entity.tag.add':return value.addTag(a.tag);
+    case 'entity.tag.remove':return value.removeTag(a.tag);
+    case 'entity.snapshot':{const hp=health();return {position:value.location,velocity:value.getVelocity(),viewDirection:value.getViewDirection(),dimension:dimensionId(value.dimension),alive:(typeof value.isValid==='function'?value.isValid():value.isValid)&&(!hp||hp.currentValue>0),health:hp?.currentValue,maxHealth:hp?.effectiveMax,inventorySize:value.getComponent('minecraft:inventory')?.container?.size};}
     case 'entity.health':{const hp=health();if(!hp)throw Error('Entity has no health');hp.setCurrentValue(Math.min(a.value,hp.effectiveMax));return;}
     case 'entity.velocity':value.clearVelocity();value.applyImpulse(a.value);return;
     case 'entity.impulse':value.applyImpulse(a.value);return;

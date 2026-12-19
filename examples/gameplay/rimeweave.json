@@ -1,8 +1,0 @@
-{
-  "id": "winter_gameplay",
-  "name": "Winter Gameplay",
-  "version": "1.0.0",
-  "mode": "runtime",
-  "entry": "src/main.mts",
-  "targets": ["fabric", "neoforge", "bedrock"]
-}

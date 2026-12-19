@@ -1,10 +1,11 @@
 import { projectAssets } from "../../project/assets.mts";
 import { createBedrockAI } from "./entity-ai.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { bedrockResistanceTriggers } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
+import { actionProperty, actionStartEvent, actionStopEvent } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 import {bedrockEntityVisuals} from "./entity-visuals.mts";
 import {bedrockEntityTimeline} from "./entity-timeline.mts";
@@ -13,7 +14,7 @@ import type {ParticleDocument} from "../../compiler/particles/registry.mts";
 /** Emit entity behavior definitions. A resource-pack client entity is supplied separately. */
 export function bedrockEntities(
   c: Config,
-  defs: EntityDefinition[],
+  defs: EntityPlan[],
   files: Files,
   target: "bedrock" | "netease",
   particleDefinitions:ParticleDocument[] = [],
@@ -26,12 +27,14 @@ export function bedrockEntities(
       "minecraft:collision_box": { width: d.size.width, height: d.size.height },
       "minecraft:physics": { has_gravity: d.gravity ?? true, has_collision: true },
     };
+    if(d.loot)components["minecraft:loot"]={table:"loot_tables/entities/"+d.id+".json"};
+    if(d.rideable){components["minecraft:rideable"]={seat_count:1,family_types:["player"],interact_text:"action.interact.mount",seats:[{position:d.rideable.seat??[0,d.size.height*0.8,0]}]};if(d.rideable.control!==false)components["minecraft:input_ground_controlled"]={};}
     if (d.movement !== undefined || d.stateMachine) {
       components["minecraft:movement"] = { value: d.movement };
       const navigation=d.navigation??"walk";
       if(navigation==="fly") {components["minecraft:can_fly"]={};components["minecraft:movement.fly"]={};components["minecraft:navigation.fly"]={can_path_from_air:true,can_path_over_water:true};}
       else if(navigation==="swim"){components["minecraft:movement.sway"]={};components["minecraft:navigation.swim"]={can_swim:true,can_walk:false};components["minecraft:breathable"]={breathes_water:true,breathes_air:false,total_supply:15};}
-      else{components["minecraft:movement.basic"]={};components["minecraft:navigation.walk"]={can_path_over_water:true,avoid_water:navigation!=="amphibious",can_swim:navigation==="amphibious"};}
+      else{components["minecraft:movement.basic"]={};components["minecraft:navigation.walk"]={can_path_over_water:true,avoid_water:navigation!=="amphibious",can_swim:navigation==="amphibious",...([...d.behaviors??[],...Object.values(d.stateMachine?.states??{}).flatMap(state=>state.behaviors??[])].some(goal=>goal.kind==="openDoor")?{can_open_doors:true,can_pass_doors:true}:{})};}
     }
     if(d.canClimb)components["minecraft:can_climb"]={};
     components["minecraft:type_family"] = { family: [c.id + "_" + d.id, "mob"] };
@@ -56,15 +59,27 @@ export function bedrockEntities(
     if (!d.stateMachine) ai.add(components, d.behaviors ?? []);
     const property = c.id + ":state";
     const states = effectiveStates(d);
+    const customIds=[...new Set([...d.behaviors??[],...states.flatMap(state=>state.behaviors)].flatMap(goal=>goal.kind==="custom"?[goal.id]:[]))];
+    const customProperties=Object.fromEntries(customIds.map(id=>[c.id+":rw_goal_"+id,{type:"bool",default:false,client_sync:false}]));
     const group = (name: string) => c.id + ":rw_state_" + name;
     const stateIndex = nativeStateId;
+    const secondary = Object.entries(d.parallelActions ?? {});
+    const actionProperties = Object.fromEntries([...new Set(secondary.map(([,action]) => action.channel))].map(channel => [
+      c.id + ":" + actionProperty(channel),
+      { type: "int", range: [0, 16777215], default: nativeStateId("idle"), client_sync: true },
+    ]));
+    for (const [name, action] of secondary) {
+      const property = c.id + ":" + actionProperty(action.channel);
+      events[c.id + ":" + actionStartEvent(name)] = { set_property: { [property]: nativeStateId(name) } };
+      events[c.id + ":" + actionStopEvent(action.channel)] = { set_property: { [property]: nativeStateId("idle") } };
+    }
     const timeline=bedrockEntityTimeline(c.id,d,groups,events);
     const apply = (name: string) => ({
       remove: {
         component_groups: [...states.map((state) => group(state.name)), ...ai.conditionalGroups,...timeline.groupNames],
       },
       add: { component_groups: [group(name),...(timeline.entries.get(name)?.first?[timeline.entries.get(name)!.first!]:[])] },
-      set_property: { [property]: stateIndex(name),...(timeline.enabled?{[timeline.property]:timeline.entries.get(name)?.stage??0}:{}) },
+      set_property: { [property]: stateIndex(name),...Object.fromEntries(customIds.map(id=>[c.id+":rw_goal_"+id,false])),...(timeline.enabled?{[timeline.property]:timeline.entries.get(name)?.stage??0}:{}) },
       ...(timeline.entries.get(name)?.commands.length?{queue_command:{command:timeline.entries.get(name)!.commands}}:{}),
     });
     for (const state of states) {
@@ -151,6 +166,7 @@ export function bedrockEntities(
         : undefined;
       events[c.id + ":" + name] = filters ? { sequence: [{ filters, ...response }] } : response;
     }
+    for(const state of states)events[c.id+":rw_set_state_"+state.name]={sequence:[{filters:{test:"int_property",subject:"self",domain:property,operator:"!=",value:stateIndex(state.name)},...apply(state.name)}]};
     const path =
       (target === "netease" ? "behavior_pack/" : c.id + "_BP/") + "entities/" + d.id + ".json";
     if (Object.keys(files).some((key) => key.toLowerCase() === path.toLowerCase()))
@@ -163,15 +179,17 @@ export function bedrockEntities(
             identifier: c.id + ":" + d.id,
             is_spawnable: d.spawnable ?? true,
             is_summonable: true,
-            ...(states.length
+            ...(states.length||customIds.length
               ? {
                   properties: {
-                    [property]: {
+                    ...customProperties,
+                    ...actionProperties,
+                    ...(states.length?{[property]: {
                       type: "int",
                       range: [0, 16777215],
                       default: stateIndex(d.stateMachine!.initial),
                       client_sync: true,
-                    },
+                    }}:{}),
                     ...(timeline.enabled?{[timeline.property]:{type:"int",range:[0,timeline.maxStage],default:0,client_sync:false}}:{}),
                   },
                 }

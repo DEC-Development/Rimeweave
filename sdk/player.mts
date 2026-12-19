@@ -1,0 +1,47 @@
+import type { EquipmentSlot, ItemSnapshot } from "./item.mts";
+import type { InventoryStack } from "./game.mts";
+
+export type PlayerEquipmentSlot = EquipmentSlot | "mainhand";
+export type GameMode = "survival" | "creative" | "adventure" | "spectator";
+
+/** Server-observed movement and posture. */
+export interface PlayerMovement {
+  readonly sneaking: boolean;
+  readonly sprinting: boolean;
+  readonly swimming: boolean;
+  readonly onGround: boolean;
+}
+
+export interface PlayerExperience {
+  readonly level: number;
+  /** Points earned towards the next level. */
+  readonly points: number;
+  readonly nextLevelPoints: number;
+}
+
+export interface PlayerEquipment {
+  get(slot: PlayerEquipmentSlot): ItemSnapshot | undefined;
+  /** Replaces the slot with a newly created stack, or clears it. */
+  set(slot: PlayerEquipmentSlot, stack?: InventoryStack): boolean;
+  /** Exchanges the actual native stacks without losing enchantments or custom data. */
+  swap(slot: PlayerEquipmentSlot, inventorySlot: number): boolean;
+}
+
+export interface TitleOptions {
+  subtitle?: string;
+  fadeInTicks?: number;
+  stayTicks?: number;
+  fadeOutTicks?: number;
+}
+
+export interface PlayerAccess {
+  readonly equipment: PlayerEquipment;
+  selectedSlot: number;
+  gameMode: GameMode;
+  readonly movement: PlayerMovement;
+  readonly experience: PlayerExperience;
+  addExperience(points: number): void;
+  addLevels(levels: number): void;
+  actionBar(text: string): void;
+  title(text: string, options?: TitleOptions): void;
+}

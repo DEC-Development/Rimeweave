@@ -1,0 +1,333 @@
+import type { EntityProperties } from "./entity.mts";
+import type { EntityPlan, EntityEvent, EntityState } from "./entity-plan.mts";
+import type { Entity } from "./runtime.d.mts";
+import type { ScriptResult, TickScope } from "./script.mts";
+import type {
+  AnimationController,
+  AnimationPlayback,
+  AnimationPose,
+  AnimationContext,
+  EntityClientDefinition,
+  EntityRenderLayer,
+} from "./entity-visuals.mts";
+
+type Clip = string | AnimationPlayback;
+export interface ActionControl<Name extends string = string> {
+  /** Current action on a channel, or undefined for an inactive secondary channel. */
+  current(channel?: string): Name | "idle" | undefined;
+  isRunning(name: Name | "idle"): boolean;
+  /** A busy channel can be replaced by explicitly requesting interruption. */
+  start(name: Name | "idle", options?: { interrupt?: boolean }): boolean;
+  stop(channel?: string): boolean;
+  stopAll(): void;
+}
+
+export type ActionActor<Name extends string = string> = Omit<Entity, "actions"> & {
+  readonly actions: ActionControl<Name>;
+};
+
+type Decision<Name extends string> = (
+  entity: ActionActor<Name>,
+  current: Name,
+) => Name | undefined | void;
+
+/** A reusable native action. Its clock advances independently of rendering. */
+export interface EntityAction<Name extends string = string>
+  extends
+    Pick<EntityState, "movement" | "behaviors">,
+    Pick<AnimationPose, "blendTicks" | "effects" | "attachments"> {
+  /** The main channel owns movement and goals. Other channels can run concurrently. */
+  channel?: string;
+  onEnter?(self: ActionActor<Name>): void;
+  onExit?(self: ActionActor<Name>): void;
+  onTick?(self: ActionActor<Name>): void;
+  /** Action-scoped script; waits are canceled when this action exits. */
+  run?(self: ActionActor<Name> & TickScope): ScriptResult;
+  /** Without a duration the action runs until interrupted. */
+  duration?: number;
+  /** Timed actions return to idle unless chained to another action. */
+  next?: Name;
+  play?: Clip | readonly Clip[];
+  layers?: readonly Omit<EntityRenderLayer, "when">[];
+  timeline?: readonly EntityActionCue<Name>[];
+}
+
+type CueRun<Name extends string> = (
+  self: ActionActor<Name>,
+  cue: import("./entity-visuals.mts").AnimationCueContext,
+) => void;
+type EntityActionCue<Name extends string> = { tick: number } & (
+  | { effect: import("./entity-visuals.mts").AnimationEffect; run?: CueRun<Name> }
+  | { effect?: import("./entity-visuals.mts").AnimationEffect; run: CueRun<Name> }
+);
+
+export interface Locomotion {
+  idle: Clip;
+  walk: Clip;
+  blendTicks?: number;
+}
+
+export interface ActionModel extends Omit<EntityClientDefinition, "controller" | "animate"> {
+  locomotion?: Locomotion;
+}
+
+export type ActionEntity<Name extends string> = EntityProperties & {
+  actions: Record<Name, EntityAction<NoInfer<Name> | "idle">>;
+  on?: {
+    hurt?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
+    interact?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
+    tick?: Decision<NoInfer<Name> | "idle">;
+    load?(entity: ActionActor<Name>): void;
+    unload?(entity: ActionActor<Name>, reason?: "unload" | "dispose"): void;
+    change?(entity: ActionActor<Name>, previous?: string, current?: string): void;
+  };
+  client?: ActionModel;
+};
+
+export type SimpleEntity = Omit<ActionEntity<never>, "actions" | "on" | "client"> & {
+  actions?: never;
+  client?: Omit<ActionModel, "locomotion">;
+  on?: Partial<Record<"hurt" | "interact" | "tick" | "load", (self: Entity) => void>> & {
+    unload?(entity: Entity, reason?: "unload" | "dispose"): void;
+  };
+};
+
+function locomotion({ idle, walk, blendTicks }: Locomotion): AnimationController {
+  const busy = (self: AnimationContext) => self.behavior !== "idle";
+  return {
+    initial: "idle",
+    states: {
+      idle: {
+        play: [idle],
+        blendTicks,
+        transitions: [
+          { to: "busy", when: busy },
+          { to: "walking", when: (self) => self.moving },
+        ],
+      },
+      walking: {
+        play: [walk],
+        blendTicks,
+        transitions: [
+          { to: "busy", when: busy },
+          { to: "idle", when: (self) => !self.moving },
+        ],
+      },
+      busy: { transitions: [{ to: "idle", when: (self) => self.behavior === "idle" }] },
+    },
+  };
+}
+
+/** The same lowering runs during static discovery and registration in the game. */
+export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): EntityPlan {
+  if (
+    ["stateMachine", "events", "triggers", "controller"].some((key) => key in input) ||
+    (input.client && ("controller" in input.client || "animate" in input.client))
+  )
+    throw Error("Use actions, on and client.locomotion for " + input.id);
+  if (!("actions" in input)) {
+    const { on, ...base } = input as SimpleEntity;
+    if (base.client && "locomotion" in base.client)
+      throw Error("Locomotion requires actions: " + input.id);
+    const result: EntityPlan = base;
+    for (const [key, fn] of Object.entries(on ?? {})) {
+      if (typeof fn !== "function") throw Error("Expected a script callback: " + key);
+      if (key === "hurt" || key === "interact") {
+        (result.events ??= {})[key] = { run: fn };
+        (result.triggers ??= {})[key] = key;
+      } else if (!["tick", "load", "unload"].includes(key))
+        throw Error("Unknown entity hook: " + key);
+    }
+    if (on?.tick || on?.load || on?.unload)
+      result.controller = (self) => ({
+        onTick: on.tick && (() => on.tick!(self)),
+        onAttach: on.load && (() => on.load!(self)),
+        onDetach: on.unload && ((reason) => on.unload!(self, reason)),
+      });
+    return result;
+  }
+  const { actions, on, client, ...base } = input as ActionEntity<string>;
+  if (
+    !actions ||
+    typeof actions !== "object" ||
+    Array.isArray(actions) ||
+    !Object.keys(actions).length
+  )
+    throw Error("Expected named actions for " + input.id);
+  if (
+    on !== undefined &&
+    (!on ||
+      typeof on !== "object" ||
+      Array.isArray(on) ||
+      Object.keys(on).some(
+        (key) => !["hurt", "interact", "tick", "change", "load", "unload"].includes(key),
+      ) ||
+      (on.tick !== undefined && typeof on.tick !== "function") ||
+      (on.change !== undefined && typeof on.change !== "function") ||
+      (on.load !== undefined && typeof on.load !== "function") ||
+      (on.unload !== undefined && typeof on.unload !== "function"))
+  )
+    throw Error("Invalid action decision for " + input.id);
+  const states: Record<string, EntityState> = { idle: {} };
+  const events: Record<string, EntityEvent> = {};
+  const triggers: EntityPlan["triggers"] = {};
+  const layers: EntityRenderLayer[] = [];
+  const parallel: NonNullable<EntityPlan["parallelActions"]> = {};
+  const channel = (name: string) => actions[name]?.channel ?? "main";
+  const actor = (self: Entity) => self as ActionActor;
+
+  function known(name: string) {
+    if (typeof name !== "string" || (name !== "idle" && !Object.hasOwn(actions, name)))
+      throw Error("Unknown action for " + input.id + ": " + name);
+    return name;
+  }
+  for (const [name, action] of Object.entries(actions)) {
+    if (
+      !/^[a-z][a-z0-9_]{0,31}$/.test(name) ||
+      !action ||
+      typeof action !== "object" ||
+      Array.isArray(action)
+    )
+      throw Error("Invalid action: " + name);
+    const {
+      duration,
+      next,
+      play,
+      layers: overlays,
+      timeline,
+      blendTicks,
+      effects,
+      attachments,
+      movement,
+      behaviors,
+      onEnter,
+      onExit,
+      onTick,
+      run,
+    } = action;
+    const lane = channel(name);
+    if (!/^[a-z][a-z0-9_]{0,19}$/.test(lane) || (name === "idle" && lane !== "main"))
+      throw Error("Invalid action channel: " + name);
+    if (lane !== "main" && (movement !== undefined || behaviors !== undefined))
+      throw Error("Movement and behaviors belong to the main action channel: " + name);
+    if (timeline !== undefined && !Array.isArray(timeline))
+      throw Error("Invalid timeline: " + name);
+    for (const fn of [onEnter, onExit, onTick, run])
+      if (fn !== undefined && typeof fn !== "function")
+        throw Error("Invalid action callback: " + name);
+    const wrap = (fn: ((self: ActionActor) => void) | undefined) =>
+      fn && ((self: Entity) => fn(actor(self)));
+    const state: EntityState = {
+      movement,
+      behaviors,
+      run: run && ((self: Entity & TickScope) => run(self as ActionActor & TickScope)),
+      onEnter: wrap(onEnter),
+      onExit: wrap(onExit),
+      onTick: wrap(onTick),
+      timeline: timeline?.map((cue) => ({
+        ...cue,
+        run:
+          cue.run &&
+          ((self: Entity, context: import("./entity-visuals.mts").AnimationCueContext) =>
+            cue.run!(actor(self), context)),
+      })) as EntityState["timeline"],
+    };
+    if (lane === "main") states[name] = state;
+    else parallel[name] = { channel: lane, duration, next, state };
+    if (duration !== undefined) {
+      if (!Number.isInteger(duration) || duration < 1 || duration > 2147483647 || next === name)
+        throw Error("Invalid duration or self-chain for action " + name);
+      if (next !== undefined && channel(known(next)) !== lane)
+        throw Error("Action next must stay on the same channel: " + name);
+      if (lane === "main") {
+        const event = "finish_" + name;
+        state.after = { ticks: duration, event };
+        events[event] = { from: [name], to: known(next ?? "idle") };
+      }
+    } else if (action.next !== undefined) throw Error("Action next requires duration: " + name);
+    for (const cue of timeline ?? []) {
+      if (
+        !cue ||
+        (!cue.run && !cue.effect) ||
+        (cue.run !== undefined && typeof cue.run !== "function")
+      )
+        throw Error("Invalid timeline cue: " + name);
+      if (
+        !Number.isInteger(cue.tick) ||
+        cue.tick < 0 ||
+        cue.tick > 2147483647 ||
+        (duration !== undefined && cue.tick >= duration)
+      )
+        throw Error("Timeline tick outside action " + name + ": " + cue.tick);
+    }
+    const cues = timeline?.flatMap(({ tick, effect }) => (effect ? [{ tick, effect }] : []));
+    if (play || effects || attachments || cues?.length || blendTicks !== undefined) {
+      if (!client) throw Error("Action visuals require a client model: " + name);
+      if (name === "idle" && play && client.locomotion)
+        throw Error("Idle playback conflicts with locomotion");
+      state.animation = {
+        play: play === undefined ? [] : Array.isArray(play) ? play : [play],
+        blendTicks,
+        effects,
+        attachments,
+        cues,
+      };
+    }
+    for (const layer of overlays ?? []) {
+      if (!client || "when" in layer) throw Error("Invalid action layer: " + name);
+      const when = Object.assign((self: AnimationContext) => self.behavior === name, {
+        $action: name,
+        $actionChannel: lane,
+      });
+      layers.push({ ...layer, when });
+    }
+  }
+  function decide(entity: Entity, choose: Decision<string>) {
+    const current = entity.state ?? "idle";
+    const next = choose(actor(entity), current);
+    if (next !== undefined && !actor(entity).actions.isRunning(known(next)))
+      actor(entity).actions.start(next, { interrupt: true });
+  }
+  for (const source of ["hurt", "interact"] as const) {
+    const route = on?.[source];
+    if (route === undefined) continue;
+    triggers[source] = source;
+    events[source] =
+      typeof route === "function"
+        ? { run: (entity) => decide(entity, route) }
+        : channel(known(route)) === "main"
+          ? { to: route }
+          : {
+              run: (entity) => {
+                actor(entity).actions.start(route, { interrupt: true });
+              },
+            };
+  }
+  const tick = on?.tick;
+  const result: EntityPlan = {
+    ...base,
+    stateMachine: { initial: "idle", states },
+    events,
+    triggers,
+    ...(Object.keys(parallel).length ? { parallelActions: parallel } : {}),
+  };
+  const change = on?.change;
+  if (tick || change || on?.load || on?.unload)
+    result.controller = (entity) => ({
+      onAttach: on?.load && (() => on.load!(actor(entity))),
+      onDetach: on?.unload && ((reason) => on.unload!(actor(entity), reason)),
+      onTick: tick && (() => decide(entity, tick)),
+      onStateChange: change && ((previous, current) => change(actor(entity), previous, current)),
+    });
+  if (client) {
+    const { locomotion: motion, ...model } = client;
+    result.client = {
+      ...model,
+      ...(motion && { controller: locomotion(motion) }),
+      ...(layers.length && {
+        render: { ...model.render, layers: [...(model.render?.layers ?? []), ...layers] },
+      }),
+    };
+  }
+  return result;
+}

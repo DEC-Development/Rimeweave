@@ -1,3 +1,5 @@
+import "./tools.mts";
+import "./ranged-weapons.mts";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { world } from "@dec-development/rimeweave/runtime";
 
@@ -12,14 +14,13 @@ export const frostStew = defineItem({
     alwaysEdible: true,
     convertsTo: "minecraft:bowl",
   },
-  use: { durationTicks: 24, animation: "eat", cooldownTicks: 40 },
-  events: {
-    onUse({ player }) {
-      world.sendMessage(player.name + " started eating");
-    },
-    onConsume({ player }) {
-      world.sendMessage(player.name + " finished the stew");
-    },
+  cooldown: 40,
+  use: { durationTicks: 24, animation: "eat" },
+  onUse(self, player) {
+    world.sendMessage(player.name + " started eating");
+  },
+  onConsume(self, player) {
+    world.sendMessage(player.name + " finished the stew");
   },
 });
 
@@ -30,14 +31,13 @@ export const frostFocus = defineItem({
   model: { geometry: "models/item/focus.geo.json", texture: "textures/item/focus_model" },
   handEquipped: true,
   maxStackSize: 1,
-  use: { durationTicks: 30, animation: "bow", cooldownTicks: 60 },
-  events: {
-    onUse({ player }) {
-      world.sendMessage(player.name + " began charging");
-    },
-    onUseComplete({ player }) {
-      world.sendMessage(player.name + " released frost");
-    },
+  cooldown: 60,
+  use: { durationTicks: 30, animation: "bow" },
+  onUse(self, player) {
+    world.sendMessage(player.name + " began charging");
+  },
+  onUseComplete(self, player) {
+    world.sendMessage(player.name + " released frost");
   },
 });
 
@@ -53,13 +53,11 @@ export const frostHelmet = defineItem({
     texture: "textures/armor/frost",
     geometry: "models/armor/frost_helmet.geo.json",
   },
-  events: {
-    onEquip({ player, slot }) {
-      world.sendMessage(player.name + " equipped frost armor in " + slot);
-    },
-    onUnequip({ player, slot }) {
-      world.sendMessage(player.name + " removed frost armor from " + slot);
-    },
+  onEquip(self, player, { slot }) {
+    world.sendMessage(player.name + " equipped frost armor in " + slot);
+  },
+  onUnequip(self, player, { slot }) {
+    world.sendMessage(player.name + " removed frost armor from " + slot);
   },
 });
 
@@ -97,12 +95,10 @@ export const frostCharm = defineItem({
   displayName: "Frost Charm",
   texture: "textures/item/charm",
   equipment: { slot: "offhand" },
-  events: {
-    onEquip({ player }) {
-      world.sendMessage(player.name + " equipped a frost charm");
-    },
-    onUnequip({ player }) {
-      world.sendMessage(player.name + " removed a frost charm");
-    },
+  onEquip(self, player) {
+    world.sendMessage(player.name + " equipped a frost charm");
+  },
+  onUnequip(self, player) {
+    world.sendMessage(player.name + " removed a frost charm");
   },
 });

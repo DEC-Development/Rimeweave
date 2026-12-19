@@ -1,4 +1,5 @@
-import type { ItemDefinition, ItemId, ToolKind, ToolTier } from "../../../sdk/item.mts";
+import type { ItemPlan } from "../../../sdk/content-plan.mts";
+import type { ItemId, ToolKind, ToolTier } from "../../../sdk/item.mts";
 
 const tierData = {
   wood: {
@@ -83,7 +84,7 @@ const kinds = {
   { baseDamage: number; attackSpeed: number; onHit: number; onMine: number }
 >;
 
-export function toolProfile(item: ItemDefinition) {
+export function toolProfile(item: ItemPlan) {
   if (!item.tool && !item.weapon) return undefined;
   const kind = item.tool ? item.tool.kind : "sword";
   const tier = item.tool?.tier ?? "iron";
@@ -108,9 +109,9 @@ export function toolProfile(item: ItemDefinition) {
     nativeRepair: material.repair as readonly ItemId[],
   };
 }
-export function maxDurability(item: ItemDefinition): number | undefined {
+export function maxDurability(item: ItemPlan): number | undefined {
   return toolProfile(item)?.durability ?? item.durability ?? (item.ranged ? item.ranged.kind === "bow" ? 384 : 465 : undefined);
 }
-export function repairIngredients(item: ItemDefinition): readonly ItemId[] {
+export function repairIngredients(item: ItemPlan): readonly ItemId[] {
   return toolProfile(item)?.repairItems ?? item.repair?.items ?? [];
 }

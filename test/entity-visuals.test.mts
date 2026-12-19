@@ -33,7 +33,9 @@ test("typed animation controller uses native behavior state, shared geometry and
     visual.controllers.map((controller) => controller.name),
     ["visual", "behavior"],
   );
-  const predicate = entity.client!.controller!.states.idle.transitions![0].when;
+  const busy = entity.client!.controller!.states.idle.transitions![0].when;
+  assert.match(visualCondition(busy, entity, c.id, "bedrock"), new RegExp("!= " + nativeStateId("idle")));
+  const predicate = entity.client!.render!.layers![0].when;
   assert.match(
     visualCondition(predicate, entity, c.id, "bedrock"),
     new RegExp(String(nativeStateId("casting"))),
@@ -124,7 +126,9 @@ test("Bedrock addon contains generated controller transitions, timeline cues and
   assert.deepEqual(native.events[stage(14)].sequence[0].sequence[1].queue_command.command, [
     "scriptevent winter_visuals:rw_entity_event rw_cue_casting_1",
   ]);
-  assert.equal(native.events[stage(28)].sequence[0].sequence[1].trigger, "winter_visuals:rest");
+  const finish = native.events[stage(28)].sequence[0].sequence[1].trigger;
+  assert.equal(native.events[finish].sequence[0].sequence[0].set_property["winter_visuals:state"], nativeStateId("idle"));
+  assert.equal(native.events[finish].sequence[0].filters.any_of[0].value, nativeStateId("casting"));
   const renders = json("render_controllers/rw_sentinel.json").render_controllers;
   const layer = renders["controller.render.winter_visuals.sentinel.rw_layer_1"];
   assert.equal(layer.ignore_lighting, true);

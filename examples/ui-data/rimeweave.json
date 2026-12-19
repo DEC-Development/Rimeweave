@@ -1,0 +1,9 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_ui_data",
+  "name": "Winter Expedition UI (Data)",
+  "version": "1.0.1",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": ["netease", "bedrock"]
+}

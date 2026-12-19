@@ -41,4 +41,4 @@ const unsubscribe = events.block.break.before.subscribe(event => {
 
 每个领域的事件对象提供 `supported` 属性及 `subscribe` 方法，IDE 能自动推导不同阶段的事件参数。需要按名称动态选择事件时，可使用 `events.supports(name)` 和 `events.on(name, listener)`。NeoForge 的 BreakEvent 发生于破坏之前，无法保证破坏成功，所以暂未公开 `block.break.after`。基岩在最后一个监听移除时解除 SAPI 订阅，Java 的加载器回调随模组存在，并仅向仍有订阅的运行时发送数据。`system.tick` 的计数从第一条订阅激活后的首个 tick 开始，全部取消后重新订阅会从 1 开始。
 
-玩家连接只表示连接进入服务器，不保证玩家实体已经可操作。方块破坏前监听提供不可变快照和同步的 `cancel()`，基岩在 before 回调中限制世界修改。网易 TS 运行时仍需接入。可运行的示例放在 [examples/events](../examples/events/src/main.mts)。
+玩家连接只表示连接进入服务器，不保证玩家实体已经可操作。方块破坏前监听提供不可变快照和同步的 `cancel()`，基岩在 before 回调中限制世界修改。网易 TS 运行时仍需接入。可运行的示例放在 [examples/runtime](../examples/runtime/src/main.mts)。

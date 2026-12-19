@@ -16,6 +16,8 @@
     "./block": "./sdk/block.mts",
     "./item": "./sdk/item.mts",
     "./recipe": "./sdk/recipe.mts",
+    "./loot": "./sdk/loot.mts",
+    "./multiblock": "./sdk/multiblock.mts",
     "./combat": "./sdk/combat.mts",
     "./attributes": "./sdk/attributes.mts",
     "./effects": "./sdk/effects.mts",
@@ -49,7 +51,7 @@
   "scripts": {
     "build": "node lib/cli.mts build --project examples/rules",
     "dev": "node lib/cli.mts watch --project examples/rules",
-    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items && tsc -p examples/items && tsc -p examples/entity-ai && tsc -p examples/tools && tsc -p examples/tools-data && node lib/cli.mts check --project examples/hud && node lib/cli.mts check --project examples/hud-rules && tsc -p examples/ranged-weapons && tsc -p examples/ranged-weapons-data && tsc -p examples/workshop-data && tsc -p examples/workshop && tsc -p examples/entity-visuals && tsc -p examples/status && tsc -p examples/status-data && tsc -p examples/compiler-backend",
+    "check": "tsc && tsc -p examples/block-machinery && tsc -p examples/blocks-items && tsc -p examples/compiler-backend && tsc -p examples/container-ui && tsc -p examples/custom-entity && tsc -p examples/dungeon && tsc -p examples/entity-visuals && tsc -p examples/hud && tsc -p examples/items && tsc -p examples/particles && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/status && node lib/cli.mts check --project examples/ui-data && tsc -p examples/winter-crossbows && tsc -p examples/workshop && tsc -p examples/workshop-data",
     "test": "npm run check && node --test test/*.test.mts",
     "preview": "node lib/cli.mts preview --project examples/rules",
     "test:plugins": "npm run plugins && node tools/test-agents.mjs",

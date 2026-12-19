@@ -85,11 +85,12 @@ events.block.break.before.subscribe((event) => {
 | **配方与工作台** | 合成、烹饪、切石、锻造和自定义工作台 | [配方 API](docs/recipes.md) |
 | **容器与库存** | 自定义库存、原生堆栈转移、交互与持久化 | [容器 API](docs/containers.md) |
 | **伤害与战斗** | 类型、抗性、暴击、主动伤害拦截与原生伤害信号 | [战斗 API](docs/combat.md) |
-| **远程武器** | 弓、弩、投掷物、弹射物注册、蓄力和命中事件 | [远程武器示例](examples/ranged-weapons/src/main.mts) · [API](docs/ranged-weapons.md) |
+| **远程武器** | 弓、弩、投掷物、弹射物注册、蓄力和命中事件 | [远程武器示例](examples/items/src/ranged-weapons.mts) · [API](docs/ranged-weapons.md) |
 | **装备与模型** | 四件套盔甲、副手饰品、穿戴与取下事件，共享 Blockbench 手持和盔甲模型 | [模型与装备](docs/items.md#装备) |
-| **自定义生物** | 原生 AI、生命值、状态机、定时转换、受伤和互动触发器、实例控制器 | [实体示例](examples/custom-entity/src/entities.mts) · [触发器示例](examples/entity-triggers/src/entities.mts) |
+| **自定义生物** | 原生 AI、动作、动画时间轴、受伤和交互回调 | [实体示例](examples/custom-entity/src/entities.mts) · [触发器示例](examples/custom-entity/src/listener.mts) |
 | **粒子特效** | TypeScript 表达式、类型化变量、贴图和 Snowstorm 导入 | [粒子示例](examples/particles/src/particles.mts) · [粒子 API](docs/particles.md) |
-| **游戏事件与逻辑** | 玩家进出、方块与物品交互、同步取消、定时器、命令和世界接口 | [事件示例](examples/events/src/main.mts) · [事件 API](docs/events.md) |
+| **玩家与实体运行时** | 原生装备槽、库存交换、经验、游戏模式、姿态、朝向与屏幕提示 | [玩家运行时](docs/player-runtime.md) |
+| **游戏事件与逻辑** | 玩家进出、方块与物品交互、同步取消、定时器、命令和世界接口 | [事件示例](examples/runtime/src/main.mts) · [事件 API](docs/events.md) |
 
 框架还提供 **VS Code 游戏调试**、保存后自动构建、离线模拟预览与运行时性能基准。所有接口都带有 TypeScript 类型声明，可直接在编辑器中获得补全和类型提示。
 
@@ -112,10 +113,8 @@ export const frostHelmet = defineItem({
     texture: "textures/armor/frost",
     geometry: "models/armor/frost_helmet.geo.json",
   },
-  events: {
-    onEquip({ player }) {
-      world.sendMessage(`${player.name} 穿上了冰霜头盔！`);
-    },
+  onEquip(self, player) {
+    world.sendMessage(`${player.name} 穿上了冰霜头盔！`);
   },
 });
 ```
@@ -130,7 +129,7 @@ node lib/cli.mts build --project examples/items
 
 进入对应游戏后，用 `/give @s winter_items:frost_helmet` 获得头盔。当前自定义模型适配范围及各端属性差异见 [物品行为与模型](docs/items.md)。
 
-HUD 支持统一 TS 布局与状态绑定、基岩 JSON UI、Java 原生 HUD 和 `@Preview` 实时预览，见 [HUD 指南](docs/hud.md) 与 [示例](examples/hud/src/overlay.mts)。
+HUD 支持统一 TS 布局与状态绑定、基岩 JSON UI、Java 原生 HUD 和 `Preview` 实时预览，见 [HUD 指南](docs/hud.md) 与 [示例](examples/hud/src/overlay.mts)。
 
 ## 快速开始
 
@@ -180,7 +179,7 @@ npm run preview -- 300
 
 | 你手边有… | 可以从这里开始 |
 | --- | --- |
-| 一个能进游戏的客户端 | 跑一次[冰霜装备示例](examples/items)或[事件示例](examples/events)，观察穿戴、模型渲染、消耗回调或方块保护。反馈时附上系统、游戏版本、加载器和实际结果。 |
+| 一个能进游戏的客户端 | 跑一次[冰霜装备示例](examples/items)或[事件示例](examples/runtime)，观察穿戴、模型渲染、消耗回调或方块保护。反馈时附上系统、游戏版本、加载器和实际结果。 |
 | 一个正在做的 Mod | 挑一段最想复用的玩法写成[小示例](examples/README.md)，把必须为某个平台单独写的部分标出来。 |
 | 一个想适配的版本 | 从[架构设计](docs/architecture.md)找到对应的平台实现，先接通一个事件，带上测试提交 [Pull Request](https://github.com/DEC-Development/Rimeweave/pulls)。 |
 
@@ -211,7 +210,7 @@ system.runInterval(() => {
 
 通过 `defineParticle(id, variables, definition)` 在任意由入口导入的 TypeScript 模块中声明粒子，并使用 `particles.spawn(effect, position, variables)` 播放。构建器自动发现声明，把类型化数值回调转换成公共表达式树，基岩后端生成 Molang，Java 后端直接生成原生客户端代码。变量映射仅传递数值。Snowstorm 导出的 JSON 仍可放入 `assets/particles/` 并使用标识符播放。支持范围与完整用法见 [粒子系统](docs/particles.md) 和 [类型化粒子示例](examples/particles/src/particles.mts)。网易 TS 运行时仍未接入。
 
-全局游戏事件按领域分组，例如 `events.player.join.subscribe(listener)`、`events.block.break.before.subscribe(listener)`。事件参数自动推导，返回函数可取消订阅；也可通过 `events.on(name, listener)` 按名称订阅。Fabric、NeoForge 和国际基岩已接线玩家进入与离开、方块破坏前、方块交互前、物品使用前及 tick。Fabric 和基岩还提供方块破坏后事件，基岩提供物品使用后事件。方块破坏前事件可同步调用 `event.cancel()`。参见 [事件 API](docs/events.md) 和 [事件示例](examples/events/src/main.mts)。
+全局游戏事件按领域分组，例如 `events.player.join.subscribe(listener)`、`events.block.break.before.subscribe(listener)`。事件参数自动推导，返回函数可取消订阅；也可通过 `events.on(name, listener)` 按名称订阅。Fabric、NeoForge 和国际基岩已接线玩家进入与离开、方块破坏前、方块交互前、物品使用前及 tick。Fabric 和基岩还提供方块破坏后事件，基岩提供物品使用后事件。方块破坏前事件可同步调用 `event.cancel()`。参见 [事件 API](docs/events.md) 和 [事件示例](examples/runtime/src/main.mts)。
 
 规则模式生成游戏命令，也支持数据化的内容定义和资源，四端产物仍待实机验证。选择网易目标构建运行时项目会报错。
 
@@ -231,9 +230,9 @@ V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU �
 </details>
 
 <details>
-<summary><strong>自定义实体、状态机与控制器（实验性）</strong></summary>
+<summary><strong>自定义实体、动作与动画（实验性）</strong></summary>
 
-在应用入口或入口导入的任意 TS 模块中调用 `defineEntity` 声明实体，构建器自动收集资源定义并接入运行时回调。原有 `entities` 配置仍兼容。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
+在应用入口或入口导入的任意 TS 模块中调用 `defineEntity` 声明实体，构建器自动收集资源定义并接入运行时回调。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
 
 ```ts
 import { defineEntity } from "@dec-development/rimeweave/entity";
@@ -251,15 +250,15 @@ export const snowFox = defineEntity({
 });
 ```
 
-框架生成服务端实体定义、生命值、碰撞和行为组件。共享 `client.geometry` 和 `client.texture` 同时用于 Java 原生骨骼渲染与基岩客户端声明，模型和贴图分别放在 `assets/models` 与 `assets/textures`。旧项目仍可显式选择 `java: { model: "pig" }`。首次构建会使用 Gradle 下载依赖。
+框架生成服务端实体定义、生命值、碰撞和行为组件。共享 `client.geometry` 和 `client.texture` 同时用于 Java 原生骨骼渲染与基岩客户端声明，模型和贴图分别放在 `assets/models` 与 `assets/textures`。首次构建会使用 Gradle 下载依赖。
 
-`client.animations` 引用共享动画剪辑，`client.controller` 可使用 TypeScript 条件定义待机、移动等视觉过渡。服务端 `stateMachine.states` 中的 `animation` 直接控制对应行为的视觉姿态和时间轴效果，模型挂点与材质层也在同一个实体声明中配置。两种 Java 加载器生成原生骨骼动画和材质渲染类，基岩后端生成原生动画控制器、几何挂点及材质资源。见 [实体模型与动画](docs/entity-visuals.md) 和 [Winter Sentinel 示例](examples/entity-visuals/src/main.mts)。旧的 `client.animate` 仍可用于导入既有资源。
+普通实体与 Boss 都可以使用 `actions` 和 `on`。例如 `on: { hurt: "casting" }` 让哨兵受击就施法，Boss 可以在 `hurt(entity, current)` 中按血量和当前动作选择硬直、转阶段或连招。动作统一控制 AI、动画、材质层和时间轴，`client.locomotion` 负责待机与行走。见 [实体动作与动画](docs/entity-visuals.md) 和 [共用施法动作的两个实体](examples/entity-visuals/src/main.mts)。
 
 在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。Fabric 的 QuickJS、V8 桥接和实体注册已在真实游戏中验证；基岩桥接尚待真实游戏验证。
 
-实体定义还可声明 `stateMachine`、`events` 和 `triggers`。事件的 `to` 和 `from` 定义原生转换，`run(entity)` 直接绑定 TS 代码；状态的 `after` 使用游戏计时器，`onEnter`、`onExit`、`onTick` 则执行脚本逻辑。实体声明所属模块被游戏脚本导入时会自动绑定回调。完整用法见 [自定义实体](examples/custom-entity/src/entities.mts) 和 [仅触发器绑定](examples/entity-triggers/src/entities.mts)。
+简单生物可以直接写 `on.interact(self)` 和 `on.hurt(self)`。存在命名动作时，回调可以返回下一个动作名。通过 `on.change(self, previous, current)` 观察游戏已应用的动作。见[受惊的霜灵](examples/custom-entity/src/entities.mts)和[直接响应交互的生物](examples/custom-entity/src/listener.mts)。
 
-需要实例私有数据时，可提供 `controller(entity)`，返回加载、tick、状态观察、原生事件和卸载的处理函数。也可通过 `entities.bind` 手动管理绑定；同一类型只允许一个绑定。`world.getEntities(typeId)` 查询已加载实例，实体的 `state` 读取原生状态，`triggerEvent(name)` 请求原生事件。状态应用时机由游戏决定，回调观察已应用的结果。新状态与触发器功能仍需在对应游戏中验证；网易统一状态机和代码绑定尚未实现。
+方块和物品同样把逻辑放在定义上。方块的 `onInteract(self, player)` 可以直接修改 `self.data`，`render(self)` 决定模型和亮度。物品的 `onUse(self, player)` 可以用 `player.raycast(20)` 瞄准，再用 `self.damage(1)` 消耗耐久。详见[方块与物品脚本](docs/blocks-items.md)。
 
 </details>
 

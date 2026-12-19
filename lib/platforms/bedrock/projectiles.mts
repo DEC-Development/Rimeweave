@@ -1,8 +1,16 @@
+import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
-import type { ItemDefinition } from "../../../sdk/item.mts";
+
 import type { Files } from "../../build/artifacts.mts";
-import { chargeTicks, maxUseTicks, projectileProfile } from "../../compiler/items/projectiles.mts";
+import {
+  ammunitionIds,
+  ammunitionIdentifier,
+  chargeTicks,
+  maxUseTicks,
+  projectileDamageStages,
+  projectileProfile,
+} from "../../compiler/items/projectiles.mts";
 
 /** Shared native projectile entities and billboard rendering for both Bedrock editions. */
 export function bedrockProjectileEntities(
@@ -50,6 +58,51 @@ export function bedrockProjectileEntities(
   for (const definition of plans) {
     const p = projectileProfile(definition),
       identifier = c.id + ":" + p.id;
+    const projectile = (damage: number) => ({
+      power: p.speed,
+      gravity: p.gravity,
+      uncertainty_base: 0,
+      uncertainty_multiplier: 0,
+      ...(p.igniteTicks ? { catch_fire: true, on_fire_time: p.igniteTicks / 20 } : {}),
+      on_hit: {
+        impact_damage: {
+          damage,
+          knockback: true,
+          semi_random_diff_damage: false,
+          destroy_on_hit: false,
+          ...(p.igniteTicks ? { catch_fire: true } : {}),
+        },
+        remove_on_hit: {},
+      },
+    });
+    const timer = (seconds: number, event: string) => ({
+      looping: false,
+      time: seconds,
+      time_down_event: { event, target: "self" },
+    });
+    const groups: Record<string, object> = { rw_expired: { "minecraft:instant_despawn": {} } };
+    const events: Record<string, object> = {
+      rw_expire: { add: { component_groups: ["rw_expired"] } },
+    };
+    if (p.damageGrowth) {
+      const damages = projectileDamageStages(p),
+        interval = (p.damageGrowth.intervalTicks ?? 1) / 20;
+      for (const [index, damage] of damages.entries()) {
+        const group = "rw_flight_" + index,
+          final = index === damages.length - 1;
+        groups[group] = {
+          "minecraft:projectile": projectile(damage),
+          "minecraft:timer": timer(
+            final ? 60 - index * interval : interval,
+            final ? "rw_expire" : "rw_grow_" + (index + 1),
+          ),
+        };
+        events[index === 0 ? "minecraft:entity_spawned" : "rw_grow_" + index] = {
+          ...(index ? { remove: { component_groups: ["rw_flight_" + (index - 1)] } } : {}),
+          add: { component_groups: [group] },
+        };
+      }
+    }
     json(`${bp}/entities/${p.id}.json`, {
       format_version: netease ? "1.16.0" : "1.21.50",
       "minecraft:entity": {
@@ -62,29 +115,11 @@ export function bedrockProjectileEntities(
         components: {
           "minecraft:collision_box": { width: 0.25, height: 0.25 },
           "minecraft:physics": {},
-          "minecraft:projectile": {
-            power: p.speed,
-            gravity: p.gravity,
-            uncertainty_base: 0,
-            uncertainty_multiplier: 0,
-            on_hit: {
-              impact_damage: {
-                damage: p.damage,
-                knockback: true,
-                semi_random_diff_damage: false,
-                destroy_on_hit: false,
-              },
-              remove_on_hit: {},
-            },
-          },
-          "minecraft:timer": {
-            looping: false,
-            time: 60,
-            time_down_event: { event: "rw_expire", target: "self" },
-          },
+          "minecraft:projectile": projectile(p.damage),
+          "minecraft:timer": timer(60, "rw_expire"),
         },
-        events: { rw_expire: { add: { component_groups: ["rw_expired"] } } },
-        component_groups: { rw_expired: { "minecraft:instant_despawn": {} } },
+        events,
+        component_groups: groups,
       },
     });
     json(`${rp}/entity/${p.id}.entity.json`, {
@@ -106,7 +141,7 @@ export function bedrockProjectileEntities(
 
 export function bedrockRangedComponents(
   c: Config,
-  item: ItemDefinition,
+  item: ItemPlan,
   components: Record<string, unknown>,
 ) {
   if (item.projectile)
@@ -114,19 +149,22 @@ export function bedrockRangedComponents(
   const ticks = chargeTicks(item);
   if (item.ranged) {
     components["minecraft:shooter"] = {
-      ammunition: [
-        {
-          item: c.id + ":" + item.ranged.ammunition,
-          use_offhand: true,
-          search_inventory: true,
-          use_in_creative: true,
-        },
-      ],
+      ammunition: ammunitionIds(item).map((id) => ({
+        item: ammunitionIdentifier(c.id, id),
+        use_offhand: true,
+        search_inventory: true,
+        use_in_creative: true,
+      })),
       max_draw_duration: ticks / 20,
       scale_power_by_draw_duration: item.ranged.kind === "bow",
       charge_on_draw: item.ranged.kind === "crossbow",
     };
-    components["minecraft:enchantable"] = { slot: item.ranged.kind, value: 1 };
+    components["minecraft:enchantable"] = {
+      slot: item.ranged.kind,
+      value: item.ranged.enchantability ?? 1,
+    };
+    const tags = (components["minecraft:tags"] as { tags: string[] } | undefined)?.tags ?? [];
+    components["minecraft:tags"] = { tags: [...new Set([...tags, item.ranged.kind])] };
   }
   if (item.throwable)
     components["minecraft:throwable"] = {

@@ -32,6 +32,7 @@ export type HudNode<S extends HudState = HudState> = HudStyle<S> &
         readonly children: readonly HudNode<S>[];
         readonly gap?: number;
         readonly padding?: number;
+        readonly offset?: readonly [number, number];
         readonly background?: Color;
       }
     | {
@@ -94,13 +95,15 @@ export interface HudAPI {
   hide(player: { readonly id: string }): void;
 }
 
-/** Compile-time annotation for previewing a UI function. Legacy class previews are also accepted. */
-export function Preview<S extends HudState>(_component: (state: Readonly<S>) => HudNode): void;
+/** Mark a UI function for preview while preserving its original function type. */
+export function Preview<Render extends (state: never) => HudNode>(component: Render): Render;
 export function Preview<S extends HudState>(
   _target: { readonly hud: HudDefinition<S> },
   _context: ClassDecoratorContext,
 ): void;
-export function Preview(_target: unknown, _context?: ClassDecoratorContext): void {}
+export function Preview(target: unknown, context?: ClassDecoratorContext): unknown {
+  return context === undefined ? target : undefined;
+}
 
 export interface LayoutOptions {
   readonly width?: number;
@@ -144,6 +147,10 @@ export function Row(children: readonly Component[], options?: LayoutOptions): Co
 }
 export function Stack(children: readonly Component[], options?: LayoutOptions): Component {
   return container("stack", children, options);
+}
+/** Place a component relative to its parent's top left, preserving its measured extent. */
+export function At(x: number, y: number, child: Component): Component {
+  return { kind: "stack", offset: [x, y], children: [child], width: x + child.width, height: y + child.height };
 }
 export interface TextOptions {
   readonly width?: number;

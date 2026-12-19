@@ -1,3 +1,4 @@
+import { signal, projectileSignals } from "./bedrock-signals.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,14 +12,15 @@ import { javaContentResources, javaContentSources } from "../lib/platforms/java/
 import { build } from "../lib/build/build.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
-const runtimeRoot = resolve("examples/tools");
-const dataRoot = resolve("examples/tools-data");
+const runtimeRoot = resolve("examples/items");
+const dataRoot = resolve("examples/workshop-data");
 test("tool declarations generate real Java tier registrations, item tags and explicit repair materials", async () => {
   const c = config(runtimeRoot),
     content = validateContent(c, await discoverDeclarations(c));
-  const [pick, sword, axe, shovel, hoe] = content.items;
+  const tools = content.items.filter(item => item.tool);
+  const [pick, sword, axe, shovel, hoe] = tools;
   assert.deepEqual(
-    content.items.slice(0, 5).map((item) => toolProfile(item)!.kind),
+    tools.map((item) => toolProfile(item)!.kind),
     ["pickaxe", "sword", "axe", "shovel", "hoe"],
   );
   assert.equal(toolProfile(axe)!.durability, 250);
@@ -29,8 +31,8 @@ test("tool declarations generate real Java tier registrations, item tags and exp
     const native = sources["ContentInit.java"];
     for (const name of ["Pickaxe", "Sword", "Axe", "Shovel", "Hoe"])
       assert.ok(native.includes("extends " + name + "Item"));
-    assert.match(native, /DiggerItem\.createAttributes\(TIER_0,4f,/);
-    assert.match(native, /SwordItem\.createAttributes\(TIER_1,8,/);
+    assert.match(native, /DiggerItem\.createAttributes\(TIER_\d+,4f,/);
+    assert.match(native, /SwordItem\.createAttributes\(TIER_\d+,8,/);
     assert.match(native, /getSpeed\(\)\{return 9f;\}/);
     assert.match(native, /minecraft:iron_ingot/);
     assert.match(
@@ -46,10 +48,10 @@ test("tool declarations generate real Java tier registrations, item tags and exp
   const resources: Files = {};
   javaContentResources(c, content, resources);
   assert.deepEqual(JSON.parse(String(resources["data/minecraft/tags/item/pickaxes.json"])).values, [
-    "winter_tools:frost_pickaxe",
+    "winter_items:frost_pickaxe",
   ]);
   assert.equal(
-    JSON.parse(String(resources["assets/winter_tools/models/item/frost_sword.json"])).parent,
+    JSON.parse(String(resources["assets/winter_items/models/item/frost_sword.json"])).parent,
     "minecraft:item/handheld",
   );
   assert.throws(
@@ -81,7 +83,7 @@ test("rules-mode tools build NetEase native definitions and Bedrock managed wear
   const [cn] = await build(dataRoot, "netease", false);
   const files = unzipSync(readFileSync(cn));
   const pick = JSON.parse(
-    strFromU8(files["behavior_pack/netease_items_beh/winter_tools_data_frost_pickaxe.json"]),
+    strFromU8(files["behavior_pack/netease_items_beh/winter_workshop_data_frost_pickaxe.json"]),
   )["minecraft:item"];
   assert.equal(pick.description.custom_item_type, "weapon");
   assert.deepEqual(pick.components["netease:weapon"], {
@@ -94,15 +96,15 @@ test("rules-mode tools build NetEase native definitions and Bedrock managed wear
   assert.equal(pick.components["minecraft:max_damage"], 400);
   const [be] = await build(dataRoot, "bedrock", false);
   const pack = unzipSync(readFileSync(be));
-  const script = strFromU8(pack["winter_tools_data_BP/scripts/main.js"]);
+  const script = strFromU8(pack["winter_workshop_data_BP/scripts/main.js"]);
   assert.match(script, /installToolWear\(world,\[/);
-  assert.match(script, /winter_tools_data:rw_wear_frost_pickaxe/);
+  assert.match(script, /winter_workshop_data:rw_wear_frost_pickaxe/);
 });
 
 test("Bedrock tool runtime applies actual wear once, cancels mining and repairs the held stack", async () => {
   const [artifact] = await build(runtimeRoot, "bedrock", false);
   const files = unzipSync(readFileSync(artifact)),
-    bp = "winter_tools_BP/";
+    bp = "winter_items_BP/";
   const def = (id: string) =>
     JSON.parse(strFromU8(files[bp + "items/" + id + ".json"]))["minecraft:item"].components;
   assert.equal(def("frost_pickaxe")["minecraft:damage"].value, 4);
@@ -113,18 +115,6 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
   ]);
   assert.equal(def("frost_axe")["minecraft:durability"].max_durability, 250);
   type Handler = (event: any) => void;
-  const signal = () => ({
-    listeners: new Set<Handler>(),
-    subscribe(fn: Handler) {
-      this.listeners.add(fn);
-    },
-    unsubscribe(fn: Handler) {
-      this.listeners.delete(fn);
-    },
-    fire(e: any) {
-      for (const fn of this.listeners) fn(e);
-    },
-  });
   const init = signal(),
     beforeBreak = signal(),
     registered = new Map<string, Record<string, Handler>>();
@@ -136,7 +126,7 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
   function stack(id: string, max: number, damage: number) {
     const durability = { maxDurability: max, damage, getDamageChance: (_level: number) => chance };
     return {
-      typeId: "winter_tools:" + id,
+      typeId: "winter_items:" + id,
       amount: 1,
       durability,
       getComponent(name: string) {
@@ -162,6 +152,7 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
     getGameMode: () => gameMode,
     playSound: (name: string) => sounds.push(name),
     getComponent: () => ({
+      getEquipment: (hand: keyof typeof hands) => hands[hand],
       getEquipmentSlot: (hand: keyof typeof hands) => ({
         getItem: () => hands[hand],
         setItem: (value: typeof pick | undefined) => {
@@ -172,6 +163,7 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
   };
   const mock = {
     world: {
+      afterEvents: projectileSignals(),
       beforeEvents: { worldInitialize: init, playerBreakBlock: beforeBreak },
       getAllPlayers: () => [player],
       sendMessage: (s: string) => messages.push(s),
@@ -203,8 +195,8 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
           registered.set(id, callbacks),
       },
     });
-    const wear = registered.get("winter_tools:rw_wear_frost_pickaxe")!,
-      callbacks = registered.get("winter_tools:rw_item_frost_pickaxe")!;
+    const wear = registered.get("winter_items:rw_wear_frost_pickaxe")!,
+      callbacks = registered.get("winter_items:rw_item_frost_pickaxe")!;
     assert.ok(wear && callbacks);
     const block = {
       typeId: "minecraft:stone",
@@ -247,14 +239,14 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
     assert.equal(pick.durability.damage, 13);
     hands.Offhand = pick;
     hands.Mainhand = wand;
-    registered.get("winter_tools:rw_item_repair_wand")!.onUse({ source: player, itemStack: wand });
+    registered.get("winter_items:rw_item_repair_wand")!.onUse({ source: player, itemStack: wand });
     for (const tick of timers) tick(); // repair happens in queued use callback
     assert.equal(pick.durability.damage, 0);
     for (const tick of timers) tick();
     assert.ok(messages.includes("Restored 13 durability"));
     assert.ok(messages.includes("Pickaxe repaired: 400"));
     hands.Mainhand = sword;
-    const swordWear = registered.get("winter_tools:rw_wear_frost_sword")!;
+    const swordWear = registered.get("winter_items:rw_wear_frost_sword")!;
     swordWear.onHitEntity({ ...hit, itemStack: sword });
     assert.equal(sword.durability.damage, 1);
     hands.Mainhand = pick;

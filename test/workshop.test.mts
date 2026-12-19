@@ -117,9 +117,7 @@ test("Bedrock and NetEase packages contain registered recipes, custom containers
       ),
     );
     if (target === "bedrock") {
-      const entity = obj(bp + "entities/rw_storage_frost_storage.json")["minecraft:entity"]
-        .components;
-      assert.equal(entity["minecraft:inventory"].inventory_size, 27);
+      assert.equal(files[bp + "entities/rw_storage_frost_storage.json"], undefined);
       const block = obj(bp + "blocks/frost_table.json")["minecraft:block"].components;
       assert.equal(
         block["minecraft:crafting_table"].crafting_tags[0],
@@ -240,157 +238,131 @@ test("block inventory handles preserve native transfer and validate slots", () =
   assert.equal(block.transferTo(0, block), 0);
 });
 
-import { bedrockStorageSource, storagePlans } from "../lib/platforms/bedrock/storage.mts";
-test("generated Bedrock container uses persistent native stacks and drops them once on destruction", async () => {
-  const c = config(dataRoot),
-    plans = storagePlans(c, validateContent(c, await discoverDeclarations(c)));
+import { storagePlans } from "../lib/platforms/bedrock/storage.mts";
+import { bedrockStorageSource } from "../lib/platforms/bedrock/legacy-storage.mts";
+test("legacy structure-backed container preserves native stacks, reloads, and drops once", async () => {
+  const c = config(dataRoot);
+  const plans = storagePlans(c, validateContent(c, await discoverDeclarations(c)));
   const plan = plans[0];
-  type Stack = { typeId: string; amount: number; custom?: string };
-  class NativeInventory {
+  class Stack {
+    typeId: string;
+    amount: number;
+    custom: string;
+    constructor(typeId: string, amount: number, custom = "") { this.typeId = typeId; this.amount = amount; this.custom = custom; }
+    readonly maxAmount = 64;
+    clone() { return new Stack(this.typeId, this.amount, this.custom); }
+    isStackableWith(other: Stack) { return this.typeId === other.typeId && this.custom === other.custom; }
+  }
+  class Inventory {
     slots: (Stack | undefined)[];
     readonly size: number;
-    constructor(size: number) {
-      this.size = size;
-      this.slots = Array.from({ length: size });
-    }
-    getItem(index: number) {
-      return this.slots[index];
-    }
-    setItem(index: number, value?: Stack) {
-      this.slots[index] = value;
-    }
-    transferItem(index: number, target: NativeInventory) {
-      const stack = this.getItem(index);
-      const empty = target.slots.findIndex((value) => !value);
-      if (stack && empty >= 0) {
-        target.setItem(empty, stack);
-        this.setItem(index);
-        return undefined;
-      }
-      return stack;
-    }
-    swapItems(index: number, other: number, target: NativeInventory) {
-      const before = this.getItem(index);
-      this.setItem(index, target.getItem(other));
-      target.setItem(other, before);
-    }
+    constructor(size: number) { this.size = size; this.slots = Array(size).fill(undefined); }
+    getItem(slot: number) { return this.slots[slot]?.clone(); }
+    setItem(slot: number, item?: Stack) { this.slots[slot] = item?.clone(); }
+    clearAll() { this.slots.fill(undefined); }
   }
-  const dropped: Stack[] = [],
-    entities: any[] = [],
-    scheduled: Promise<unknown>[] = [],
-    ticks: (() => void)[] = [],
-    components = new Map<string, any>();
-  let init: (event: any) => void = () => {},
-    present = true;
+  const props = new Map<string, string>(), pages = new Map<string, (Stack | undefined)[]>(), components = new Map<string, any>();
+  const dropped: Stack[] = [], scheduled: Promise<unknown>[] = [];
+  let init: (event: any) => void = () => {};
+  let blockType = plan.block, barrel = new Inventory(27);
   const location = { x: 10, y: 64, z: 5 };
-  const dimension: any = {
-    id: "minecraft:overworld",
-    getBlock: () => (present ? block : { typeId: "minecraft:air" }),
-    getEntities: ({ type }: { type: string }) =>
-      entities.filter((e) => e.isValid() && e.typeId === type),
-    spawnItem: (stack: Stack) => {
-      dropped.push(stack);
-      return {
-        remove() {
-          dropped.pop();
-        },
-      };
-    },
-    spawnEntity: (typeId: string, pos: any) => {
-      const inventory = new NativeInventory(plan.size);
-      let alive = true;
-      const e = {
-        typeId,
-        dimension,
-        location: pos,
-        isValid: () => alive,
-        remove() {
-          alive = false;
-        },
-        getComponent: () => ({ container: inventory }),
-      };
-      entities.push(e);
-      return e;
-    },
+  const block = {
+    get typeId() { return blockType; },
+    get permutation() { return blockType; },
+    get dimension() { return dimension; }, location,
+    setType(type: string) { blockType = type; barrel = new Inventory(27); },
+    setPermutation(type: string) { blockType = type; },
+    getComponent() { return blockType === "minecraft:barrel" ? { container: barrel } : undefined; },
   };
-  const block = { typeId: plan.block, dimension, location };
+  const dimension = {
+    id: "minecraft:overworld", getBlock: () => block,
+    spawnItem(item: Stack) { dropped.push(item.clone()); return { remove() { dropped.pop(); } }; },
+  };
   const world = {
-    beforeEvents: {
-      worldInitialize: {
-        subscribe(fn: (event: any) => void) {
-          init = fn;
-        },
-      },
-    },
-    getDimension: (name: string) => (name === "overworld" ? dimension : { getEntities: () => [] }),
-  };
-  const system = {
-    run(fn: () => Promise<unknown>) {
-      scheduled.push(fn());
-    },
-    runInterval(fn: () => void) {
-      ticks.push(fn);
+    beforeEvents: { worldInitialize: { subscribe(fn: typeof init) { init = fn; } } },
+    afterEvents: {},
+    getDynamicProperty: (key: string) => props.get(key),
+    setDynamicProperty(key: string, value?: string) { if(value===undefined)props.delete(key);else props.set(key,value); },
+    structureManager: {
+      createFromWorld(name: string) { pages.set(name,barrel.slots.map(item=>item?.clone())); },
+      place(name:string) { block.setType("minecraft:barrel");barrel.slots=pages.get(name)!.map(item=>item?.clone()); },
+      delete(name:string) { pages.delete(name); },
     },
   };
-  let selections: (number | undefined)[] = [];
+  const system = { currentTick: 1, run(fn: ()=>Promise<unknown>) { scheduled.push(fn()); } };
+  let selections: (number|undefined)[] = [];
   class Form {
-    title() {
-      return this;
-    }
-    body() {
-      return this;
-    }
-    button() {
-      return this;
-    }
-    async show() {
-      const selection = selections.shift();
-      return { selection, canceled: selection === undefined };
-    }
+    title() { return this; } body() { return this; } button() { return this; }
+    async show() { const selection=selections.shift();return { selection,canceled:selection===undefined }; }
   }
-  const install = new Function(bedrockStorageSource + "\nreturn installStorage;")() as Function;
-  const get = install(world, system, plans, Form);
-  init({
-    blockComponentRegistry: {
-      registerCustomComponent: (id: string, callbacks: any) => components.set(id, callbacks),
-    },
-  });
-  const component = components.get(plan.component),
-    playerInventory = new NativeInventory(36),
-    player = {
-      id: "p",
-      dimension,
-      location,
-      selectedSlotIndex: 0,
-      getComponent: () => ({ container: playerInventory }),
-    };
-  component.onPlace({ block });
-  component.onPlace({ block });
-  assert.equal(entities.length, 1);
-  const original = { typeId: "minecraft:iron_pickaxe", amount: 1, custom: "native enchantment" };
-  playerInventory.setItem(0, original);
-  selections = [0, undefined];
-  component.onPlayerInteract({ block, player });
+  const install = new Function("StructureSaveMode", bedrockStorageSource + "\nreturn installStorage;")({World: "World"});
+  const get = install(world,system,plans,Form);
+  init({ blockComponentRegistry: { registerCustomComponent: (id:string,callbacks:any)=>components.set(id,callbacks) } });
+  const component=components.get(plan.component), personal=new Inventory(36);
+  const player={id:"p",name:"Player",dimension,location,getComponent:()=>({container:personal})};
+  const original=new Stack("minecraft:iron_pickaxe",1,"native enchantment");
+  personal.setItem(0,original);
+  selections=[plan.size,undefined];
+  component.onPlayerInteract({block,player});
   await scheduled.shift();
-  assert.equal(playerInventory.getItem(0), undefined);
-  assert.deepEqual(get(dimension, location).getItem(0), original);
-  const reloaded = install(world, system, plans, Form);
-  assert.deepEqual(reloaded(dimension, location).getItem(0), original);
-  assert.equal(entities.length, 1);
-  selections = [1, undefined];
-  component.onPlayerInteract({ block, player });
-  await scheduled.shift();
-  assert.deepEqual(playerInventory.getItem(0), original);
-  selections = [0, undefined];
-  component.onPlayerInteract({ block, player });
-  await scheduled.shift();
-  present = false;
-  component.onPlayerDestroy({ block });
-  ticks.forEach((tick) => tick());
-  assert.deepEqual(dropped, [original]);
-  assert.equal(entities[0].isValid(), false);
-});
+  assert.equal(personal.getItem(0),undefined);
+  assert.deepEqual(get(dimension,location).getItem(0),original);
+  assert.equal(blockType,plan.block);
+  assert.equal(pages.size,1);
+  const reloaded=install(world,system,plans,Form);
+  assert.deepEqual(reloaded(dimension,location).getItem(0),original);
+  selections=[0,undefined];component.onPlayerInteract({block,player});await scheduled.shift();
+  assert.deepEqual(personal.getItem(0),original);
+  selections=[plan.size,undefined];component.onPlayerInteract({block,player});await scheduled.shift();
+  blockType="minecraft:air";
+  component.onPlayerDestroy({block});
+  component.onPlayerDestroy({block});
+  assert.deepEqual(dropped,[original]);assert.equal(pages.size,0);assert.equal(blockType,"minecraft:air");
 
+  const gridConfig=config(resolve("examples/container-ui"));
+  const gridPlan=storagePlans(gridConfig,validateContent(gridConfig,await discoverDeclarations(gridConfig)))
+    .find(value=>value.block==="winter_container:expedition_cache")!;
+  blockType=gridPlan.block;
+  const resolveGrid=install(world,system,[gridPlan],Form);
+  init({blockComponentRegistry:{registerCustomComponent:(id:string,callbacks:any)=>components.set(id,callbacks)}});
+  const grid=resolveGrid(dimension,location);
+  const click=async (...buttons:number[])=>{
+    selections=[...buttons,undefined];
+    components.get(gridPlan.component).onPlayerInteract({block,player});
+    await scheduled.shift();
+  };
+  const iron=(n:number)=>new Stack("minecraft:iron_ingot",n,"custom name");
+  personal.setItem(0,iron(11));
+  await click(72,28); // Closing with half selected does not remove anything.
+  assert.deepEqual(personal.getItem(0),iron(11));
+  assert.equal(pages.size,0);
+  await click(72,28,3); // Odd stacks round up when taking half.
+  assert.deepEqual(personal.getItem(0),iron(5));
+  assert.deepEqual(grid.getItem(3),iron(6));
+  await click(3,27,4,5,6); // Place one across multiple slots.
+  assert.deepEqual(grid.getItem(3),iron(3));
+  for(const index of [4,5,6])assert.deepEqual(grid.getItem(index),iron(1));
+  await click(3,30,36);
+  assert.deepEqual(personal.getItem(9),iron(2));
+  personal.setItem(1,iron(63));
+  await click(72,73,10); // Fill to 64 then place the overflow.
+  assert.deepEqual(personal.getItem(1),iron(64));
+  assert.deepEqual(grid.getItem(10),iron(4));
+  personal.setItem(2,original);
+  await click(74,10);
+  assert.deepEqual(personal.getItem(2),iron(4));
+  assert.deepEqual(grid.getItem(10),original);
+  await click(74,28,10);
+  assert.deepEqual(grid.getItem(10),original);
+  assert.deepEqual(personal.getItem(2),iron(4));
+  const savePage=world.structureManager.createFromWorld;
+  world.structureManager.createFromWorld=()=>{throw Error("structure unavailable");};
+  await click(74,20);
+  world.structureManager.createFromWorld=savePage;
+  assert.deepEqual(personal.getItem(2),iron(4));
+  assert.equal(grid.getItem(20),undefined);
+  assert.deepEqual(install(world,system,[gridPlan],Form)(dimension,location).getItem(10),original);
+});
 test("bundled Bedrock combat reaches native applyDamage and cancels before the target is touched", async () => {
   const [artifact] = await build(runtimeRoot, "bedrock", false),
     files = unzipSync(readFileSync(artifact));
@@ -456,7 +428,7 @@ test("bundled Bedrock combat reaches native applyDamage and cancels before the t
     const native =
       "data:text/javascript;base64," +
       Buffer.from(
-        "export const world=globalThis.__workshopNative.world;export const system=globalThis.__workshopNative.system;export class MolangVariableMap{};export class ItemStack{};export class BlockPermutation{}",
+        "export const world=globalThis.__workshopNative.world;export const system=globalThis.__workshopNative.system;export class MolangVariableMap{};export class ItemStack{};export class BlockPermutation{};export const StructureSaveMode={World:'World'}",
       ).toString("base64");
     const ui =
       "data:text/javascript;base64," +

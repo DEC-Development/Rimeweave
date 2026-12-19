@@ -1,6 +1,6 @@
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { AnimationEffect, EntityMaterial } from "../../../sdk/entity-visuals.mts";
 import {
   hasTypedVisuals,
@@ -20,7 +20,7 @@ import {
 /** Compile the entity's visual definition to the resource pack's native controllers. */
 export function bedrockEntityVisuals(
   c: Config,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   files: Files,
   prefix: string,
   particleDefinitions: ParticleDocument[] = [],

@@ -1,3 +1,4 @@
+import type { BlockPlan } from "../../sdk/content-plan.mts";
 import { nativeAttributes } from "../../sdk/attributes.mts";
 import type { Plugin } from "esbuild";
 
@@ -7,7 +8,7 @@ const statusDeclarations = {
   enchantments: "defineEnchantment",
 } as const;
 
-function declarationSource(path: string) {
+function declarationSource(path: string, views: string) {
   if (Object.hasOwn(statusDeclarations, path)) {
     const method = statusDeclarations[path as keyof typeof statusDeclarations];
     return `import {__status} from "@dec-development/rimeweave/runtime";
@@ -17,10 +18,13 @@ ${path === "attributes" ? "export const nativeAttributes=" + JSON.stringify(nati
   if (path === "combat")
     return 'import {combat} from "@dec-development/rimeweave/runtime";export function defineDamageType(definition){combat.register(definition);return definition;}';
   if (path === "block")
-    return 'import {__content} from "@dec-development/rimeweave/runtime";export function defineBlock(definition){__content.block(definition);return definition;}';
-  return `import {__content, world, effects} from "@dec-development/rimeweave/runtime";
-export function defineItem(definition){
-  if(!definition.food?.effects?.length){__content.item(definition);return definition;}
+    return `import {__content,__scripts} from "@dec-development/rimeweave/runtime";
+const views=${views};
+export function defineBlock(definition){__content.block(__scripts.block(definition,views[definition.id]));return definition;}`;
+  return `import {__content, __scripts, world, effects} from "@dec-development/rimeweave/runtime";
+export function defineItem(input){
+  const definition=__scripts.item(input);
+  if(!definition.food?.effects?.length){__content.item(definition);return input;}
   const original=definition.events?.onConsume;
   __content.item({...definition,events:{...definition.events,onConsume(event){
     const entity=world.getEntity(event.player.id);
@@ -29,13 +33,28 @@ export function defineItem(definition){
     }
     return original?.(event);
   }}});
-  return definition;
+  return input;
 }
-export function defineProjectile(definition){__content.projectile(definition);return definition;}`;
+export function defineProjectile(definition){__content.projectile(__scripts.projectile(definition));return definition;}`;
 }
 
 /** The declaration API binds its callbacks when the real game loads the script. */
-export function contentEntry(root: string): Plugin {
+export function contentEntry(root: string, blocks: BlockPlan[]): Plugin {
+  const views = JSON.stringify(
+    Object.fromEntries(
+      blocks
+        .filter((b) => b.states?.rw_view)
+        .map((block) => [
+          block.id,
+          block.states!.rw_view.map((name) => {
+            const { when, ...view } = block.variants?.find((v) => v.when.rw_view === name) ?? {
+              when: {},
+            };
+            return view;
+          }),
+        ]),
+    ),
+  );
   return {
     name: "rimeweave-content-bindings",
     setup(builder) {
@@ -50,7 +69,7 @@ export function contentEntry(root: string): Plugin {
         }),
       );
       builder.onLoad({ filter: /.*/, namespace: "rimeweave-content" }, (args) => ({
-        contents: declarationSource(args.path),
+        contents: declarationSource(args.path, views),
         resolveDir: root,
         loader: "js",
       }));

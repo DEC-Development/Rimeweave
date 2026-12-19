@@ -1,8 +1,12 @@
+import type { BlockPlan } from "../../../sdk/content-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-import type { BlockDefinition } from "../../../sdk/block.mts";
+
 import type { ContentDefinitions } from "../../compiler/content.mts";
-import { containerMarker, containerScreenLayout } from "../../compiler/ui/container.mts";
+import { containerFrame, containerScreenLayout, isStandardContainerScreen } from "../../compiler/ui/container.mts";
+import { progressSteps } from "../../../sdk/ui/layout.mts";
+import { amountControls, bedrockContainerTitle, legacyFormCells } from "./storage.mts";
+import { nativeBlockEntities, observableFormsVersion } from "./version.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
 import { bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
 
@@ -15,7 +19,7 @@ const at = (x: number, y: number) => ({
 /** A native slot collection with visual decoration drawn behind the interactive cells. */
 export function containerArea(
   c: Config,
-  block: BlockDefinition,
+  block: BlockPlan,
   collection: string,
   namespace: string,
   name: string,
@@ -23,9 +27,52 @@ export function containerArea(
   rp: string,
   definitions: Record<string, JsonControl>,
   pocket = false,
+  form = false,
 ): JsonControl {
   const layout = containerScreenLayout(block);
-  const decorations = layout.decoration.map((node, index) => {
+  function textureFor(color: `#${string}`) {
+    const texture = `textures/rimeweave/container/${c.id}/${color.slice(1).toLowerCase()}`;
+    files[rp + "/" + texture + ".png"] ??= solidTexture(color);
+    return texture;
+  }
+  const start = form ? legacyFormCells(block)!.length : 0;
+  const decorations = form && layout.live ? layout.live.primitives.map((node, index) => {
+    const size = [node.width, node.height];
+    const bindings = (condition = "(not (#form_button_text = ' '))") => [
+      formBinding("#form_button_text"),
+      { binding_type: "view", source_property_name: condition, target_property_name: "#visible" },
+    ];
+    const controls: JsonControl[] = [];
+    if (node.kind === "text") {
+      const hex = node.color.slice(1);
+      controls.push({ label: {
+        type: "label", size, text: "#form_button_text", localize: false, shadow: node.shadow,
+        text_alignment: node.align, bindings: bindings(),
+        color: [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255),
+        alpha: hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1,
+      } });
+    } else {
+      const base = { type: "image", ...at(0, 0), keep_ratio: false, fill: true };
+      const texture = node.kind === "image" ? node.texture.slice(0, -4)
+        : textureFor(node.kind === "progress" ? node.background : node.color);
+      controls.push({ base: { ...base, size, texture, bindings: bindings() } });
+      if (node.kind === "progress") {
+        for (let level = 1; level <= progressSteps; level++) {
+          const width = Math.round(node.width * level / progressSteps);
+          if (width) controls.push({ ["fill_" + level]: {
+            ...base, layer: 1, size: [width, node.height], texture: textureFor(node.color),
+            bindings: bindings("(#form_button_text = '" + level + "')"),
+          } });
+        }
+      }
+    }
+    // Like the inventory rows, only a child of a collection owns collection_index.
+    return { ["display_" + index]: {
+      type: "stack_panel", orientation: "horizontal", collection_name: formCollection,
+      ...at(node.x, node.y), size, layer: index + 1,
+      controls: [{ value: { type: "panel", collection_index: start + index, size, controls } }],
+    } };
+  }) : layout.decoration.map((node, index) => {
     const base = { ...at(node.x, node.y), size: [node.width, node.height], layer: index + 1 };
     if (node.kind === "text") {
       const hex = node.color.slice(1);
@@ -45,14 +92,13 @@ export function containerArea(
     let texture: string;
     if (node.kind === "image") texture = node.texture.slice(0, -4);
     else {
-      texture = `textures/rimeweave/container/${c.id}/${node.color.slice(1).toLowerCase()}`;
-      files[rp + "/" + texture + ".png"] = solidTexture(node.color);
+      texture = textureFor(node.color);
     }
     return {
       ["decoration_" + index]: { type: "image", ...base, texture, keep_ratio: false, fill: true },
     };
   });
-  const slots = layout.slots.map((slot) => ({
+  const slots = form ? [] : layout.slots.map((slot) => ({
     [`slot_${slot.index}@common.${pocket ? "pocket_ui_container_item" : "container_item"}`]: {
       ...at(slot.x, slot.y),
       size: [18, 18],
@@ -64,7 +110,7 @@ export function containerArea(
   return {
     type: "panel",
     size: [layout.width, layout.height],
-    collection_name: collection,
+    ...(form?{}:{collection_name: collection}),
     controls: [
       {
         decoration: {
@@ -80,6 +126,140 @@ export function containerArea(
   };
 }
 
+const formCollection = "form_buttons";
+const formBinding = (name:string) => ({binding_name:name,binding_type:"collection",binding_collection_name:formCollection});
+const formDetails = () => ({binding_type:"collection_details",binding_collection_name:formCollection});
+/** Form collection buttons use the same click protocol as community Chest-UI.
+ * The authored slot positions and decoration are compiled separately from the inventory data.
+ */
+function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files){
+  const blocks=content.blocks.filter(b=>b.container?.screen && !nativeBlockEntities(c) && !(b.container.screen.render && observableFormsVersion(c)));
+  if(!blocks.length)return;
+  const rp=c.id+"_RP",namespace="server_form";
+  const ui:Record<string,JsonControl|string>={namespace};
+  const title=(b:BlockPlan)=>bedrockContainerTitle(c.id,b.id,b.container!.title??b.displayName??b.id);
+  const contains=(b:BlockPlan)=>`(not ((#title_text - '${title(b)}') = #title_text))`;
+  const excludes=(b:BlockPlan)=>`((#title_text - '${title(b)}') = #title_text)`;
+  const titleBinding=(expression:string)=>[
+    {binding_name:"#title_text"},
+    {binding_type:"view",source_property_name:expression,target_property_name:"#visible"},
+  ];
+  const icon={type:"image",size:[16,16],layer:3,bindings:[
+    {...formBinding("#form_button_texture"),binding_name_override:"#texture"},
+    {...formBinding("#form_button_texture_file_system"),binding_name_override:"#texture_file_system"},
+    {binding_type:"view",source_property_name:"(not ((#texture = '') or (#texture = 'loading')))",target_property_name:"#visible"},
+  ]};
+  const count={type:"label",size:[16,8],anchor_from:"bottom_right",anchor_to:"bottom_right",offset:[-1,-1],layer:4,color:[1,1,1],shadow:true,font_scale_factor:0.7,text_alignment:"right",text:"#amount",bindings:[
+    formBinding("#form_button_text"),{binding_type:"view",source_property_name:"('%.3s' * #form_button_text)",target_property_name:"#amount"},
+    {binding_type:"view",source_property_name:"(not ((#amount = '   ') or (#amount = '  1')))",target_property_name:"#visible"},
+  ]};
+  const tooltip={type:"custom",renderer:"hover_text_renderer",allow_clipping:false,layer:100,bindings:[
+    formBinding("#form_button_text"),{binding_type:"view",source_property_name:"#form_button_text",target_property_name:"#hover_text"},formDetails(),
+    {binding_type:"view",source_property_name:"(not (#form_button_text = '   Empty'))",target_property_name:"#visible"},
+  ]};
+  const selected = {
+    layer: 6,
+    bindings: [
+      formBinding("#form_button_text"),
+      {binding_type:"view",source_property_name:"(not ((#form_button_text - '§r§e§r') = #form_button_text))",target_property_name:"#visible"},
+    ],
+  };
+  const slotFace=(hover:boolean)=>({type:"panel",size:[18,18],controls:[
+    {"cell@common.cell_image":{size:[18,18]}},
+    {"selected@common.white_border_slot":selected},
+    {icon},{count},...(hover?[{"highlight@common.highlight_slot":{layer:5}},{tooltip}]:[]),
+  ]});
+  ui["rw_storage_slot@common.button"]={
+    $pressed_button_name:"button.form_button_click",size:[18,18],
+    bindings:[formBinding("#form_button_text"),formDetails(),{binding_type:"view",source_property_name:"(not (#form_button_text = ' '))",target_property_name:"#visible"}],
+    controls:[{default:slotFace(false)},{hover:slotFace(true)},{pressed:slotFace(true)}],
+  };
+  ui.rw_storage_cell={type:"panel",size:[18,18],controls:[{"button@server_form.rw_storage_slot":{}}]};
+  const amountLabel = {
+    type: "label", text: "#form_button_text", localize: false, text_alignment: "center",
+    color: "$title_text_color", size: [18, 10], layer: 3, bindings: [formBinding("#form_button_text")],
+  };
+  const amountFace = (hover: boolean) => ({
+    type: "panel", size: [18, 11],
+    controls: [
+      {"background@common.cell_image": {size: [18, 11]}},
+      ...(hover ? [{"highlight@common.highlight_slot": {layer: 2}}] : []),
+      {label: amountLabel},
+    ],
+  });
+  ui["rw_amount_button@common.button"] = {
+    $pressed_button_name: "button.form_button_click", size: [18, 11],
+    bindings: [formBinding("#form_button_text"), formDetails(),
+      {binding_type:"view",source_property_name:"(not (#form_button_text = ' '))",target_property_name:"#visible"}],
+    controls: [{default: amountFace(false)}, {hover: amountFace(true)}, {pressed: amountFace(true)}],
+  };
+  ui.rw_amount_cell = {type:"panel",size:[18,11],controls:[{"button@server_form.rw_amount_button":{}}]};
+  ui.rw_amount_value = {type:"panel",size:[18,11],controls:[{label:amountLabel}]};
+  const refreshFace = (hover: boolean) => ({
+    ...amountLabel, size: [42, 11], color: hover ? [0,0.45,0.35] : "$title_text_color",
+  });
+  ui["rw_refresh@common.button"] = {
+    $pressed_button_name: "button.form_button_click", size: [42,11], bindings:[formDetails()],
+    controls:[{default:refreshFace(false)},{hover:refreshFace(true)},{pressed:refreshFace(true)}],
+  };
+  ui.rw_refresh_cell={type:"panel",size:[42,11],controls:[{"button@server_form.rw_refresh":{}}]};
+  const inventoryRow=(start:number,x:number,y:number)=>({
+    type:"stack_panel",...at(x,y),size:[162,18],orientation:"horizontal",collection_name:formCollection,layer:50,
+    controls:Array.from({length:9},(_,column)=>({[`${column}@server_form.rw_storage_cell`]:{collection_index:start+column}})),
+  });
+  const vanilla={"ordinary_form@common_dialogs.main_panel_no_buttons":{
+    $title_panel:"common_dialogs.standard_title_label",$title_size:["100% - 15px",10],
+    $title_max_size:["100% - 15px",10],size:[225,200],$text_name:"#title_text",
+    $title_text_binding_type:"none",$child_control:"server_form.long_form_panel",layer:2,
+    bindings:titleBinding(`(${blocks.map(excludes).join(" and ")})`),
+  }};
+  ui.long_form={type:"panel",size:[0,0],$child_control:"common.empty_panel",controls:[vanilla,...blocks.map(block=>{
+    const name=`rw_${c.id}_${block.id}`;
+    const animationDefs:Record<string,JsonControl>={};
+    const area=containerArea(c,block,formCollection,namespace,name,files,rp,animationDefs,false,true);
+    Object.assign(ui,animationDefs);
+    const rows=block.container!.rows,frame=containerFrame(rows);
+    return {[name]:{
+      type:"panel",size:[frame.width,frame.height],anchor_from:"center",anchor_to:"center",
+      bindings:titleBinding(contains(block)),
+      controls:[
+        {"background@common.dialog_background_opaque":{size:["100%","100%"],layer:0}},
+        {title:{type:"label",text:block.container!.title??block.displayName??block.id,localize:false,...at(frame.title.x,frame.title.y),size:[145,10],color:"$title_text_color",layer:5}},
+        {"close@common.close_button":{}},
+        ...(block.tickInterval || block.container!.screen?.render ? [{refresh:{
+          type:"stack_panel", orientation:"horizontal", collection_name:formCollection, layer:50,
+          ...at(110,10),size:[42,11],
+          controls:[{"refresh@server_form.rw_refresh_cell":{collection_index:rows*9+amountControls.length}}],
+        }}] : []),
+        {storage:{...area,...at(frame.storage.x,frame.storage.y)}},
+        {inventory_title:{type:"label",text:"container.inventory",localize:true,...at(frame.inventoryTitle.x,frame.inventoryTitle.y),size:[162,10],color:"$title_text_color",layer:5}},
+        {amount_controls:{
+          type:"stack_panel", orientation:"horizontal", collection_name:formCollection, layer:50,
+          ...at(frame.inventory.x+162-amountControls.length*18,frame.inventory.y-11),
+          size:[amountControls.length*18,11],
+          controls:amountControls.map((control,index)=>{
+            const template = control === "amount" ? "rw_amount_value" : "rw_amount_cell";
+            return {[`${index}@server_form.${template}`]:{collection_index:rows*9+index}};
+          }),
+        }},
+        ...(block.container!.screen!.render ? block.container!.screen!.slots.map(slot => ({
+          ["slot_" + slot.index]: {
+            type: "stack_panel", orientation: "horizontal", collection_name: formCollection, layer: 50,
+            ...at(frame.storage.x + slot.x, frame.storage.y + slot.y), size: [18, 18],
+            controls: [{ "cell@server_form.rw_storage_cell": {
+              collection_index: Math.floor(slot.y / 18) * 9 + Math.floor(slot.x / 18),
+            } }],
+          },
+        })) : [{slots:{type:"grid",...at(frame.storage.x,frame.storage.y),size:[162,rows*18],grid_dimensions:[9,rows],maximum_grid_items:rows*9,grid_item_template:"server_form.rw_storage_slot",collection_name:formCollection,layer:50}}]),
+        ...Array.from({length:3},(_,row)=>({[`inventory_${row}`]:inventoryRow((rows+1+row)*9,frame.inventory.x,frame.inventory.y+row*18)})),
+        {hotbar:inventoryRow((rows+5)*9,frame.hotbar.x,frame.hotbar.y)},
+      ],
+    }};
+  })]};
+  const path="ui/server_form.json";
+  files[rp+"/"+path]=JSON.stringify(ui,null,2);
+}
+
 export function registerContainerUiFile(files: Files, rp: string, path: string) {
   const defsPath = rp + "/ui/_ui_defs.json";
   const defs = files[defsPath] ? JSON.parse(String(files[defsPath])) : { ui_defs: [] };
@@ -87,133 +267,60 @@ export function registerContainerUiFile(files: Files, rp: string, path: string) 
   files[defsPath] = JSON.stringify(defs, null, 2);
 }
 
-/** Patch only the native chest regions when their container title identifies our host. */
+/** Mount custom layouts on the engine's data-driven block-container screen.
+ * Legacy ActionFormData uses its own native form path and never patches chest UI.
+ */
 export function bedrockContainerScreens(c: Config, content: ContentDefinitions, files: Files) {
-  const blocks = content.blocks.filter((b) => b.container?.screen);
+  legacyContainerScreens(c, content, files);
+  if (!nativeBlockEntities(c)) return;
+  const blocks = content.blocks.filter(b => b.container?.screen && !b.container.screen.render && !isStandardContainerScreen(b));
   if (!blocks.length) return;
   const rp = c.id + "_RP";
-  const classic: Record<string, JsonControl | string> = { namespace: "chest" };
-  const pocket: Record<string, JsonControl | string> = { namespace: "pocket_containers" };
-  const match = (b: BlockDefinition) => `($rw_container_title = '${containerMarker(c.id, b.id)}')`;
-  const visibility = (basics: BlockDefinition[]) => ({
+  const namespace = "data_driven_container";
+  const ui: Record<string, JsonControl | string> = { namespace };
+  const title = (b: BlockPlan) => bedrockContainerTitle(c.id, b.id, b.container!.title ?? b.displayName ?? b.id);
+  const match = (b: BlockPlan) => `($rw_container_title = '${title(b)}')`;
+  const vanillaVisibility = {
     $rw_container_title: "$container_title",
-    visible: `(not (${basics.map(match).join(" or ")}))`,
-  });
-  for (const rows of [3, 6]) {
-    const selected = blocks.filter((b) => b.container!.rows === rows);
-    if (!selected.length) continue;
-    const half = rows === 3 ? "small_chest_panel_top_half" : "large_chest_panel_top_half";
-    const grid = rows === 3 ? "small_chest_grid" : "large_chest_grid";
-    classic[half + "/chest_label"] = visibility(selected);
-    classic[half + "/" + grid] = visibility(selected);
-    classic[half] = {
-      modifications: [
-        {
-          array_name: "controls",
-          operation: "insert_back",
-          value: selected.map((b) => {
-            const name = `rw_${c.id}_${b.id}`;
-            const animations: Record<string, JsonControl> = {};
-            const area = containerArea(
-              c,
-              b,
-              "container_items",
-              "chest",
-              name,
-              files,
-              rp,
-              animations,
-            );
-            Object.assign(classic, animations);
-            return {
-              [name]: {
-                type: "panel",
-                size: [176, rows * 18 + 20],
-                ...at(0, 0),
-                $rw_container_title: "$container_title",
-                visible: match(b),
-                controls: [
-                  {
-                    title: {
-                      type: "label",
-                      ...at(7, -1),
-                      size: [162, 10],
-                      text: b.container!.title ?? b.displayName ?? b.id,
-                      color: "$title_text_color",
-                      localize: false,
-                    },
-                  },
-                  { storage: { ...area, ...at(7, rows === 3 ? 9 : 10) } },
-                ],
-              },
-            };
-          }),
-        },
-      ],
-    };
-  }
-  pocket["panel/container"] = visibility(blocks);
-  pocket["header_area/container_header"] = visibility(blocks);
-  pocket.panel = {
-    modifications: [
-      {
-        array_name: "controls",
-        operation: "insert_back",
-        value: blocks.map((b) => {
-          const name = `rw_${c.id}_${b.id}`;
-          const animations: Record<string, JsonControl> = {};
-          const area = containerArea(
-            c,
-            b,
-            "container_items",
-            "pocket_containers",
-            name,
-            files,
-            rp,
-            animations,
-            true,
-          );
-          Object.assign(pocket, animations);
-          return {
-            [name]: {
-              type: "panel",
-              size: ["50%", "100%"],
-              anchor_from: "top_right",
-              anchor_to: "top_right",
-              $rw_container_title: "$container_title",
-              visible: match(b),
-              controls: [
-                {
-                  title: {
-                    type: "label",
-                    text: b.container!.title ?? b.displayName ?? b.id,
-                    localize: false,
-                    size: ["100%", 20],
-                    ...at(4, 4),
-                    color: "$pocket_title_text_color",
-                  },
-                },
-                {
-                  storage: {
-                    ...area,
-                    anchor_from: "top_middle",
-                    anchor_to: "top_middle",
-                    offset: [0, 31],
-                  },
-                },
-              ],
-            },
-          };
-        }),
-      },
-    ],
+    visible: `(not (${blocks.map(match).join(" or ")}))`,
   };
-  for (const [name, ui] of [
-    ["chest_screen", classic],
-    ["pocket_containers", pocket],
-  ] as const) {
-    const path = `ui/${name}.json`;
-    files[rp + "/" + path] = JSON.stringify(ui, null, 2);
-    registerContainerUiFile(files, rp, path);
-  }
+  ui["panel_top_half/container_label"] = vanillaVisibility;
+  ui["panel_top_half/item_grid"] = vanillaVisibility;
+  ui.panel_top_half = {
+    modifications: [{
+      array_name: "controls",
+      operation: "insert_back",
+      value: blocks.map(b => {
+        const name = `rw_${c.id}_${b.id}`;
+        const animations: Record<string, JsonControl> = {};
+        const layout = containerArea(c, b, "container_items", namespace, name, files, rp, animations);
+        Object.assign(ui, animations);
+        return { [name]: {
+          type: "panel",
+          size: [176, b.container!.rows * 18 + 20],
+          ...at(0, 0),
+          $rw_container_title: "$container_title",
+          visible: match(b),
+          controls: [
+            { title: { type: "label", ...at(7, -1), size: [162, 10], text: b.container!.title ?? b.displayName ?? b.id, color: "$title_text_color", localize: false } },
+            { storage: { ...layout, ...at(7, 10) } },
+          ],
+        }};
+      }),
+    }],
+  };
+  ui.desktop_panel = {
+    $rw_container_title: "$container_title",
+    modifications: [{
+      array_name: "variables",
+      operation: "insert_back",
+      value: blocks.map(b => ({
+        requires: match(b),
+        $container_root_size: [176, 112 + b.container!.rows * 18],
+        $container_top_half_size: ["100%", 24 + b.container!.rows * 18],
+      })),
+    }],
+  };
+  const path = "ui/data_driven_container_screen.json";
+  files[rp + "/" + path] = JSON.stringify(ui, null, 2);
 }

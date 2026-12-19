@@ -95,25 +95,51 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
       ts.forEachChild(node, collect);
     }
     collect(source);
+    const isPreview = (expr: ts.Expression) =>
+      (ts.isIdentifier(expr) && direct.has(expr.text)) ||
+      (ts.isPropertyAccessExpression(expr) &&
+        ts.isIdentifier(expr.expression) &&
+        namespaces.has(expr.expression.text) &&
+        expr.name.text === "Preview");
+    const components = new Map<string, ts.FunctionDeclaration | ts.Expression>();
+    const functions = new Map<string, ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression>();
+    for (const { node } of previewFunctions(ts, source))
+      components.set(node.name!.text, node);
+    for (const statement of source.statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name && statement.body)
+        functions.set(statement.name.text, statement);
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        const call = declaration.initializer;
+        if (!ts.isIdentifier(declaration.name) || !call) continue;
+        if (ts.isArrowFunction(call) || ts.isFunctionExpression(call))
+          functions.set(declaration.name.text, call);
+        if (ts.isCallExpression(call) && isPreview(call.expression) && call.arguments.length === 1)
+          components.set(declaration.name.text, call.arguments[0]);
+      }
+    }
     const standalone: string[] = [];
-    for (const { node } of previewFunctions(ts, source)) {
-      const name = node.name!.text;
+    for (const [name, component] of components) {
       const linked = rendered.get(name);
       if (linked?.length) {
         ids.push(...linked);
         continue;
       }
-      const initializer = node.parameters[0]?.initializer;
-      if (node.parameters.length > 1 || (node.parameters.length === 1 && !initializer))
+      const callable = ts.isIdentifier(component) ? functions.get(component.text) : component;
+      const parameters = callable && (ts.isFunctionDeclaration(callable) || ts.isArrowFunction(callable) || ts.isFunctionExpression(callable))
+        ? callable.parameters
+        : undefined;
+      const initializer = parameters?.[0]?.initializer;
+      if (!parameters || parameters.length > 1 || (parameters.length === 1 && !initializer))
         throw Error(
-          `@Preview ${name} needs a defineHud render reference or a default state parameter: ${path}`,
+          `Preview ${name} needs a defineHud render reference or a default state parameter: ${path}`,
         );
       const id = name
         .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
         .toLowerCase()
         .replace(/[^a-z0-9_]/g, "_")
         .slice(0, 32);
-      if (!/^[a-z]/.test(id)) throw Error("Invalid @Preview function name: " + name);
+      if (!/^[a-z]/.test(id)) throw Error("Invalid Preview function name: " + name);
       ids.push(id);
       standalone.push(
         `__rw_define_preview({id:${JSON.stringify(id)},anchor:"center",state:${initializer?.getText(source) ?? "{}"},render:${name}});`,
@@ -122,14 +148,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
     for (const statement of source.statements) {
       if (!ts.isClassDeclaration(statement)) continue;
       const annotated = ts.getDecorators(statement)?.some((decorator) => {
-        const expr = decorator.expression;
-        return (
-          (ts.isIdentifier(expr) && direct.has(expr.text)) ||
-          (ts.isPropertyAccessExpression(expr) &&
-            ts.isIdentifier(expr.expression) &&
-            namespaces.has(expr.expression.text) &&
-            expr.name.text === "Preview")
-        );
+        return isPreview(decorator.expression);
       });
       if (!annotated) continue;
       const member = statement.members.find(
@@ -175,8 +194,14 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
 export async function startHudPreview(
   root: string,
   port = 0,
+  vanillaAssets?: string,
 ): Promise<{ server: Server; url: string; close(): Promise<void> }> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("Invalid preview port");
+  const vanillaRoot = vanillaAssets && realpathSync(vanillaAssets);
+  const vanillaFiles = new Set(["textures/ui/dialog_background_opaque.png", "textures/ui/cell_image.png", "textures/ui/close_button_default.png", "font/default8.png"]);
+  if (vanillaRoot) for (const file of vanillaFiles) {
+    if (!existsSync(join(vanillaRoot, file))) throw Error("Missing vanilla preview asset: " + file);
+  }
   let previews: HudDefinition[] = [],
     containers: ContainerPreview[] = [],
     error = "",
@@ -194,7 +219,7 @@ export async function startHudPreview(
       try {
         const [nextHuds, nextContainers] = await Promise.all([
           compileHudPreviews(root),
-          compileContainerPreviews(config(root)),
+          compileContainerPreviews(config(root), !!vanillaRoot),
         ]);
         previews = nextHuds;
         containers = nextContainers;
@@ -262,7 +287,7 @@ export async function startHudPreview(
         const { id, state } = JSON.parse(data) as { id: string; state: HudState };
         const container = containers.find((value) => value.id === id);
         if (container) {
-          json(previewMotion(container.frame));
+          json(previewMotion({ ...container.frame, animatedDraw: container.render(state ?? {}) }));
           return;
         }
         const hud = previews.find((h) => h.id === id);
@@ -284,6 +309,16 @@ export async function startHudPreview(
           file = realpathSync(resolve(assets, name)),
           rel = relative(assets, file);
         if (rel.startsWith("..") || isAbsolute(rel)) throw Error("Asset outside project");
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+        res.end(readFileSync(file));
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/vanilla-asset") {
+        const name = url.searchParams.get("path") ?? "";
+        if (!vanillaRoot || !vanillaFiles.has(name)) throw Error("Invalid vanilla preview asset");
+        const file = realpathSync(join(vanillaRoot, name));
+        const rel = relative(vanillaRoot, file);
+        if (rel.startsWith("..") || isAbsolute(rel)) throw Error("Asset outside vanilla pack");
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
         res.end(readFileSync(file));
         return;
@@ -331,6 +366,36 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 const select=document.querySelector('#views'),fields=document.querySelector('#fields'),nodes=document.querySelector('#nodes'),err=document.querySelector('#error'),status=document.querySelector('#status');let list=[],patch={},revision=-1,serial=0,motionKey="",motionLayer;
 new ResizeObserver(()=>{const screen=document.querySelector('#screen');document.querySelector('#canvas').style.transform='scale('+screen.clientWidth/480+')'}).observe(document.querySelector('#screen'));
 function inputs(){fields.replaceChildren();const current=list.find(h=>h.id===select.value);if(!current)return;for(const [key,initial] of Object.entries(current.state)){const label=document.createElement('label');label.textContent=key;const complex=typeof initial==='object';const input=document.createElement(complex?'textarea':'input');if(!complex)input.type=typeof initial==='boolean'?'checkbox':typeof initial==='number'?'number':'text';if(complex)input.value=JSON.stringify(patch[key]??initial,null,2);else if(input.type==='checkbox')input.checked=patch[key]??initial;else input.value=patch[key]??initial;input.addEventListener('input',()=>{try{patch[key]=complex?JSON.parse(input.value):input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;err.textContent='';draw()}catch(e){err.textContent=String(e)}});label.append(input);fields.append(label)}}
+let vanillaFont;
+function bitmapLabel(el, n) {
+  if (!vanillaFont) {
+    const image = new Image();
+    image.src = '/vanilla-asset?path=font/default8.png';
+    vanillaFont = image.decode().then(() => {
+      const atlas = document.createElement('canvas'); atlas.width = atlas.height = 128;
+      const ctx = atlas.getContext('2d'); ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, 128, 128).data;
+      const widths = Array.from({length:256}, (_, code) => {
+        if (code === 32) return 4;
+        let right = 0;
+        for (let y=0;y<8;y++) for(let x=0;x<8;x++)
+          if (pixels[(((code>>4)*8+y)*128+(code%16)*8+x)*4+3]) right=Math.max(right,x+1);
+        return Math.min(8,right+1);
+      });
+      return {image,widths};
+    });
+  }
+  if ([...n.text].some(c=>c.codePointAt(0)>255)) return;
+  vanillaFont.then(({image,widths}) => {
+    const codes = [...n.text].map(c=>c.charCodeAt(0));
+    const canvas = document.createElement('canvas');
+    canvas.width = codes.reduce((total,code)=>total+widths[code],0); canvas.height=8;
+    const ctx=canvas.getContext('2d'); let x=0;
+    for(const code of codes){const w=widths[code];ctx.drawImage(image,(code%16)*8,(code>>4)*8,w,8,x,0,w,8);x+=w;}
+    ctx.globalCompositeOperation='source-in';ctx.fillStyle=n.color;ctx.fillRect(0,0,canvas.width,8);
+    canvas.style.cssText='image-rendering:pixelated;flex:none';el.replaceChildren(canvas);
+  }).catch(()=>{});
+}
 function drawElements(parent, draw, x, y) {
   parent.replaceChildren();
   for (const n of draw) {
@@ -339,15 +404,23 @@ function drawElements(parent, draw, x, y) {
     Object.assign(el.style, {left:x+n.x+'px', top:y+n.y+'px', width:n.width+'px', height:n.height+'px'});
     if (n.kind === 'rect') el.style.background = n.color;
     else if (n.kind === 'image') {
-      const img = document.createElement('img');
-      img.src = '/asset?path='+encodeURIComponent(n.texture)+'&rev='+revision;
-      img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated';
-      el.append(img);
+      const url = (n.vanilla?'/vanilla-asset':'/asset')+'?path='+encodeURIComponent(n.texture)+'&rev='+revision;
+      if (n.vanilla?.slice) {
+        el.style.border=n.vanilla.border+'px solid transparent';
+        el.style.borderImage='url("'+url+'") '+n.vanilla.slice+' fill stretch';
+        el.style.imageRendering='pixelated';
+      } else {
+        const img = document.createElement('img');
+        img.src = url;
+        img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated';
+        el.append(img);
+      }
     } else {
       el.textContent = n.text;
       el.style.color = n.color;
       el.style.justifyContent = {left:'flex-start', center:'center', right:'flex-end'}[n.align];
       if (n.shadow) el.style.textShadow = '1px 1px #000';
+      if (n.vanillaText) bitmapLabel(el,n);
     }
     parent.append(el);
   }

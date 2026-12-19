@@ -18,16 +18,15 @@ export const stew = defineItem({
     alwaysEdible: true,
     convertsTo: "minecraft:bowl",
   },
-  use: { durationTicks: 24, animation: "eat", cooldownTicks: 40 },
-  events: {
-    onConsume({ player }) {
-      world.sendMessage(player.name + " finished the stew");
-    },
+  cooldown: 40,
+  use: { durationTicks: 24, animation: "eat" },
+  onConsume(self, player) {
+    world.sendMessage(player.name + " finished the stew");
   },
 });
 ```
 
-`food` 设置饥饿值恢复、饱和度、满饥饿值时能否食用以及食用后留下的原版物品。默认食用时长为 32 tick。普通物品可设置 `use.durationTicks` 实现长按使用，或保留即时使用，`cooldownTicks` 表示冷却时长。可以选择 `eat`、`drink`、`bow`、`block`、`crossbow` 等原生使用动画。
+`food` 设置饥饿值恢复、饱和度、满饥饿值时能否食用以及食用后留下的原版物品。默认食用时长为 32 tick。普通物品可设置 `use.durationTicks` 实现长按使用，或保留即时使用，`cooldown` 表示冷却时长。可以选择 `eat`、`drink`、`bow`、`block`、`crossbow` 等原生使用动画。
 
 `beforeUse` 可同步取消使用，`onUse`、`onUseComplete`、`onConsume` 分别绑定原生使用、完成计时使用与成功食用事件。确认消耗由游戏本身处理。
 
@@ -45,13 +44,11 @@ export const helmet = defineItem({
     texture: "textures/armor/frost",
     geometry: "models/armor/frost_helmet.geo.json",
   },
-  events: {
-    onEquip({ player, slot }) {
-      world.sendMessage(player.name + " equipped " + slot);
-    },
-    onUnequip({ player }) {
-      world.sendMessage(player.name + " removed the helmet");
-    },
+  onEquip(self, player, { slot }) {
+    world.sendMessage(player.name + " equipped " + slot);
+  },
+  onUnequip(self, player) {
+    world.sendMessage(player.name + " removed the helmet");
   },
 });
 ```

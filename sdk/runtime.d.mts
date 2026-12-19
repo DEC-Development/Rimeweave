@@ -1,17 +1,17 @@
 import type { GameEventBus } from "./events.mts";
 import type { DataStore, Dimension, DimensionId, EntityAccess, Vector3 } from "./game.mts";
-export type { Vector3, Dimension, DimensionId, EntityQuery, WorldBlock, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack } from "./game.mts";
+export type { Vector3, Rotation, Dimension, DimensionId, EntityQuery, WorldBlock, BlockEntityAccess, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack, SlotExchange } from "./game.mts";
 export { vec } from "./game.mts";
 export type {
   BlockDefinition,
-  BlockCallbacks,
-  BlockPlacedEvent,
-  BlockInteractedEvent,
+  ScriptBlock,
+  BlockView,
+  ContainerSlotChangeEvent,
 } from "./block.mts";
 export type {
   ItemDefinition,
   ItemSnapshot,
-  ItemCallbacks,
+  ScriptItem,
   ItemUseEvent,
   ItemUseOnBlockEvent,
   ItemHitEntityEvent,
@@ -75,9 +75,10 @@ export type {
 } from "./events.mts";
 export declare const events: GameEventBus;
 
-export interface Entity extends EntityAccess {
+export interface Entity extends EntityAccess, ScriptActor {
   readonly id: string;
   readonly typeId: string;
+  readonly actions?: import("./entity-actions.mts").ActionControl;
   /** Native server state; undefined for entities without an SDK state machine. */
   readonly state: string | undefined;
   /** Requests a native event. Effects may become visible on the next tick. */
@@ -87,7 +88,9 @@ export interface EntityLocation extends Vector3 {
   dimension: DimensionId;
 }
 /** A player currently connected to the server. */
-export interface Player extends Entity {
+export type { PlayerEquipmentSlot, PlayerEquipment, GameMode, PlayerMovement, PlayerExperience, TitleOptions } from "./player.mts";
+import type { PlayerAccess } from "./player.mts";
+export interface Player extends Entity, PlayerAccess {
   readonly id: string;
   readonly name: string;
   sendMessage(message: string): void;
@@ -99,6 +102,7 @@ export declare const world: {
   getEntity(id: string): Entity | undefined;
   sendMessage(message: string): void;
   getPlayers(): Player[];
+  getPlayer(id: string): Player | undefined;
   /** Spawn an entity into a loaded dimension. Platform support varies. */
   spawnEntity(typeId: string, location: EntityLocation): Entity;
   /** Spawn a particle effect by its namespaced Bedrock-format identifier. */
@@ -112,7 +116,7 @@ export interface EntityController {
   onStateChange?(previous: string | undefined, current: string | undefined): void;
   onEvent?(eventId: string): void;
   /** Also runs when the entity unloads or the binding is disposed. */
-  onDetach?(): void;
+  onDetach?(reason?: "unload" | "dispose"): void;
 }
 export declare const entities: {
   /** Creates one controller per loaded instance. Returns a function to dispose this binding. */
@@ -137,3 +141,6 @@ export type * from "./enchantments.mts";
 export declare const attributes: import("./attributes.mts").AttributeAPI;
 export declare const effects: import("./effects.mts").EffectAPI;
 export declare const enchantments: import("./enchantments.mts").EnchantmentAPI;
+import type { ScriptActor } from "./script.mts";
+export { action } from "./script.mts";
+export type { ActionHost, ScriptAction, ScriptActionOptions, ScriptActor, ScriptEntity, ScriptPlayer, ScriptLocation, ScriptHit } from "./script.mts";

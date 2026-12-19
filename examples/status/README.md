@@ -20,4 +20,4 @@ through lore. Its stable Script API permits writing movement speed and reading
 maximum health. Custom attributes such as Focus are stored and calculated by
 Rimeweave.
 
-See [status-data](../status-data) for the declarative four-platform approach.
+See [the Workshop status module](../workshop-data/src/status.mts) for the declarative four-platform approach.

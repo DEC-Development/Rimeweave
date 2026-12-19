@@ -47,7 +47,7 @@ export function designInput(c: Config) {
   const assets = projectAssets(c);
   const sdk = join(frameworkRoot, "sdk");
   const modules = files(sdk)
-    .filter((f) => f.endsWith(".mts") && !f.includes("-runtime") && f !== "ui/runtime.mts")
+    .filter((f) => f.endsWith(".mts") && !f.includes("-runtime") && !f.endsWith("-plan.mts") && f !== "ui/runtime.mts")
     .map((file) => ({
       file,
       text: "// sdk/" + file + "\n" + readFileSync(join(sdk, file), "utf8"),
@@ -95,7 +95,7 @@ export function designInput(c: Config) {
       ? modules
           .filter(
             (m) =>
-              /^(runtime\.d|game|events|index)\.mts$/.test(m.file) ||
+              /^(runtime\.d|game|events|script|player|index)\.mts$/.test(m.file) ||
               domains.some(([pattern, file]) => pattern.test(text) && file.test(m.file)),
           )
           .map((m) => m.text)

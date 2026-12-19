@@ -18,6 +18,15 @@ export const vec = {
 };
 
 export type DimensionId = "overworld" | "nether" | "end";
+/** Normalize native names once, at the SDK boundary. */
+export function canonicalDimension(id: string): DimensionId {
+  switch(id){
+    case "minecraft:overworld": case "overworld": return "overworld";
+    case "minecraft:nether": case "nether": return "nether";
+    case "minecraft:the_end": case "minecraft:end": case "the_end": case "end": return "end";
+    default: throw Error("Unsupported dimension: "+id);
+  }
+}
 export type DataValue = null | boolean | number | string | readonly DataValue[] | { readonly [key: string]: DataValue };
 export interface DataStore {
   get<T extends DataValue = DataValue>(key: string): T | undefined;
@@ -44,6 +53,13 @@ export interface WorldBlock {
   readonly position: Vector3;
   readonly states: Readonly<Record<string, string | number | boolean>>;
 }
+export interface BlockEntityAccess {
+  readonly typeId: string;
+  readonly position: Vector3;
+  readonly dimension: Dimension;
+  readonly data: DataStore;
+  readonly inventory?: Inventory;
+}
 
 export interface Dimension {
   readonly id: DimensionId;
@@ -52,6 +68,8 @@ export interface Dimension {
   getBlock(position: Vector3): WorldBlock | undefined;
   /** Native block storage, including registered custom containers. */
   getInventory(position: Vector3): Inventory | undefined;
+  getBlockEntity(position: Vector3): BlockEntityAccess | undefined;
+  getRedstonePower(position: Vector3): number;
   setBlock(position: Vector3, typeId: string, states?: Readonly<Record<string,string|number|boolean>>): void;
   raycastBlock(origin: Vector3, direction: Vector3, distance: number): BlockRaycastHit | undefined;
   raycastEntities(origin: Vector3, direction: Vector3, distance: number): EntityRaycastHit[];
@@ -62,22 +80,51 @@ export interface DamageOptions { source?: Entity; cause?: DamageCause; damageTyp
 export interface EffectOptions { duration: number; amplifier?: number; showParticles?: boolean; }
 export interface InventoryStack { readonly typeId: string; readonly count: number; }
 export interface InventoryItemSnapshot extends InventoryStack { readonly durability?: import("./item.mts").ItemDurability; }
+export interface SlotExchange {
+  readonly slot: number;
+  readonly consume: string;
+  readonly count?: number;
+  /** A result replaces the consumed stack only when the slot is fully consumed. */
+  readonly result?: InventoryStack;
+}
 export interface Inventory {
   readonly size: number;
   get(slot: number): InventoryItemSnapshot | undefined;
   set(slot: number, stack?: InventoryStack): void;
   /** Returns the amount that could not fit. */
-  add(stack: InventoryStack): number;
+  add(stack: InventoryStack | string, count?: number): number;
+  has(typeId: string, count?: number): boolean;
+  /** Removes the full amount or leaves all slots unchanged. */
+  take(typeId: string, count?: number): boolean;
+  /** Validate every input before applying a recipe. A mismatch leaves the inventory intact. */
+  exchange(changes: readonly SlotExchange[]): boolean;
   /** Moves the actual native stack, preserving its data, and returns the number moved. */
   transferTo(slot: number, target: Inventory): number;
 }
 
+export interface Rotation {
+  /** Vertical angle in degrees, -90 upwards and 90 downwards. */
+  pitch: number;
+  /** Horizontal angle in degrees, normalized to [0, 360). */
+  yaw: number;
+}
+
 export interface EntityAccess {
+  rotation: Rotation;
+  lookAt(target: Vector3): void;
+  readonly tags: readonly string[];
+  addTag(tag: string): boolean;
+  removeTag(tag: string): boolean;
   readonly position: Vector3;
   readonly dimension: Dimension;
   velocity: Vector3;
   readonly viewDirection: Vector3;
   readonly isAlive: boolean;
+  setState(state:string):void;
+  readonly passengers: readonly Entity[];
+  readonly vehicle: Entity|undefined;
+  ride(vehicle:Entity):boolean;
+  dismount():void;
   /** Undefined for entities that have no health component. */
   health: number | undefined;
   readonly maxHealth: number | undefined;

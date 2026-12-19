@@ -1,9 +1,0 @@
-{
-  "$schema": "../rules/rimeweave.schema.json",
-  "id": "winter_tools_data",
-  "name": "Winter Tools (four platforms)",
-  "version": "1.0.0",
-  "mode": "rules",
-  "entry": "src/main.mts",
-  "targets": ["fabric", "neoforge", "bedrock", "netease"]
-}

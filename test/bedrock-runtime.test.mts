@@ -18,7 +18,7 @@ if (!events.block.break.before.supported) throw Error("Missing block event");
 events.player.join.subscribe(({player}) => world.sendMessage("join:" + player.id));
 events.on("player.leave", ({player}) => world.sendMessage("leave:" + player.id));
 const stop = events.block.break.before.subscribe(event => {
-  if (event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "minecraft:overworld") throw Error("Invalid block snapshot");
+  if (event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "overworld") throw Error("Invalid block snapshot");
   event.cancel();
 });
 events.on("block.break.after", ({block}) => world.sendMessage("broke:" + block.typeId));

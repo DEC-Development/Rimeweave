@@ -1,4 +1,4 @@
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { EntityMaterial, VisualNumber } from "../../../sdk/entity-visuals.mts";
 import { visualNumber } from "../../compiler/entities/visual-condition.mts";
 
@@ -22,7 +22,7 @@ export function javaMaterialPass(spec: Required<EntityMaterial>, texture: string
 
 export function javaTint(
   spec: Required<EntityMaterial>,
-  entity: EntityDefinition,
+  entity: EntityPlan,
   namespace: string,
 ) {
   const values = spec.tint;
@@ -38,7 +38,7 @@ export function javaTint(
   return `color(${values.map((value) => visualNumber(value, entity, namespace, "java", false, true)).join(",")})`;
 }
 
-export function javaUv(value: EntityMaterial["uv"], entity: EntityDefinition, namespace: string) {
+export function javaUv(value: EntityMaterial["uv"], entity: EntityPlan, namespace: string) {
   if (!value) return "null";
   const emit = (values: readonly VisualNumber[]) =>
     values

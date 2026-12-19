@@ -9,13 +9,9 @@ export const frostStorage = defineBlock({
   id: "frost_storage",
   texture: "textures/block/frost",
   container: { rows: 3, title: "Frost Storage" },
-  events: {
-    onInteract({ player, block }) {
-      const owner = world.getEntity(player.id);
-      if (!owner) return;
-      const inventory = owner.dimension.getInventory(block);
-      if (inventory) owner.data.set("storageSlots", inventory.size);
-    },
+  onInteract(block, owner) {
+    const inventory = block.inventory;
+    if (inventory) owner.data.set("storageSlots", inventory.size);
   },
 });
 export const frostTable = defineBlock({
@@ -102,27 +98,21 @@ export const frostWand = defineItem({
   id: "frost_wand",
   texture: "textures/item/wand",
   maxStackSize: 1,
-  use: { cooldownTicks: 20 },
-  events: {
-    onUse({ player }) {
-      const caster = world.getEntity(player.id);
-      if (!caster) return;
-      for (const target of caster.dimension.getEntities({
-        location: caster.position,
-        radius: 5,
-        exclude: [caster],
-        predicate: (e) => e.health !== undefined,
-      })) {
-        if (target.typeId === "winter_workshop:frost_dummy")
-          combat.setResistance(target, frostDamage, 0.25);
-        combat.deal(target, {
-          type: frostDamage,
-          amount: 12,
-          source: caster,
-          critical: { chance: 0.25, multiplier: 1.5 },
-        });
-      }
-    },
+  cooldown: 20,
+  onUse(self, caster) {
+    for (const target of caster.nearbyEntities(5, {
+      exclude: [caster],
+      predicate: (e) => e.health !== undefined,
+    })) {
+      if (target.typeId === "winter_workshop:frost_dummy")
+        combat.setResistance(target, frostDamage, 0.25);
+      combat.deal(target, {
+        type: frostDamage,
+        amount: 12,
+        source: caster,
+        critical: { chance: 0.25, multiplier: 1.5 },
+      });
+    }
   },
 });
 if (events.entity.hurt.before.supported)

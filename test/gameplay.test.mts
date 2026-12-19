@@ -55,14 +55,14 @@ test("damage hook cancellation remains synchronous",()=>{
 });
 
 test("gameplay addon contains block permutations, native flying ranged AI and animation assets",async()=>{
-  const [path]=await build(resolve("examples/gameplay"),"bedrock",false);
+  const [path]=await build(resolve("examples/blocks-items"),"bedrock",false);
   const files=unzipSync(readFileSync(path));
-  const block=JSON.parse(strFromU8(files["winter_gameplay_BP/blocks/frost_crystal.json"]))["minecraft:block"];
-  assert.deepEqual(block.description.states["winter_gameplay:growth"],[0,1,2]);
+  const block=JSON.parse(strFromU8(files["frost_content_BP/blocks/frost_crystal.json"]))["minecraft:block"];
+  assert.deepEqual(block.description.states["frost_content:growth"],[0,1,2]);
   assert.equal(block.permutations.length,1);
   assert.deepEqual(block.components["minecraft:collision_box"].size,[12,12,12]);
-  const entity=JSON.parse(strFromU8(files["winter_gameplay_BP/entities/airborne_guard.json"]))["minecraft:entity"];
+  const entity=JSON.parse(strFromU8(files["frost_content_BP/entities/airborne_guard.json"]))["minecraft:entity"];
   assert.ok(entity.components["minecraft:navigation.fly"]);
-  assert.equal(entity.components["minecraft:shooter"].def,"winter_gameplay:frost_shard");
-  assert.ok(files["winter_gameplay_RP/animations/frostling.animation.json"]);
+  assert.equal(entity.component_groups["frost_content:rw_state_idle"]["minecraft:shooter"].def,"frost_content:frost_shard");
+  assert.ok(files["frost_content_RP/animations/frostling.animation.json"]);
 });

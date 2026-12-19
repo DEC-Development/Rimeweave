@@ -27,8 +27,7 @@ function EnergyBar(energy: number, maximum: number) {
 
 type ExpeditionState = { energy: number; status: string; warning: boolean };
 
-@Preview
-export function Expedition(state: Readonly<ExpeditionState>) {
+export const Expedition = Preview((state: Readonly<ExpeditionState>) => {
   const maximum = 100;
   return Column(
     [
@@ -42,7 +41,7 @@ export function Expedition(state: Readonly<ExpeditionState>) {
     ],
     { padding: 8, gap: 4, background: "#102332df" },
   );
-}
+});
 
 export const expedition = defineHud({
   id: "expedition",

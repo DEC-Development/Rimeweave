@@ -76,7 +76,7 @@ export function activate(context: vscode.ExtensionContext) {
       const project=vscode.Uri.file(join(dir,"rimeweave.json"));
       const lenses:vscode.CodeLens[]=[];
       for(let line=0;line<document.lineCount;line++){
-        if(/^\s*@Preview\b/.test(document.lineAt(line).text))
+        if (/^\s*@Preview\b|\b(?:const|let|var)\s+[$\w]+\s*=\s*(?:[$\w]+\.)?Preview\s*\(/.test(document.lineAt(line).text))
           lenses.push(new vscode.CodeLens(document.lineAt(line).range,{title:"$(preview) Preview HUD",command:"rimeweave.hud-preview",arguments:[project]}));
       }
       return lenses;

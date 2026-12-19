@@ -1,37 +1,58 @@
-import type { BlockDefinition } from "../../../sdk/block.mts";
+import type { BlockPlan } from "../../../sdk/content-plan.mts";
+
+import { screenHud, screenValues } from "../../../sdk/ui/container.mts";
 import { layoutHud, resolveHud } from "../../../sdk/ui/layout.mts";
 import type { Config } from "../../project/types.mts";
 import { validateAnimation } from "./animation.mts";
 import { validateHuds } from "./validate.mts";
 
 export const containerAreaWidth = 162;
-export function containerSize(block: BlockDefinition): number {
+export function containerSize(block: BlockPlan): number {
   return block.container!.screen?.slots.length ?? block.container!.rows * 9;
+}
+/** Vanilla desktop chest metrics in logical pixels. */
+export function containerFrame(rows: number) {
+  const height = 112 + rows * 18;
+  return {
+    width: 176, height,
+    title: { x: 7, y: 11 },
+    storage: { x: 7, y: 21 },
+    inventoryTitle: { x: 7, y: height - 90 },
+    inventory: { x: 7, y: height - 80 },
+    hotbar: { x: 7, y: height - 23 },
+  };
+}
+
+export function isStandardContainerScreen(block: BlockPlan): boolean {
+  const storage = block.container;
+  if (!storage?.screen) return true;
+  const { slots, decoration, animation } = storage.screen;
+  return !storage.screen.render && !decoration && !animation && slots.length === storage.rows * 9 && slots.every(
+    slot => slot.x === (slot.index % 9) * 18 && slot.y === Math.floor(slot.index / 9) * 18,
+  );
 }
 export function containerMarker(namespace: string, blockId: string) {
   return "rw_container:" + namespace + ":" + blockId;
 }
 
-export function containerScreenLayout(block: BlockDefinition) {
+export function containerScreenLayout(block: BlockPlan) {
   const storage = block.container!;
   const screen = storage.screen!;
   const slots = [...screen.slots].sort((a, b) => a.index - b.index);
-  const decoration = screen.decoration
-    ? resolveHud(
-        layoutHud({ id: block.id, state: {}, anchor: "center", root: screen.decoration }),
-        {},
-      ).draw
-    : [];
+  const hud = screenHud(screen);
+  const layout = screen.decoration || screen.render ? layoutHud(hud) : undefined;
+  const decoration = layout ? resolveHud(layout, hud.state).draw : [];
   return {
     slots,
     decoration,
+    live: layout && screen.render ? { primitives: layout.primitives, values: screenValues(layout, hud.state) } : undefined,
     animation: screen.animation,
     width: containerAreaWidth,
     height: storage.rows * 18,
   };
 }
 
-export function validateContainerScreen(c: Config, block: BlockDefinition) {
+export function validateContainerScreen(c: Config, block: BlockPlan) {
   const storage = block.container;
   if (!storage?.screen) return;
   const screen = storage.screen;
@@ -70,15 +91,22 @@ export function validateContainerScreen(c: Config, block: BlockDefinition) {
         throw Error("Overlapping container slots: " + block.id);
     }
   validateAnimation(screen.animation);
-  if (screen.decoration) {
-    if (
-      screen.decoration.width > containerAreaWidth ||
-      screen.decoration.height > storage.rows * 18
-    )
+  if (screen.render || screen.state) {
+    if (screen.decoration || !screen.render || !screen.state || !Object.keys(screen.state).length || c.mode !== "runtime")
+      throw Error("A live container requires state and render in runtime mode, without decoration: " + block.id);
+    const defaults = block.blockEntity?.initialData;
+    if (!defaults || Object.hasOwn(defaults, "rw_screen_values"))
+      throw Error("A live container needs block data and reserves rw_screen_values: " + block.id);
+    for (const [key, value] of Object.entries(screen.state))
+      if (defaults[key] !== value)
+        throw Error("Container state must match the block data default: " + block.id + "." + key);
+  }
+  if (screen.decoration || screen.render) {
+    const hud = screenHud(screen);
+    validateHuds(c, [hud], { staticDecoration: true });
+    const layout = layoutHud(hud);
+    if (layout.width > containerAreaWidth || layout.height > storage.rows * 18)
       throw Error("Container decoration exceeds the storage area: " + block.id);
-    // Decorations are a static component tree using the common UI validation.
-    validateHuds(c, [{ id: "container", anchor: "center", state: {}, root: screen.decoration }], {
-      staticDecoration: true,
-    });
+    if (screen.render) screenValues(layout, hud.state);
   }
 }

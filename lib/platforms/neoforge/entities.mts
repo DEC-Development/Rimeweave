@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import type { EntityDefinition } from "../../../sdk/entity.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
@@ -23,6 +23,7 @@ import { javaArmorClient } from "../java/armor-source.mts";
 import {javaEntityModel} from "../java/entity-model.mts";
 import { javaGameSource,javaGameEventsSource } from "../java/game-source.mts";
 import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
+import { javaBlockDataSource } from "../java/stations.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
@@ -35,7 +36,7 @@ import {
 /** Compile native NeoForge entity implementations using official mappings. */
 export function applyNeoForgeEntities(
   c: Config,
-  entities: EntityDefinition[],
+  entities: EntityPlan[],
   files: Files,
   runtime: boolean,
   particles: ParticleAsset[] = [],
@@ -78,6 +79,7 @@ export function applyNeoForgeEntities(
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
         ...(particleSources ? { particleSources } : {}),
@@ -98,6 +100,7 @@ export function applyNeoForgeEntities(
     const src = join(dir, "src", "main", "java", ...pkg.split("."));
     mkdirSync(src, { recursive: true });
     if(gameSource)writeFileSync(join(src,"GameAccess.java"),gameSource);
+    writeFileSync(join(src,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(src,"GameEvents.java"),gameEvents);
     mkdirSync(join(dir, "gradle", "wrapper"), { recursive: true });
     for (const name of ["gradle-wrapper.jar", "gradle-wrapper.properties"])
@@ -145,7 +148,7 @@ export function applyNeoForgeEntities(
       const model=models[i];
       if(model)writeFileSync(join(src,model.clazz+".java"),`package ${pkg};\n${model.source}`);
       renders.push(
-        model?`event.registerEntityRenderer(Entities.${field}.get(),ctx->${model.clazz}.renderer(ctx,Entities.${cl}::rimeweaveState,Entities.${cl}::rimeweaveStateAge,ResourceLocation.parse("${javaEntityTexture(c,e)}")));`:`event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${javaEntityTexture(c,e)}");}});`,
+        model?`event.registerEntityRenderer(Entities.${field}.get(),ctx->${model.clazz}.renderer(ctx,Entities.${cl}::rimeweaveState,Entities.${cl}::rimeweaveStateAge,Entities.${cl}::rimeweaveAction,Entities.${cl}::rimeweaveActionAge,ResourceLocation.parse("${javaEntityTexture(c,e)}")));`:`event.registerEntityRenderer(Entities.${field}.get(),ctx->new MobRenderer<Entities.${cl},PigModel<Entities.${cl}>>(ctx,new PigModel<>(ctx.bakeLayer(ModelLayers.PIG)),.5f){@Override public ResourceLocation getTextureLocation(Entities.${cl} x){return ResourceLocation.parse("${javaEntityTexture(c,e)}");}});`,
       );
     }
     writeFileSync(

@@ -9,6 +9,7 @@ import { itemAttachable } from "../bedrock/item-model.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
+import { loadItemGeometry, neteaseBlockGeometry } from "../../compiler/models/item-geometry.mts";
 
 /** NetEase's stable resource and behavior formats use different registries from international Bedrock. */
 export function neteaseContent(c: Config, content: ContentDefinitions, files: Files) {
@@ -25,6 +26,8 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
       alias = c.id + "_" + block.id;
     terrain[alias] = { textures: block.texture.replace(/\.png$/, "") };
     blocks[identifier] = { textures: alias, sound: "stone" };
+    if(block.model){const modelId=identifier+"_model";blocks[identifier]={textures:alias,sound:"stone",netease_model:modelId};json("resource_pack/models/netease_block/"+block.id+".json",neteaseBlockGeometry(loadItemGeometry(c,block.model),modelId,alias));}
+    const box=(value:import("../../../sdk/block.mts").BlockBox|false|undefined)=>value===false?{min:[0,0,0],max:[0,0,0]}:value?{min:value.from.map(n=>n/16),max:value.to.map(n=>n/16)}:{min:[0,0,0],max:[1,1,1]};
     names.push("tile." + identifier + ".name=" + (block.displayName ?? block.id));
     json("behavior_pack/netease_blocks/" + alias + ".json", {
       format_version: "1.19.50",
@@ -37,13 +40,16 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
           },
           "minecraft:light_emission": block.light ?? 0,
           "minecraft:light_dampening": 15,
+          ...(block.collision!==undefined||block.selection?{"netease:aabb":{collision:box(block.collision),clip:box(block.selection??(block.collision===false?undefined:block.collision))}}:{}),
+          ...(block.redstone?{"netease:redstone":{type:"producer",strength:block.redstone.output}}:{}),
+          ...(block.blockEntity&&!block.container?{"netease:block_entity":{tick:false}}:{}),
           ...(block.container?{"netease:block_container":{custom_description:block.container.screen?containerMarker(c.id,block.id):block.container.title??block.displayName??block.id,screen_name:neteaseStorageScreen(c,block.container.rows,block.container.screen?block.id:undefined),container_size:containerSize(block)}}:{}),
           ...(block.craftingTable?{"netease:block_crafting_table":{custom_description:block.craftingTable.title,crafting_tags:[stationTag(c.id,block.id)]}}:{}),
           "minecraft:loot": "loot_tables/blocks/" + block.id + ".json",
         },
       },
     });
-    json("behavior_pack/loot_tables/blocks/" + block.id + ".json", {
+    if(!block.loot)json("behavior_pack/loot_tables/blocks/" + block.id + ".json", {
       pools:
         block.dropsSelf === false
           ? []

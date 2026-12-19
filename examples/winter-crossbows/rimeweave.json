@@ -1,0 +1,14 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_crossbows",
+  "name": "Winter Crossbows",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": [
+    "fabric",
+    "neoforge",
+    "bedrock",
+    "netease"
+  ]
+}

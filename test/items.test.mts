@@ -1,3 +1,4 @@
+import { signal, projectileSignals } from "./bedrock-signals.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ const root = resolve("examples/items");
 test("food, equipment and model declarations lower into genuine native registrations and assets", async () => {
   const c = config(root),
     content = validateContent(c, await discoverDeclarations(c));
-  const [stew, focus, helmet] = content.items;
+  const [stew, focus, helmet] = ["frost_stew", "frost_focus", "frost_helmet"].map(id => content.items.find(item => item.id === id)!);
   assert.ok(stew.food && focus.model && helmet.equipment?.slot === "head");
   for (const target of ["fabric", "neoforge"] as const) {
     const native = javaContentSources(c, content, target)["ContentInit.java"];
@@ -41,7 +42,7 @@ test("food, equipment and model declarations lower into genuine native registrat
     "winter_items:frost_helmet",
   ]);
   const netease: Files = {};
-  const data = { blocks: [], items: content.items.map(({ events, ...item }) => item) };
+  const data = { blocks: [], items: content.items.filter(item => !item.tool && !item.ranged && !item.projectile && !item.throwable).map(({ events, ...item }) => item) };
   neteaseContent(c, validateContent({ ...c, mode: "rules", targets: ["netease"] }, data), netease);
   const food = JSON.parse(
     String(netease["behavior_pack/netease_items_beh/winter_items_frost_stew.json"]),
@@ -97,7 +98,7 @@ test("a built Bedrock addon runs item use, food and equipment callbacks through 
   const components = new Map<string, Record<string, Handler>>(),
     messages: string[] = [],
     ticks: (() => void)[] = [];
-  let initialize: Handler | undefined;
+  const initialize = signal();
   const equipped = new Map<string, { typeId: string; amount: number }>();
   const player = {
     id: "p",
@@ -107,12 +108,10 @@ test("a built Bedrock addon runs item use, food and equipment callbacks through 
   };
   const mock = {
     world: {
+      afterEvents: projectileSignals(),
       beforeEvents: {
-        worldInitialize: {
-          subscribe(fn: Handler) {
-            initialize = fn;
-          },
-        },
+        worldInitialize: initialize,
+        playerBreakBlock: signal(),
       },
       getAllPlayers: () => [player],
       sendMessage: (text: string) => messages.push(text),
@@ -138,7 +137,7 @@ test("a built Bedrock addon runs item use, food and equipment callbacks through 
       'from "' + native + '"',
     );
     await import("data:text/javascript;base64," + Buffer.from(script).toString("base64"));
-    initialize!({
+    initialize.fire({
       itemComponentRegistry: {
         registerCustomComponent: (id: string, callbacks: Record<string, Handler>) =>
           components.set(id, callbacks),

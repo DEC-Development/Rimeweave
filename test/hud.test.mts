@@ -217,7 +217,7 @@ test("Bedrock HUD injection composes with authored UI modifications and definiti
   }
 });
 
-test("@Preview discovers a decorated HUD even outside the game entry, hot compiles changes and preserves last valid preview", async () => {
+test("Preview discovers a HUD even outside the game entry, hot compiles changes and preserves last valid preview", async () => {
   const project = mkdtempSync(join(resolve("test"), "hud-preview-"));
   mkdirSync(join(project, "src"));
   writeFileSync(
@@ -237,7 +237,7 @@ test("@Preview discovers a decorated HUD even outside the game entry, hot compil
   writeFileSync(path, source);
   writeFileSync(
     join(project, "src", "component.mts"),
-    `import { Preview, Text } from "@dec-development/rimeweave/ui";\n@Preview\nfunction ComponentPreview(state = { score: 10 }) { return Text(String(state.score)); }`,
+    `import { Preview, Text } from "@dec-development/rimeweave/ui";\nconst ComponentPreview = Preview((state = { score: 10 }) => Text(String(state.score)));\nfunction Score(state = { score: 20 }) { return ComponentPreview(state); }\nconst NamedPreview = Preview(Score);`,
   );
   const service = await startHudPreview(project);
   async function state() {
@@ -259,6 +259,7 @@ test("@Preview discovers a decorated HUD even outside the game entry, hot compil
     const first = await state();
     assert.equal(first.previews.find((p) => p.id === "expedition")?.state.energy, 72);
     assert.equal(first.previews.find((p) => p.id === "component_preview")?.state.score, 10);
+    assert.equal(first.previews.find((p) => p.id === "named_preview")?.state.score, 20);
     const frame = await (
       await fetch(service.url + "/api/frame", {
         method: "POST",
@@ -287,7 +288,7 @@ test("@Preview discovers a decorated HUD even outside the game entry, hot compil
 });
 
 test("NetEase rules compile same HUD packet and Python host API", async () => {
-  const [artifact] = await build(resolve("examples/hud-rules"), "netease", false);
+  const [artifact] = await build(resolve("examples/ui-data"), "netease", false);
   const files = unzipSync(readFileSync(artifact));
   assert.ok(files["resource_pack/ui/hud_screen.json"]);
   const python = Object.entries(files).find(([path]) => path.endsWith("/hud.py"))!;
@@ -298,9 +299,9 @@ test("NetEase rules compile same HUD packet and Python host API", async () => {
     .join("\n");
   assert.match(
     commands,
-    /titleraw @s times 0 40 0\ntitleraw @s title.*rw:winter_hud_data:expedition/,
+    /titleraw @s times 0 40 0\ntitleraw @s title.*rw:winter_ui_data:expedition/,
   );
-  const c = config(resolve("examples/hud-rules"));
+  const c = config(resolve("examples/ui-data"));
   const hud = (await discoverDeclarations(c)).huds[0];
   const state = { energy: 72, status: "Expedition", warning: false };
   const data = JSON.parse(commands.match(/titleraw @s title (\{[^\r\n]+\})/)![1]);

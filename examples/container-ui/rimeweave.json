@@ -2,8 +2,9 @@
   "$schema": "../rules/rimeweave.schema.json",
   "id": "winter_container",
   "name": "Winter Container UI",
-  "version": "1.0.0",
+  "version": "1.0.11",
   "mode": "runtime",
   "entry": "src/main.mts",
-  "targets": ["fabric", "neoforge", "bedrock"]
+  "targets": ["fabric", "neoforge", "bedrock"],
+  "minecraft": { "bedrock": ">=1.21.50" }
 }

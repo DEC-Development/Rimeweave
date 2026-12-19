@@ -83,6 +83,7 @@ async function main() {
       port: { type: "string" },
       "game-root": { type: "string" },
       "game-version": { type: "string" },
+      "vanilla-assets": { type: "string" },
       minecraft: { type: "string" },
       "fabric-api": { type: "string" },
       world: { type: "string" },
@@ -168,7 +169,7 @@ async function main() {
       return;
     }
     case "hud-preview": {
-      const preview=await startHudPreview(root,Number(values.port??0));
+      const preview=await startHudPreview(root,Number(values.port??0),values["vanilla-assets"]);
       console.log("RIMEWEAVE_HUD_PREVIEW "+preview.url);
       process.once("SIGINT",()=>void preview.close());
       process.once("SIGTERM",()=>void preview.close());

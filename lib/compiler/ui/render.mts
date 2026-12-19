@@ -4,6 +4,8 @@ import * as ui from "../../../sdk/ui/index.mts";
 import type { HudNode, HudState } from "../../../sdk/ui/index.mts";
 
 const components = Object.freeze({
+  At: ui.At,
+  Preview: ui.Preview,
   Column: ui.Column,
   Row: ui.Row,
   Stack: ui.Stack,

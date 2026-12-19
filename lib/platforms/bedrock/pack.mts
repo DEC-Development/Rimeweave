@@ -3,6 +3,7 @@ import type { Files } from "../../build/artifacts.mts";
 import type { Program } from "../../../sdk/index.mts";
 import { createHash } from "node:crypto";
 import { lower } from "../../compiler/rules/commands.mts";
+import { bedrockEngine,bedrockServerVersion } from "./version.mts";
 
 export function uuid(key: string) {
   const bytes = createHash("sha1")
@@ -33,7 +34,7 @@ export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease") {
       ...part("header"),
       name: c.name,
       description: c.name,
-      min_engine_version: cn ? [1, 19, 50] : [1, 21, 50],
+      min_engine_version: cn ? [1, 19, 50] : bedrockEngine(c),
     },
     modules: [{ ...part("data"), type: "data" }],
   };
@@ -45,7 +46,7 @@ export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease") {
       language: "javascript",
       entry: "scripts/main.js",
     });
-    manifest.dependencies = [{ module_name: "@minecraft/server", version: "1.16.0" }];
+    manifest.dependencies = [{ module_name: "@minecraft/server", version: bedrockServerVersion(c) }];
     out["scripts/main.js"] = `import { system, world } from "@minecraft/server";
 
 for (const {interval, fn} of ${JSON.stringify(timers, null, 2)}) {

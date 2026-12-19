@@ -1,8 +1,11 @@
+import { pickaxe as frostPickaxe } from "./tools.mts";
+import "./ranged-weapons.mts";
+import "./status.mts";
 import { defineEntity } from "@dec-development/rimeweave/entity";
 import { defineBlock } from "@dec-development/rimeweave/block";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
-import { defineFeature, defineMod } from "@dec-development/rimeweave";
+import { defineMod } from "@dec-development/rimeweave";
 
 export const frostStorage = defineBlock({
   id: "frost_storage",
@@ -15,11 +18,6 @@ export const frostTable = defineBlock({
   craftingTable: { title: "Frost Workshop" },
 });
 export const frostShard = defineItem({ id: "frost_shard", texture: "textures/item/shard" });
-export const frostPickaxe = defineItem({
-  id: "frost_pickaxe",
-  texture: "textures/item/shard",
-  tool: { kind: "pickaxe", tier: "diamond" },
-});
 export const frostStorageRecipe = defineRecipe({
   id: "storage",
   kind: "shaped",
@@ -77,6 +75,9 @@ export const frostDummy = defineEntity({
   java: { model: "pig" },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
 });
-export default defineMod(
-  defineFeature((rules) => rules.firstSeen((player) => player.message("Frost workshop ready"))),
-);
+export default defineMod(({ firstSeen }) => {
+  firstSeen((player) => {
+    player.message("Frost workshop ready");
+    player.give("winter_workshop_data:frost_berry", 3);
+  });
+});

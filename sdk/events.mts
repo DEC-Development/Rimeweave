@@ -3,9 +3,11 @@ export interface PlayerSnapshot {
   readonly name: string;
 }
 
+import type { DimensionId } from "./game.mts";
+
 export interface BlockSnapshot {
   readonly typeId: string;
-  readonly dimensionId: string;
+  readonly dimensionId: DimensionId;
   readonly x: number;
   readonly y: number;
   readonly z: number;
