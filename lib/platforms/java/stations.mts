@@ -2,6 +2,7 @@ import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { RecipeIngredient } from "../../../sdk/recipe.mts";
 import { qualifyItem } from "../../compiler/recipes/validate.mts";
+import { containerSize } from "../../compiler/ui/container.mts";
 
 export function javaStationSource(c: Config, content: ContentDefinitions) {
   if (!content.blocks.some((b) => b.craftingTable)) return "";
@@ -79,7 +80,7 @@ export function javaStorageSource(c: Config, content: ContentDefinitions, neo: b
     if (!b.container) continue;
     const field = "STORAGE_" + index,
       cls = "Storage" + index,
-      size = b.container.rows * 9;
+      size = containerSize(b);
     const builder = `BlockEntityType.Builder.<${cls}>of(${cls}::new,BLOCK_${index}${neo ? ".get()" : ""}).build(null)`;
     fields.push(
       neo
@@ -94,7 +95,7 @@ export function javaStorageSource(c: Config, content: ContentDefinitions, neo: b
       @Override protected NonNullList<ItemStack> getItems(){return items;}
       @Override protected void setItems(NonNullList<ItemStack> value){items=value;}
       @Override protected Component getDefaultName(){return Component.literal(${JSON.stringify(b.container.title ?? b.displayName ?? b.id)});}
-      @Override protected AbstractContainerMenu createMenu(int id,Inventory inv){return new ChestMenu(MenuType.GENERIC_9x${b.container.rows},id,inv,this,${b.container.rows});}
+      @Override protected AbstractContainerMenu createMenu(int id,Inventory inv){return ${b.container.screen?`ContainerMenus.open(${index},id,inv,this)`:`new ChestMenu(MenuType.GENERIC_9x${b.container.rows},id,inv,this,${b.container.rows})`};}
       @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries){super.loadAdditional(tag,registries);items=NonNullList.withSize(${size},ItemStack.EMPTY);ContainerHelper.loadAllItems(tag,items,registries);}
       @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries){super.saveAdditional(tag,registries);ContainerHelper.saveAllItems(tag,items,registries);}
     }`,

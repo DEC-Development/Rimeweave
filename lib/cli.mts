@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { DesignError, designInput } from "./compiler/design/input.mts";
+import { plan } from "./compiler/design/memory.mts";
+import { isDesign, withDesign } from "./compiler/design/compile.mts";
+import { agentChoice, availableAgents } from "./project/agents.mts";
 import { parseArgs } from "node:util";
 import { resolve, join } from "node:path";
 import { create } from "./project/create.mts";
@@ -21,9 +25,10 @@ import { check } from "./project/check.mts";
 
 process.setSourceMapsEnabled(true);
 function report(error: unknown) {
+  if (error instanceof DesignError) return console.error(error.message);
   console.error(error instanceof Error ? error.stack : String(error));
 }
-async function dev(root: string, target?: string) {
+async function dev(root: string, target?: string, minecraft?: string) {
   let busy = false,
     pending = false;
   let timer: NodeJS.Timeout;
@@ -36,7 +41,7 @@ async function dev(root: string, target?: string) {
     do {
       pending = false;
       try {
-        await build(root, target, false);
+        await build(root, target, false, { minecraft });
       } catch (e) {
         report(e);
       }
@@ -44,7 +49,8 @@ async function dev(root: string, target?: string) {
     busy = false;
   }
   const watcher = watch(
-    ["src", "assets", "native", "rimeweave.json", "tsconfig.json"].map((p) => join(root, p)),
+    ["src", "design", "assets", "native", "compilers", "rimeweave.json", "tsconfig.json",
+      ...(config(root, target).compilerModules ?? []).filter(path => path.startsWith(".") || path.includes(":"))].map((p) => resolve(root, p)),
     { ignoreInitial: true },
   );
   watcher.on("all", () => {
@@ -66,11 +72,18 @@ async function main() {
     options: {
       id: { type: "string" },
       rules: { type: "boolean" },
+      design: { type: "boolean" },
+      stdin: { type: "boolean" },
+      incremental: { type:"boolean" },
+      revision: { type:"string" },
+      force: { type: "boolean" },
+      agent: { type: "string" },
       project: { type: "string", short: "p" },
       server: { type: "string" },
       port: { type: "string" },
       "game-root": { type: "string" },
       "game-version": { type: "string" },
+      minecraft: { type: "string" },
       "fabric-api": { type: "string" },
       world: { type: "string" },
       help: { type: "boolean", short: "h" },
@@ -79,13 +92,38 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] | watch [target] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>",
+      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
     );
   if (extra.length) throw Error("Unexpected arguments");
+  if (values.agent) process.env.RIMEWEAVE_AGENT = agentChoice(values.agent);
   switch (cmd) {
+    case "lsp":
+      return (await import("./design-server.mts")).listen();
+    case "agents":
+      return console.log(JSON.stringify(availableAgents()));
+    case "design-request":
+    case "generate": {
+      const c = config(root);
+      if (!isDesign(c)) throw Error("请将运行时项目的 entry 设为 design。");
+      if (cmd === "design-request") {
+        const input = designInput(c);
+        if (!values.incremental) return console.log(input.prompt);
+        const { revision, prompt, reused } = plan(input, resolve(root, ".rimeweave", "design"));
+        return console.log(JSON.stringify({ revision, reused, total: input.statements.length, prompt }));
+      }
+      if (values.revision && !values.stdin) throw Error("--revision 需要 --stdin");
+      const response = values.stdin
+        ? await import("node:stream/consumers").then((m) => m.text(process.stdin))
+        : undefined;
+      return withDesign(c, async () => {}, {
+        force: values.force,
+        response,
+        revision: values.revision,
+      });
+    }
     case "create":
       if (!arg) throw Error("Missing directory");
-      return create(resolve(arg), values.id, values.rules);
+      return create(resolve(arg), values.id, values.rules, values.design);
     case "bedrock-dev": {
       if (!values.server) throw Error("Set --server to the Bedrock Dedicated Server executable");
       const c = config(root, "bedrock");
@@ -126,7 +164,7 @@ async function main() {
     case "prepare-debug": {
       if (!process.env.RIMEWEAVE_DEBUG_SESSION) throw Error("Missing debug session");
       const c = config(root);
-      await (c.mode === "runtime" ? prepareRuntimePreview(c) : prepareRules(c));
+      await withDesign(c, async project => {await (project.mode === "runtime" ? prepareRuntimePreview(project) : prepareRules(project));});
       return;
     }
     case "hud-preview": {
@@ -144,8 +182,8 @@ async function main() {
     case "profile":
     case "check": {
       const c = config(root);
-      if (cmd === "check") check(root);
-      if (c.mode === "runtime") {
+      if (cmd === "check" && !isDesign(c)) check(root);
+      if (c.mode === "runtime") return withDesign(c, async c => {
         if (cmd === "profile") {
           await previewRuntime(c, Number(arg ?? 10000), true);
           return;
@@ -155,8 +193,7 @@ async function main() {
           return;
         }
         console.log("Type checking passed");
-        return;
-      }
+      });
       if (cmd === "profile") throw Error("Profile requires runtime mode");
       const ir = await compile(c);
       for (const java of new Set(c.targets.map(target=>target==="fabric"||target==="neoforge"))) lower(c.id, ir, java);
@@ -182,10 +219,10 @@ async function main() {
       }
       return;
     case "build":
-      await build(root, arg);
+      await build(root, arg, true, { minecraft: values.minecraft });
       return;
     case "watch":
-      return dev(root, arg);
+      return dev(root, arg, values.minecraft);
     default:
       throw Error("Unknown command: " + cmd);
   }

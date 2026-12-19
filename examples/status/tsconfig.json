@@ -1,0 +1,1 @@
+{"extends":"../rules/tsconfig.json","include":["src"]}

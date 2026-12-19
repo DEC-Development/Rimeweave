@@ -1,3 +1,4 @@
+import { javaStatusOperations } from "./status.mts";
 /** Compiled with each loader's actual game dependencies, then called by the V8 host. */
 export function javaGameSource(modId: string) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;
@@ -57,7 +58,9 @@ public final class GameAccess {
   private static ItemStack stack(JsonObject value){if(value==null)return ItemStack.EMPTY;ResourceLocation id=ResourceLocation.parse(str(value,"typeId"));if(!BuiltInRegistries.ITEM.containsKey(id))throw new IllegalArgumentException("Unknown item: "+id);ItemStack result=new ItemStack(BuiltInRegistries.ITEM.get(id),value.get("count").getAsInt());if(result.getCount()>result.getMaxStackSize())throw new IllegalArgumentException("Stack exceeds native limit");return result;}
   private static Map<String,Object> block(ServerLevel level,BlockPos pos){if(!level.hasChunkAt(pos))return null;BlockState state=level.getBlockState(pos);Map<String,Object> properties=new HashMap<>();for(Property<?> property:state.getProperties()){Object value=state.getValue(property);properties.put(property.getName(),value instanceof Number||value instanceof Boolean?value:value.toString().toLowerCase(Locale.ROOT));}return Map.of("typeId",BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),"position",point(pos),"states",properties);}
   private static LivingEntity living(Entity e){if(e instanceof LivingEntity living)return living;throw new IllegalStateException("Entity has no health or effects");}
+  ${javaStatusOperations}
   private static Object action(MinecraftServer server,String op,JsonObject a){
+    if(op.equals("status.tick"))return server.overworld().getGameTime();
     String id=str(a,"id");
     if(op.equals("entity.find")){Entity entity=find(server,id);return entity==null?null:identity(entity);}
     if(op.startsWith("data.")){
@@ -93,6 +96,7 @@ public final class GameAccess {
       }
     }
     Entity e=require(server,id);
+    if(op.startsWith("attribute.")||op.startsWith("effect.")||op.startsWith("enchantment.")){if(!(e instanceof LivingEntity living))return null;return statusOperation(server,living,op,a);}
     switch(op){
       case "entity.snapshot":return snapshot(e);
       case "entity.health":{LivingEntity living=living(e);living.setHealth((float)Math.min(num(a,"value"),living.getMaxHealth()));return null;}

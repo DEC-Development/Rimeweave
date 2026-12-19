@@ -1,5 +1,6 @@
 import type { Entity, EntityController } from "./runtime.d.mts";
 import type { EntityDefinition } from "./entity.mts";
+import { animationCueEvent, nativeAnimationCues } from "./entity-timeline.mts";
 
 /** Stable, exactly representable Molang integer; declaration order never changes saved state IDs. */
 export function nativeStateId(name: string) {
@@ -160,12 +161,21 @@ export function bindEntityDefinitions(
       definition.controller ||
       Object.values(definition.events ?? {}).some((event) => event.run) ||
       Object.values(definition.stateMachine?.states ?? {}).some(
-        (state) => state.onEnter || state.onExit || state.onTick,
+        (state) =>
+          state.onEnter || state.onExit || state.onTick || nativeAnimationCues(state).length,
       );
     if (!needsCode) continue;
     bindings.bind(namespace + ":" + definition.id, (entity) => {
       const controller = definition.controller?.(entity) ?? {};
       const states = definition.stateMachine?.states;
+      const cueCallbacks = new Map(
+        Object.entries(states ?? {}).flatMap(([state, definition]) =>
+          nativeAnimationCues(definition).map(
+            (cue) =>
+              [namespace + ":" + animationCueEvent(state, cue.index), { state, ...cue }] as const,
+          ),
+        ),
+      );
       return {
         onAttach() {
           controller.onAttach?.();
@@ -180,6 +190,11 @@ export function bindEntityDefinitions(
           controller.onStateChange?.(previous, current);
         },
         onEvent(eventId) {
+          const cue = cueCallbacks.get(eventId);
+          if (cue) {
+            cue.run(entity, { state: cue.state, tick: cue.tick });
+            return;
+          }
           const prefix = namespace + ":";
           if (eventId.startsWith(prefix))
             definition.events?.[eventId.slice(prefix.length)]?.run?.(entity);

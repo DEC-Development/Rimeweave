@@ -1,5 +1,6 @@
 import { javaGoals, javaGoalWrapper, foodPredicate } from "./entity-ai.mts";
 import type { EntityDefinition } from "../../../sdk/entity.mts";
+import {animationCueEvent,nativeAnimationCues} from "../../../sdk/entity-timeline.mts";
 import { javaResistanceSource } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
 import { existsSync } from "node:fs";
@@ -44,6 +45,16 @@ export function javaEntitySource(
     machine = e.stateMachine;
   const initial = machine?.initial;
   const eventsClass = `rimeweave.mod_${namespace}.EntityEvents`;
+  const timeline=states.map(state=>({name:state.name,cues:nativeAnimationCues(machine?.states[state.name])})).filter(state=>state.cues.length);
+  const timelineSource=timeline.length?`
+  private int rimeweaveTimelineTick;
+  private boolean rimeweaveTimelineStarted;
+  private void rimeweaveAdvanceTimeline(){if(!rimeweaveTimelineStarted){rimeweaveTimelineStarted=true;rimeweaveTimelineCue(0);}if(rimeweaveTimelineTick<Integer.MAX_VALUE)rimeweaveTimelineCue(++rimeweaveTimelineTick);}
+  private void rimeweaveTimelineCue(int tick){switch(rimeweaveState()){
+    ${timeline.map(state=>`case "${state.name}" -> {${state.cues.map(cue=>`if(tick==${cue.tick})${eventsClass}.emit(this,"${namespace}:${e.id}","${namespace}:${animationCueEvent(state.name,cue.index)}");`).join("\n")}}`).join("\n")}
+    default -> {}
+  }}
+  `:"";
   const events = Object.entries(e.events ?? {})
     .map(
       ([name, event]) => `case "${namespace}:${name}" -> {
@@ -58,19 +69,21 @@ export function javaEntitySource(
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
   private static final EntityDataAccessor<Long> RW_STATE_START=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.LONG);
   private int rimeweaveTimer;
+  ${timelineSource}
   @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(RW_STATE,"${initial}");builder.define(RW_STATE_START,0L);}
   public String rimeweaveState(){return entityData.get(RW_STATE);}
   public long rimeweaveStateAge(){return Math.max(0L,level().getGameTime()-entityData.get(RW_STATE_START));}
   private void rimeweaveSetState(String state){
     entityData.set(RW_STATE,state);entityData.set(RW_STATE_START,level().getGameTime());getNavigation().stop();
+    ${timeline.length?"rimeweaveTimelineTick=0;rimeweaveTimelineStarted=false;":""}
     double speed=switch(state){${states.map((s) => `case "${s.name}" -> ${s.movement};`).join("")}default -> throw new IllegalArgumentException(state);};
     getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(speed);
     rimeweaveTimer=switch(state){${states.map((s) => `case "${s.name}" -> ${s.after?.ticks ?? 0};`).join("")}default -> 0;};
     rimeweaveGoals(state);
   }
-  @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());}
-  @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));}
-  @Override public void tick(){super.tick();if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
+  @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());${timeline.length?'tag.putInt("rimeweave_timeline_tick",rimeweaveTimelineTick);tag.putBoolean("rimeweave_timeline_started",rimeweaveTimelineStarted);':""}}
+  @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));${timeline.length?'if(known){rimeweaveTimelineTick=tag.contains("rimeweave_timeline_tick")?Math.max(0,tag.getInt("rimeweave_timeline_tick")):(int)Math.min(Integer.MAX_VALUE,rimeweaveStateAge());rimeweaveTimelineStarted=!tag.contains("rimeweave_timeline_started")||tag.getBoolean("rimeweave_timeline_started");}':""}}
+  @Override public void tick(){super.tick();${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
     ${states
       .filter((s) => s.after)
       .map((s) => `case "${s.name}" -> rimeweaveEvent("${namespace}:${s.after!.event}");`)

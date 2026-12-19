@@ -18,3 +18,5 @@ export function debugBundlePath(c: Config, prefix: string): string {
 export const hudRuntimePath=resolve(frameworkRoot,"sdk/ui/runtime.mts");
 
 export const combatRuntimePath=resolve(frameworkRoot,"sdk/combat-runtime.mts");
+
+export const statusRuntimePath=resolve(frameworkRoot,"sdk/status-runtime.mts");

@@ -7,6 +7,8 @@ import { bedrockResistanceTriggers } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 import {bedrockEntityVisuals} from "./entity-visuals.mts";
+import {bedrockEntityTimeline} from "./entity-timeline.mts";
+import type {ParticleDocument} from "../../compiler/particles/registry.mts";
 
 /** Emit entity behavior definitions. A resource-pack client entity is supplied separately. */
 export function bedrockEntities(
@@ -14,6 +16,7 @@ export function bedrockEntities(
   defs: EntityDefinition[],
   files: Files,
   target: "bedrock" | "netease",
+  particleDefinitions:ParticleDocument[] = [],
 ) {
   for (const d of defs) {
     if (target === "netease" && (d.stateMachine || d.events || d.triggers))
@@ -55,17 +58,19 @@ export function bedrockEntities(
     const states = effectiveStates(d);
     const group = (name: string) => c.id + ":rw_state_" + name;
     const stateIndex = nativeStateId;
+    const timeline=bedrockEntityTimeline(c.id,d,groups,events);
     const apply = (name: string) => ({
       remove: {
-        component_groups: [...states.map((state) => group(state.name)), ...ai.conditionalGroups],
+        component_groups: [...states.map((state) => group(state.name)), ...ai.conditionalGroups,...timeline.groupNames],
       },
-      add: { component_groups: [group(name)] },
-      set_property: { [property]: stateIndex(name) },
+      add: { component_groups: [group(name),...(timeline.entries.get(name)?.first?[timeline.entries.get(name)!.first!]:[])] },
+      set_property: { [property]: stateIndex(name),...(timeline.enabled?{[timeline.property]:timeline.entries.get(name)?.stage??0}:{}) },
+      ...(timeline.entries.get(name)?.commands.length?{queue_command:{command:timeline.entries.get(name)!.commands}}:{}),
     });
     for (const state of states) {
       const values: Record<string, unknown> = { "minecraft:movement": { value: state.movement } };
       ai.add(values, state.behaviors, state.name);
-      if (state.after)
+      if (state.after&&!timeline.entries.has(state.name))
         values["minecraft:timer"] = {
           looping: false,
           time: state.after.ticks / 20,
@@ -167,6 +172,7 @@ export function bedrockEntities(
                       default: stateIndex(d.stateMachine!.initial),
                       client_sync: true,
                     },
+                    ...(timeline.enabled?{[timeline.property]:{type:"int",range:[0,timeline.maxStage],default:0,client_sync:false}}:{}),
                   },
                 }
               : {}),
@@ -194,7 +200,7 @@ export function bedrockEntities(
           "minecraft:client_entity": {
             description: {
               identifier: c.id + ":" + d.id,
-              ...bedrockEntityVisuals(c,d,files,prefix),
+              ...bedrockEntityVisuals(c,d,files,prefix,particleDefinitions),
             },
           },
         },

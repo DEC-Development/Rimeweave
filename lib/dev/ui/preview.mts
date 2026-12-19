@@ -7,15 +7,17 @@ import { discoverDeclarations } from "../../compiler/declarations.mts";
 import { previewFunctions, uiModule } from "../../project/preview-syntax.mts";
 import { validateHuds } from "../../compiler/ui/validate.mts";
 import { config } from "../../project/config.mts";
-import type { HudDefinition, HudState } from "../../../sdk/ui/index.mts";
+import { animationFrame, type HudDefinition, type HudState } from "../../../sdk/ui/index.mts";
 import {
   layoutHud,
   mergeHudState,
   resolveHud,
   hudGeometrySignature,
   assertHudGeometry,
+  type HudFrame,
 } from "../../../sdk/ui/layout.mts";
 import { encodeHud } from "../../../sdk/ui/title-packet.mts";
+import { compileContainerPreviews, type ContainerPreview } from "./container-preview.mts";
 
 export async function compileHudPreviews(root: string): Promise<HudDefinition[]> {
   const c = config(root),
@@ -176,6 +178,7 @@ export async function startHudPreview(
 ): Promise<{ server: Server; url: string; close(): Promise<void> }> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("Invalid preview port");
   let previews: HudDefinition[] = [],
+    containers: ContainerPreview[] = [],
     error = "",
     revision = 0,
     busy = false,
@@ -189,7 +192,12 @@ export async function startHudPreview(
     do {
       pending = false;
       try {
-        previews = await compileHudPreviews(root);
+        const [nextHuds, nextContainers] = await Promise.all([
+          compileHudPreviews(root),
+          compileContainerPreviews(config(root)),
+        ]);
+        previews = nextHuds;
+        containers = nextContainers;
         error = "";
       } catch (e) {
         error = String(e);
@@ -235,7 +243,14 @@ export async function startHudPreview(
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/previews") {
-        json({ revision, error, previews: previews.map((h) => ({ id: h.id, state: h.state })) });
+        json({
+          revision,
+          error,
+          previews: [
+            ...previews.map((h) => ({ id: h.id, state: h.state })),
+            ...containers.map(({ id, state }) => ({ id, state })),
+          ],
+        });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/frame") {
@@ -245,6 +260,11 @@ export async function startHudPreview(
           if (data.length > 65536) throw Error("Request too large");
         }
         const { id, state } = JSON.parse(data) as { id: string; state: HudState };
+        const container = containers.find((value) => value.id === id);
+        if (container) {
+          json(previewMotion(container.frame));
+          return;
+        }
         const hud = previews.find((h) => h.id === id);
         if (!hud) throw Error("Preview not found");
         const merged = mergeHudState(hud, hud.state, state);
@@ -253,7 +273,7 @@ export async function startHudPreview(
         const c = config(root);
         if (c.targets.some((t) => t === "bedrock" || t === "netease"))
           encodeHud(c.id, layout, merged);
-        json(resolveHud(layout, merged));
+        json(previewMotion(resolveHud(layout, merged)));
         return;
       }
       if (req.method === "GET" && url.pathname === "/asset") {
@@ -293,15 +313,84 @@ export async function startHudPreview(
   };
 }
 
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rimeweave HUD Preview</title>
+function previewMotion<T extends HudFrame>(frame: T) {
+  const animation = frame.animation;
+  if (!animation) return frame;
+  // Sample the shared animation curve, including the end pose before looping.
+  const samples = Array.from({ length: 33 }, (_, i) =>
+    animationFrame({ ...animation, repeat: "once" }, (animation.duration * i) / 32),
+  );
+  return { ...frame, motion: samples };
+}
+
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rimeweave UI Preview</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#11171d;color:#e2e9ef}*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;display:grid;grid-template-rows:54px minmax(0,1fr)}header{display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #303b45}header strong{font-size:14px;letter-spacing:.02em}select,input,textarea{font:inherit;color:inherit;background:#232d36;border:1px solid #435260;border-radius:5px;padding:6px}aside{overflow:auto;padding:20px;border-left:1px solid #303b45;background:#161f27;min-width:220px}main{display:grid;grid-template-columns:minmax(0,1fr) 250px;min-height:0}section{min-height:0;padding:22px;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}#screen{width:min(100%,calc((100vh - 98px) * 1.77778));aspect-ratio:16/9;position:relative;overflow:hidden;border:1px solid #415464;background:linear-gradient(#293c4b 0 50%,#202d35 50%);box-shadow:0 15px 50px #0006}#screen::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:24px 24px}#canvas{position:absolute;transform-origin:top left;width:480px;height:270px;overflow:hidden;image-rendering:pixelated}#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ffffff8c;font:20px monospace}.element{position:absolute;overflow:hidden;white-space:pre;font:9px monospace;display:flex;align-items:center}h2{font-size:14px;margin:0 0 18px}label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#aabac7;margin-bottom:14px}label input[type=checkbox]{align-self:start}.status{margin-left:auto;font:12px monospace;color:#8cd5bd}#error{position:absolute;top:15px;left:20px;right:20px;color:#f3a9a9;font-size:12px;white-space:pre-wrap;z-index:20}button{background:#243641;border:1px solid #4a6977;color:#d9edf5;padding:6px 11px;border-radius:5px;cursor:pointer}small{color:#8ea4b3} @media(max-width:680px){body{height:auto;overflow:auto}main{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{border-left:0;border-top:1px solid #303b45}section{padding:12px}}
-</style></head><body><header><strong>Rimeweave / HUD Preview</strong><select id="views" aria-label="HUD preview"></select><span class="status" id="status">Compiling</span></header><main><section><div id="error"></div><div id="screen"><div id="canvas"><div id="crosshair">+</div><div id="nodes"></div></div></div></section><aside><h2>State</h2><div id="fields"></div><button id="reset">Reset state</button><p><small>480 × 270 · live compile</small></p></aside></main>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#11171d;color:#e2e9ef}*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;display:grid;grid-template-rows:54px minmax(0,1fr)}header{display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #303b45}header strong{font-size:14px;letter-spacing:.02em}select,input,textarea{font:inherit;color:inherit;background:#232d36;border:1px solid #435260;border-radius:5px;padding:6px}aside{overflow:auto;padding:20px;border-left:1px solid #303b45;background:#161f27;min-width:220px}main{display:grid;grid-template-columns:minmax(0,1fr) 250px;min-height:0}section{min-height:0;padding:22px;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}#screen{width:min(100%,calc((100vh - 98px) * 1.77778));aspect-ratio:16/9;position:relative;overflow:hidden;border:1px solid #415464;background:linear-gradient(#293c4b 0 50%,#202d35 50%);box-shadow:0 15px 50px #0006}#screen::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:24px 24px}#canvas{position:absolute;transform-origin:top left;width:480px;height:270px;overflow:hidden;image-rendering:pixelated}#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ffffff8c;font:20px monospace}#nodes,.preview-layer{position:absolute;inset:0;pointer-events:none}.element{position:absolute;overflow:hidden;white-space:pre;font:9px monospace;display:flex;align-items:center}h2{font-size:14px;margin:0 0 18px}label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#aabac7;margin-bottom:14px}label input[type=checkbox]{align-self:start}.status{margin-left:auto;font:12px monospace;color:#8cd5bd}#error{position:absolute;top:15px;left:20px;right:20px;color:#f3a9a9;font-size:12px;white-space:pre-wrap;z-index:20}button{background:#243641;border:1px solid #4a6977;color:#d9edf5;padding:6px 11px;border-radius:5px;cursor:pointer}small{color:#8ea4b3} @media(max-width:680px){body{height:auto;overflow:auto}main{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{border-left:0;border-top:1px solid #303b45}section{padding:12px}}
+</style></head><body><header><strong>Rimeweave / UI Preview</strong><select id="views" aria-label="UI preview"></select><span class="status" id="status">Compiling</span></header><main><section><div id="error"></div><div id="screen"><div id="canvas"><div id="crosshair">+</div><div id="nodes"></div></div></div></section><aside><h2>State</h2><div id="fields"></div><button id="reset">Reset state</button> <button id="replay">Replay</button><p><small>480 × 270 · live compile</small></p></aside></main>
 <script>
-const select=document.querySelector('#views'),fields=document.querySelector('#fields'),nodes=document.querySelector('#nodes'),err=document.querySelector('#error'),status=document.querySelector('#status');let list=[],patch={},revision=-1,serial=0;
+const select=document.querySelector('#views'),fields=document.querySelector('#fields'),nodes=document.querySelector('#nodes'),err=document.querySelector('#error'),status=document.querySelector('#status');let list=[],patch={},revision=-1,serial=0,motionKey="",motionLayer;
 new ResizeObserver(()=>{const screen=document.querySelector('#screen');document.querySelector('#canvas').style.transform='scale('+screen.clientWidth/480+')'}).observe(document.querySelector('#screen'));
 function inputs(){fields.replaceChildren();const current=list.find(h=>h.id===select.value);if(!current)return;for(const [key,initial] of Object.entries(current.state)){const label=document.createElement('label');label.textContent=key;const complex=typeof initial==='object';const input=document.createElement(complex?'textarea':'input');if(!complex)input.type=typeof initial==='boolean'?'checkbox':typeof initial==='number'?'number':'text';if(complex)input.value=JSON.stringify(patch[key]??initial,null,2);else if(input.type==='checkbox')input.checked=patch[key]??initial;else input.value=patch[key]??initial;input.addEventListener('input',()=>{try{patch[key]=complex?JSON.parse(input.value):input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;err.textContent='';draw()}catch(e){err.textContent=String(e)}});label.append(input);fields.append(label)}}
-async function draw(){if(!select.value){nodes.replaceChildren();return}const token=++serial;try{const response=await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch})});const frame=await response.json();if(token!==serial)return;if(!response.ok){err.textContent=frame.error;return}nodes.replaceChildren();const x=frame.anchor.endsWith('left')?0:frame.anchor.endsWith('right')?480-frame.width:(480-frame.width)/2;const y=frame.anchor.startsWith('top')?0:frame.anchor.startsWith('bottom')?270-frame.height:(270-frame.height)/2;for(const n of frame.draw){const el=document.createElement('div');el.className='element';Object.assign(el.style,{left:x+frame.offset[0]+n.x+'px',top:y+frame.offset[1]+n.y+'px',width:n.width+'px',height:n.height+'px'});if(n.kind==='rect')el.style.background=n.color;else if(n.kind==='image'){const img=document.createElement('img');img.src='/asset?path='+encodeURIComponent(n.texture)+'&rev='+revision;img.style.cssText='width:100%;height:100%;image-rendering:pixelated';el.append(img)}else{el.textContent=n.text;el.style.color=n.color;el.style.justifyContent={left:'flex-start',center:'center',right:'flex-end'}[n.align];if(n.shadow)el.style.textShadow='1px 1px #000'}nodes.append(el)}}catch(e){err.textContent=String(e)}}
+function drawElements(parent, draw, x, y) {
+  parent.replaceChildren();
+  for (const n of draw) {
+    const el = document.createElement('div');
+    el.className = 'element';
+    Object.assign(el.style, {left:x+n.x+'px', top:y+n.y+'px', width:n.width+'px', height:n.height+'px'});
+    if (n.kind === 'rect') el.style.background = n.color;
+    else if (n.kind === 'image') {
+      const img = document.createElement('img');
+      img.src = '/asset?path='+encodeURIComponent(n.texture)+'&rev='+revision;
+      img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated';
+      el.append(img);
+    } else {
+      el.textContent = n.text;
+      el.style.color = n.color;
+      el.style.justifyContent = {left:'flex-start', center:'center', right:'flex-end'}[n.align];
+      if (n.shadow) el.style.textShadow = '1px 1px #000';
+    }
+    parent.append(el);
+  }
+}
+function layer() {
+  const el = document.createElement('div');
+  el.className = 'preview-layer';
+  return el;
+}
+async function draw() {
+  const token = ++serial;
+  if (!select.value) {nodes.replaceChildren();motionKey='';return;}
+  try {
+    const response = await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch})});
+    const frame = await response.json();
+    if (token !== serial) return;
+    if (!response.ok) {err.textContent=frame.error;return;}
+    const x = (frame.anchor.endsWith('left')?0:frame.anchor.endsWith('right')?480-frame.width:(480-frame.width)/2)+frame.offset[0];
+    const y = (frame.anchor.startsWith('top')?0:frame.anchor.startsWith('bottom')?270-frame.height:(270-frame.height)/2)+frame.offset[1];
+    const key = frame.id+':'+revision;
+    const restart = key !== motionKey;
+    if (restart) {
+      nodes.replaceChildren();
+      motionLayer = layer();
+      if (frame.animatedDraw) nodes.append(layer(),motionLayer,layer());
+      else nodes.append(motionLayer);
+      motionKey = key;
+    }
+    if (frame.animatedDraw) {
+      drawElements(nodes.firstElementChild, frame.draw, x, y);
+      drawElements(motionLayer, frame.animatedDraw, x, y);
+      drawElements(nodes.lastElementChild, frame.foregroundDraw, x, y);
+    } else drawElements(motionLayer, frame.draw, x, y);
+    document.querySelector('#crosshair').hidden = !!frame.animatedDraw;
+    if (restart && frame.motion) {
+      motionLayer.animate(frame.motion.map(point=>({opacity:point.opacity,transform:'translate('+point.offset[0]+'px, '+point.offset[1]+'px)'})), {
+        duration:frame.animation.duration*50,
+        iterations:frame.animation.repeat==='loop'?Infinity:1,
+        fill:'both'
+      });
+    }
+  } catch (e) {err.textContent=String(e);}
+}
 async function refresh(){try{const data=await(await fetch('/api/previews')).json();if(data.revision===revision)return;revision=data.revision;err.textContent=data.error;status.textContent=data.error?'Compile error':data.previews.length?'Live':'No @Preview';const old=select.value;list=data.previews;select.replaceChildren(...list.map(h=>{const option=document.createElement('option');option.value=option.textContent=h.id;return option}));if(list.some(h=>h.id===old))select.value=old;else patch={};const current=list.find(h=>h.id===select.value);if(current)patch=Object.fromEntries(Object.entries(patch).filter(([key,value])=>Object.hasOwn(current.state,key)&&typeof current.state[key]===typeof value));inputs();draw()}catch(e){status.textContent='Disconnected'}}
-select.onchange=()=>{patch={};inputs();draw()};document.querySelector('#reset').onclick=()=>{patch={};inputs();draw()};refresh();setInterval(refresh,500);
+select.onchange=()=>{patch={};motionKey='';inputs();draw()};document.querySelector('#replay').onclick=()=>{motionKey='';draw()};document.querySelector('#reset').onclick=()=>{patch={};inputs();draw()};refresh();setInterval(refresh,500);
 </script></body></html>`;

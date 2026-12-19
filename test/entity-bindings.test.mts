@@ -41,7 +41,12 @@ test("definitions bind native triggers and state hooks per instance and release 
       },
     },
   );
-  const a = { id: "a", typeId: "demo:fox", state: "idle", triggerEvent() {} } as unknown as Entity & {state:string},
+  const a = {
+      id: "a",
+      typeId: "demo:fox",
+      state: "idle",
+      triggerEvent() {},
+    } as unknown as Entity & { state: string },
     b = { ...a, id: "b" };
   loaded = [a, b];
   bindEntityDefinitions(
@@ -105,7 +110,12 @@ test("disposing a binding during attachment stops callbacks and still permits re
     disposed = 0,
     ticks = 0,
     events = 0;
-  const entity = { id: "a", typeId: "demo:fox", state: undefined, triggerEvent() {} } as unknown as Entity;
+  const entity = {
+    id: "a",
+    typeId: "demo:fox",
+    state: undefined,
+    triggerEvent() {},
+  } as unknown as Entity;
   const runtime = createEntityBindings(
     {
       world: { getEntities: () => [entity] },
@@ -148,6 +158,86 @@ test("disposing a binding during attachment stops callbacks and still permits re
   next();
 });
 
+test("animation timeline dispatches typed callbacks in native event order per entity", () => {
+  const calls: string[] = [];
+  const a = { id: "a", typeId: "demo:fox", state: "cast", triggerEvent() {} } as unknown as Entity;
+  const b = { ...a, id: "b" };
+  let tick = () => {};
+  let queued = [
+    { entityId: "a", eventId: "demo:rw_cue_cast_1" },
+    { entityId: "b", eventId: "demo:rw_cue_cast_1" },
+    { entityId: "a", eventId: "demo:rw_cue_cast_0" },
+  ];
+  const runtime = createEntityBindings(
+    {
+      world: { getEntities: () => [a, b] },
+      system: {
+        runInterval(fn) {
+          tick = fn;
+          return 1;
+        },
+        clearRun() {},
+      },
+    },
+    {
+      watch() {
+        return {
+          drain() {
+            const events = queued;
+            queued = [];
+            return events;
+          },
+          dispose() {},
+        };
+      },
+    },
+  );
+  bindEntityDefinitions(
+    "demo",
+    [
+      {
+        id: "fox",
+        health: 10,
+        size: { width: 1, height: 1 },
+        stateMachine: {
+          initial: "cast",
+          states: {
+            cast: {
+              animation: {
+                cues: [
+                  {
+                    tick: 14,
+                    run(entity, cue) {
+                      calls.push(`${entity.id}:${cue.state}:${cue.tick}`);
+                    },
+                  },
+                  {
+                    tick: 10,
+                    effect: { particle: "demo:snow" },
+                    run(entity, cue) {
+                      calls.push(`${entity.id}:${cue.state}:${cue.tick}`);
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        controller: () => ({
+          onEvent(id) {
+            calls.push(id);
+          },
+        }),
+      },
+    ],
+    runtime,
+  );
+  tick();
+  tick();
+  assert.deepEqual(calls, ["a:cast:10", "b:cast:10", "a:cast:14"]);
+  runtime.dispose();
+});
+
 test("a built Bedrock example automatically runs entity trigger code through native script events", async () => {
   const [artifact] = await build(resolve("examples/entity-triggers"), "bedrock", false);
   const files = unzipSync(readFileSync(artifact));
@@ -178,7 +268,7 @@ test("a built Bedrock example automatically runs entity trigger code through nat
     world: {
       sendMessage: (text: string) => messages.push(text),
       getAllPlayers: () => [],
-      getEntity: (id: string) => id === entity.id ? entity : undefined,
+      getEntity: (id: string) => (id === entity.id ? entity : undefined),
       getDimension: (name: string) => ({
         getEntities: () => (name === "overworld" ? [entity] : []),
       }),

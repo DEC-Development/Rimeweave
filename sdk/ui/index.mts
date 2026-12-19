@@ -1,3 +1,7 @@
+import type { UiAnimation } from "./animation.mts";
+export { Animate, Fade, FadeIn, FadeOut, Slide, SlideIn, SlideOut, EaseIn, EaseOut, EaseInOut, Loop, animationFrame, type AnimationTrack, type UiAnimation, type UiAnimationFrame } from "./animation.mts";
+export { defineContainerScreen, Slot, SlotGrid, type ContainerScreen, type ContainerSlot } from "./container.mts";
+
 export type HudValue =
   string | number | boolean | null | readonly HudValue[] | { readonly [key: string]: HudValue };
 export type HudState = Record<string, HudValue>;
@@ -54,6 +58,7 @@ export interface HudDefinition<S extends HudState = HudState> {
   readonly state: S;
   readonly anchor: Anchor;
   readonly offset?: readonly [number, number];
+  readonly animation?: UiAnimation;
   readonly root?: HudNode<S>;
   readonly render?: (state: Readonly<S>) => HudNode;
 }

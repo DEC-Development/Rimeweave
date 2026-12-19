@@ -20,6 +20,7 @@ export function javaItemSource(
   item: ItemDefinition,
   index: number,
   neo: boolean,
+  runtime = false,
 ) {
   const cls = "CustomItem" + index;
   const tool = toolProfile(item),
@@ -31,7 +32,8 @@ export function javaItemSource(
   const duration = item.use?.durationTicks ?? (item.food ? 32 : 0);
   const animation = (item.use?.animation ?? (item.food ? "eat" : "none")).toUpperCase();
   const cooldown = item.use?.cooldownTicks ?? 0;
-  const hooks = item.events;
+  const grants=item.food?.effects??[];
+  const hooks = runtime&&grants.length?{...item.events,onConsume:true}:item.events;
   const props = [
     "new Item.Properties()",
     durability
@@ -187,6 +189,18 @@ export function javaItemSource(
       ${hooks?.onConsume || hooks?.onUseComplete ? "ItemStack before=stack.copy();" : ""}
       ItemStack result=${item.food ? "super.finishUsingItem(stack,level,actor)" : "stack"};
       if(!level.isClientSide && actor instanceof ServerPlayer p){
+        ${!runtime?grants.map(grant=>{
+          const policy=grant.effect.stacking??"refresh",max=grant.effect.maxStacks??1;
+          const stacks=policy==="stack"?`Math.min(${max},old.getAmplifier()+1+stacks)`:"Math.max(old.getAmplifier()+1,stacks)";
+          const time=policy==="extend"?"Math.min(20000000,old.getDuration()+ticks)":"Math.max(old.getDuration(),ticks)";
+          return `if(p.getRandom().nextDouble()<${grant.chance??1}d){
+            var type=BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse("${namespace}:${grant.effect.id}")).orElseThrow();
+            var old=p.getEffect(type);int ticks=${grant.durationTicks??grant.effect.durationTicks},stacks=${grant.stacks??1};
+            ${policy!=="replace"?`if(old!=null){stacks=${stacks};ticks=${time};}`:""}
+            var next=new net.minecraft.world.effect.MobEffectInstance(type,ticks,stacks-1);
+            if(p.canBeAffected(next)){if(old!=null)p.removeEffect(type);p.addEffect(next);}
+          }`;
+        }).join("\n"):""}
         ${hooks?.onUseComplete ? 'ContentEvents.item(p,before,"onUseComplete",Map.of());' : ""}
         ${hooks?.onConsume ? 'ContentEvents.item(p,before,"onConsume",Map.of());' : ""}
         ${cooldown ? "p.getCooldowns().addCooldown(this," + cooldown + ");" : ""}

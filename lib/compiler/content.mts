@@ -1,3 +1,7 @@
+import { validateStatus } from "./status/validate.mts";
+import type { AttributeDefinition } from "../../sdk/attributes.mts";
+import type { EffectDefinition } from "../../sdk/effects.mts";
+import type { EnchantmentDefinition } from "../../sdk/enchantments.mts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { BlockDefinition } from "../../sdk/block.mts";
@@ -10,12 +14,16 @@ import { loadItemGeometry, javaItemElements, javaArmorMesh } from "./models/item
 import { maxDurability, toolProfile, repairIngredients } from "./tools/tool-profile.mts";
 import { chargeTicks } from "./items/projectiles.mts";
 import { projectAssets } from "../project/assets.mts";
+import { validateContainerScreen } from "./ui/container.mts";
 
 export interface ContentDefinitions {
   blocks: BlockDefinition[];
   items: ItemDefinition[];
   projectiles?: ProjectileDefinition[];
   recipes?: RecipeDefinition[];
+  attributes?: AttributeDefinition[];
+  effects?: EffectDefinition[];
+  enchantments?: EnchantmentDefinition[];
 }
 
 export function validateContent(c: Config, definitions: ContentDefinitions): ContentDefinitions {
@@ -76,13 +84,16 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
   }
   for (const block of definitions.blocks) {
     if(block.container&&(!Number.isInteger(block.container.rows)||block.container.rows<1||block.container.rows>6||(block.container.title!==undefined&&(typeof block.container.title!=="string"||!block.container.title.trim()))))throw Error("Invalid container definition: "+block.id);
+    validateContainerScreen(c, block);
     validateBlockStates(block);
     for(const variant of block.variants??[]){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
     if(c.targets.includes("netease")&&(block.states||block.variants||block.collision!==undefined||block.selection||block.redstone||block.events?.onRandomTick))throw Error("Advanced block definitions require a newer NetEase backend: "+block.id);
     if(c.targets.includes("bedrock")&&block.redstone)throw Error("Redstone output requires a newer Bedrock engine target: "+block.id);
     for (const hook of Object.keys(block.events ?? {}))
-      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick"].includes(hook))
+      if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick", "onContainerChange"].includes(hook))
         throw Error("Unknown block hook: " + hook);
+    if (block.events?.onContainerChange && !block.container?.screen)
+      throw Error("Container change hook requires a native container screen: " + block.id);
     for (const value of [block.destroyTime, block.explosionResistance])
       if (value !== undefined && (!Number.isFinite(value) || value < 0))
         throw Error("Invalid block strength: " + block.id);
@@ -265,5 +276,6 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     }
   }
   validateRecipes(c,definitions);
-  return { blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[] };
+  validateStatus(c,definitions);
+  return { blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

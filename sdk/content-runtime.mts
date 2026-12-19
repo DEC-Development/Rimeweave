@@ -17,6 +17,7 @@ export type NativeContentHook =
   | "onPlace"
   | "onRandomTick"
   | "onInteract"
+  | "onContainerChange"
   | "onUse"
   | "onUseOnBlock"
   | "onHitEntity"
@@ -49,7 +50,7 @@ export interface ContentSource {
   equipment?(slots: readonly EquipmentSlot[]): EquipmentSnapshot[];
 }
 
-const blockHooks = ["onPlace", "onInteract", "onRandomTick"] as const;
+const blockHooks = ["onPlace", "onInteract", "onRandomTick", "onContainerChange"] as const;
 const itemHooks = [
   "onUse",
   "onUseOnBlock",

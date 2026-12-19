@@ -2,6 +2,10 @@
 export interface AnimationContext {
   readonly behavior: string | undefined;
   readonly moving: boolean;
+  /** Normalized client movement intensity. */
+  readonly speed: number;
+  /** Client entity lifetime, in seconds. */
+  readonly age: number;
   readonly onGround: boolean;
   readonly inWater: boolean;
   readonly onFire: boolean;
@@ -13,12 +17,13 @@ export interface AnimationContext {
 }
 
 export type AnimationPredicate = (state: AnimationContext) => boolean;
+export type VisualNumber = number | ((state: AnimationContext) => number);
 export type AnimationClip = `animation.${string}`;
 export type VisualVector = readonly [number, number, number];
 
 export interface AnimationPlayback {
   readonly clip: string;
-  readonly weight?: number;
+  readonly weight?: VisualNumber;
   readonly when?: AnimationPredicate;
 }
 
@@ -27,13 +32,42 @@ export type AnimationEffect =
   | { readonly particle: `${string}:${string}`; readonly locator?: string }
   | { readonly sound: string; readonly locator?: string };
 
+/** A state-owned steady particle emitter. In local space existing particles follow the animated locator. */
+export interface AnimationAttachment {
+  readonly particle: `${string}:${string}`;
+  readonly locator: string;
+  readonly space?: "world" | "local";
+}
+
 export interface AnimationPose {
   readonly play?: readonly (string | AnimationPlayback)[];
   /** Time spent cross-fading out of this state, in game ticks. */
   readonly blendTicks?: number;
   readonly effects?: readonly AnimationEffect[];
+  readonly attachments?: readonly AnimationAttachment[];
   /** Single-shot effects fired when the state's animation clock reaches the specified tick. */
   readonly cues?: readonly { readonly tick: number; readonly effect: AnimationEffect }[];
+}
+
+export interface AnimationCueContext {
+  readonly state: string;
+  readonly tick: number;
+}
+
+/** Server callbacks share the behavior state's native animation clock. */
+export type BehaviorAnimationCue = { readonly tick: number } & (
+  | {
+      readonly effect: AnimationEffect;
+      readonly run?: (entity: import("./runtime.d.mts").Entity, cue: AnimationCueContext) => void;
+    }
+  | {
+      readonly effect?: AnimationEffect;
+      readonly run: (entity: import("./runtime.d.mts").Entity, cue: AnimationCueContext) => void;
+    }
+);
+
+export interface BehaviorAnimationPose extends Omit<AnimationPose, "cues"> {
+  readonly cues?: readonly BehaviorAnimationCue[];
 }
 
 export interface AnimationState extends AnimationPose {
@@ -54,11 +88,23 @@ export interface ModelLocator {
 }
 
 export interface EntityMaterial {
-  readonly blend?: "opaque" | "cutout" | "translucent";
+  readonly blend?: "opaque" | "cutout" | "translucent" | "additive";
   readonly cull?: boolean;
   /** Full-bright rendering, independent of ambient light. */
   readonly emissive?: boolean;
-  readonly tint?: readonly [red: number, green: number, blue: number, alpha: number];
+  readonly depthWrite?: boolean;
+  /** Each channel supports a compiled TS expression. */
+  readonly tint?: readonly [
+    red: VisualNumber,
+    green: VisualNumber,
+    blue: VisualNumber,
+    alpha: VisualNumber,
+  ];
+  /** Normalized texture coordinates, applied as scale then offset. */
+  readonly uv?: {
+    readonly offset?: readonly [VisualNumber, VisualNumber];
+    readonly scale?: readonly [VisualNumber, VisualNumber];
+  };
 }
 
 export interface EntityRenderLayer {
@@ -67,6 +113,11 @@ export interface EntityRenderLayer {
   /** Exact bone names to render. Omitted means every bone. */
   readonly bones?: readonly string[];
   readonly when?: AnimationPredicate;
+  /** Select the first matching texture, falling back to texture. */
+  readonly variants?: readonly {
+    readonly texture: `textures/${string}`;
+    readonly when: AnimationPredicate;
+  }[];
 }
 
 export interface EntityRendering {

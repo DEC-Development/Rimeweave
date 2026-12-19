@@ -113,7 +113,7 @@ function validateEntities(c: Config, definitions: EntityDefinition[]): EntityDef
       (d.controller ||
         Object.values(d.events ?? {}).some((event) => event.run) ||
         Object.values(d.stateMachine?.states ?? {}).some(
-          (state) => state.onEnter || state.onExit || state.onTick,
+          (state) => state.onEnter || state.onExit || state.onTick || state.animation?.cues?.some(cue=>cue.run),
         ))
     )
       throw Error("Entity code bindings require runtime mode: " + d.id);

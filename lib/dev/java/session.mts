@@ -5,6 +5,7 @@ import { zipSync, strToU8 } from "fflate";
 import { java } from "../../platforms/java/pack.mts";
 import { bundleJavaRuntime } from "../../platforms/java/script.mts";
 import { javaV8Runtime } from "../../platforms/java/v8.mts";
+import { javaStatusResources } from "../../platforms/java/status.mts";
 import { loadEntities } from "../../compiler/entities/registry.mts";
 import { loadJavaParticles } from "../../compiler/particles/assets.mts";
 import { loadParticleDefinitions } from "../../compiler/particles/registry.mts";
@@ -15,6 +16,7 @@ import { applyFabricEntities } from "../../platforms/fabric/entities.mts";
 import { applyNeoForgeEntities } from "../../platforms/neoforge/entities.mts";
 import { resources } from "../../build/resources.mts";
 import { check } from "../../project/check.mts";
+import { isDesign, withDesign } from "../../compiler/design/compile.mts";
 import { startV8DebugBridge } from "../inspector/v8.mts";
 import { createJavaControl } from "./control.mts";
 import { launchJavaGame } from "./launcher.mts";
@@ -35,7 +37,11 @@ export async function runJavaDebug(
   options: JavaDevOptions,
 ) {
   if (c.mode !== "runtime") throw Error("Java game debugging requires runtime mode");
-  check(c.root);
+  if (!isDesign(c)) check(c.root);
+  return withDesign(c, project => launchDebug(project,target,options));
+}
+
+async function launchDebug(c: Config, target: "fabric" | "neoforge", options: JavaDevOptions) {
   const declarations = await discoverDeclarations(c);
   const content = validateContent(c,declarations);
   const huds=validateHuds(c,declarations.huds);
@@ -56,7 +62,7 @@ export async function runJavaDebug(
     const dir = join(c.root, ".rimeweave", "java-debug", target);
     mkdirSync(dir, { recursive: true });
     const debugFile = join(dir, "rimeweave-bundle.js");
-    const compiled = await bundleJavaRuntime(c, entities.map(entity => entity.id));
+    const compiled = await bundleJavaRuntime(c, entities.map(entity => entity.id),content);
     const pattern = /\/\/# sourceMappingURL=data:application\/json;base64,([^\s]+)/;
     const match = compiled.match(pattern);
     if (!match) throw Error("Debug source map missing");
@@ -72,6 +78,7 @@ export async function runJavaDebug(
     const files = { ...java(c, { schema: 1, rules: [] }, target, true), ...javaV8Runtime(c, code) };
     if (target === "fabric") applyFabricEntities(c, entities, files, undefined, particles,content,!!huds.length);
     if (target === "neoforge") applyNeoForgeEntities(c, entities, files, true, particles,content,!!huds.length);
+    javaStatusResources(c,content,files);
     resources(c, target, files);
     const entries = Object.fromEntries(
       Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v]),

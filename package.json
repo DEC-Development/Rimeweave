@@ -7,6 +7,7 @@
   },
   "exports": {
     ".": "./sdk/index.mts",
+    "./compiler": "./lib/build/index.mts",
     "./runtime": {
       "types": "./sdk/runtime.d.mts"
     },
@@ -16,13 +17,20 @@
     "./item": "./sdk/item.mts",
     "./recipe": "./sdk/recipe.mts",
     "./combat": "./sdk/combat.mts",
+    "./attributes": "./sdk/attributes.mts",
+    "./effects": "./sdk/effects.mts",
+    "./enchantments": "./sdk/enchantments.mts",
     "./ui": "./sdk/ui/index.mts"
   },
   "files": [
     "sdk",
     "lib",
     "examples/*/src/**",
+    "examples/*/design/**",
+    "examples/design/README.md",
+    "skills/rimeweave-design/**",
     "examples/*/native/**",
+    "examples/*/compilers/**",
     "examples/*/assets/**",
     "examples/*/rimeweave.json",
     "examples/*/rimeweave.schema.json",
@@ -41,22 +49,28 @@
   "scripts": {
     "build": "node lib/cli.mts build --project examples/rules",
     "dev": "node lib/cli.mts watch --project examples/rules",
-    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items && tsc -p examples/items && tsc -p examples/entity-ai && tsc -p examples/tools && tsc -p examples/tools-data && node lib/cli.mts check --project examples/hud && node lib/cli.mts check --project examples/hud-rules && tsc -p examples/ranged-weapons && tsc -p examples/ranged-weapons-data && tsc -p examples/workshop-data && tsc -p examples/workshop && tsc -p examples/entity-visuals",
+    "check": "tsc && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/custom-entity && tsc -p examples/entity-triggers && tsc -p examples/events && tsc -p examples/particles && tsc -p examples/blocks-items && tsc -p examples/items && tsc -p examples/entity-ai && tsc -p examples/tools && tsc -p examples/tools-data && node lib/cli.mts check --project examples/hud && node lib/cli.mts check --project examples/hud-rules && tsc -p examples/ranged-weapons && tsc -p examples/ranged-weapons-data && tsc -p examples/workshop-data && tsc -p examples/workshop && tsc -p examples/entity-visuals && tsc -p examples/status && tsc -p examples/status-data && tsc -p examples/compiler-backend",
     "test": "npm run check && node --test test/*.test.mts",
     "preview": "node lib/cli.mts preview --project examples/rules",
-    "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && esbuild tools/vscode/ts-preview-plugin/index.mts --bundle --platform=node --format=cjs --outfile=tools/vscode/ts-preview-plugin/dist/index.cjs --footer:js=\"module.exports=module.exports.default;\" && cd tools/vscode && npm pack ./ts-preview-plugin --pack-destination ./dist --silent && npm install --omit=dev --no-package-lock --save-exact ./dist/rimeweave-ts-preview-0.1.1.tgz && vsce package --no-yarn --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
+    "test:plugins": "npm run plugins && node tools/test-agents.mjs",
+    "plugins": "node tools/package-agents.mjs && npm pack ./tools/dsh --pack-destination ./dist --silent",
+    "extension": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && esbuild tools/vscode/extension.mts --bundle --platform=node --external:vscode --outfile=tools/vscode/dist/extension.cjs && esbuild tools/vscode/design-server.mts --bundle --platform=node --format=cjs --outfile=tools/vscode/dist/design-server.cjs && esbuild tools/vscode/ts-preview-plugin/index.mts --bundle --platform=node --format=cjs --outfile=tools/vscode/ts-preview-plugin/dist/index.cjs --footer:js=\"module.exports=module.exports.default;\" && cd tools/vscode && npm pack ./ts-preview-plugin --pack-destination ./dist --silent && npm install --omit=dev --no-package-lock --save-exact ./dist/rimeweave-ts-preview-0.1.1.tgz && vsce package --no-yarn --allow-missing-repository --skip-license --out ../../dist/rimeweave.vsix"
   },
   "dependencies": {
     "chokidar": "^4.0.3",
     "esbuild": "^0.25.12",
     "fflate": "^0.8.2",
     "typescript": "~5.9.3",
+    "vscode-languageserver": "^9.0.1",
+    "vscode-languageserver-textdocument": "^1.0.12",
+    "vscode-uri": "^3.2.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.100.0",
     "@vscode/vsce": "^3.9.2",
-    "prettier": "^3.6.2"
+    "prettier": "^3.6.2",
+    "vscode-languageclient": "^9.0.1"
   }
 }

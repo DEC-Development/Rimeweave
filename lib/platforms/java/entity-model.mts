@@ -1,6 +1,6 @@
 import type { Config } from "../../project/types.mts";
 import type { EntityDefinition } from "../../../sdk/entity.mts";
-import type { EntityMaterial, VisualVector } from "../../../sdk/entity-visuals.mts";
+import type { VisualVector } from "../../../sdk/entity-visuals.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
   hasTypedVisuals,
@@ -15,26 +15,18 @@ import {
 } from "../../compiler/entities/visuals.mts";
 import { visualCondition } from "../../compiler/entities/visual-condition.mts";
 import {
+  javaMaterialPass,
+  javaTint,
+  javaUv,
+  javaMaterialRuntime,
+} from "./entity-render-material.mts";
+import {
   javaAnimation,
   javaFloat as f,
   javaFloats as floats,
   javaRotation as radians,
 } from "./entity-animation.mts";
 
-function argb(value: Required<EntityMaterial>["tint"]) {
-  return (
-    (Math.round(value[3] * 255) << 24) |
-    (Math.round(value[0] * 255) << 16) |
-    (Math.round(value[1] * 255) << 8) |
-    Math.round(value[2] * 255)
-  );
-}
-function renderType(value: Required<EntityMaterial>) {
-  if (value.blend === "opaque") return value.cull ? "entitySolid" : "entityCutoutNoCull";
-  if (value.blend === "translucent")
-    return value.cull ? "entityTranslucentCull" : "entityTranslucent";
-  return value.cull ? "entityCutout" : "entityCutoutNoCull";
-}
 const faces: readonly FaceName[] = ["north", "south", "east", "west", "up", "down"];
 
 /** Generate explicit UV quads for cubes exported with per-face textures. */
@@ -288,8 +280,16 @@ export function javaEntityModel(
     layerFields.push(
       `private static final boolean[] ${field}={${bones.map((b) => mask.has(b.name)).join(",")}};private static final ResourceLocation TEXTURE_${index}=ResourceLocation.parse(${JSON.stringify(c.id + ":" + layer.texture.replace(/\.png$/, "") + ".png")});`,
     );
+    let texture = `TEXTURE_${index}`;
+    for (const [i, variant] of Array.from((layer.variants ?? []).entries()).reverse()) {
+      const field = `TEXTURE_${index}_VARIANT_${i}`;
+      layerFields.push(
+        `private static final ResourceLocation ${field}=ResourceLocation.parse(${JSON.stringify(c.id + ":" + variant.texture.replace(/\.png$/, "") + ".png")});`,
+      );
+      texture = `(${visualCondition(variant.when, entity, c.id, "java", false)}?${field}:${texture})`;
+    }
     layerDraws.push(
-      `if(${visualCondition(layer.when, entity, c.id, "java", false)})draw(stack,buffers.getBuffer(RenderType.${renderType(spec)}(TEXTURE_${index})),${spec.emissive ? "LightTexture.FULL_BRIGHT" : "light"},OverlayTexture.NO_OVERLAY,${argb(spec.tint)},${field});`,
+      `if(${visualCondition(layer.when, entity, c.id, "java", false)})drawPass(stack,buffers.getBuffer(${javaMaterialPass(spec, texture)}),${spec.emissive ? "LightTexture.FULL_BRIGHT" : "light"},OverlayTexture.NO_OVERLAY,${javaTint(spec, entity, c.id)},${field},${javaUv(layer.material?.uv, entity, c.id)});`,
     );
   }
   const locatorSteps = Array.from(plan.locators.entries(), ([name, locator]) => {
@@ -307,10 +307,27 @@ export function javaEntityModel(
     .map((b) => `renderBone${names.get(b.name)}(stack,consumer,light,overlay,color,mask);`)
     .join("\n");
   const clazz = `SharedEntityModel${index}`;
-  const effectSource = animation.effects.length
+  const hasEffects = animation.effects.length > 0 || animation.attachments.length > 0;
+  const attachmentsSource = animation.attachments.length
+    ? `
+  private final java.util.WeakHashMap<T,java.util.Map<Integer,rimeweave.mod_${c.id}.ParticleClient.Attachment>> attachedByEntity=new java.util.WeakHashMap<>();
+  private void syncAttachments(T entity,ClientLevel level,PoseStack transform,double x,double y,double z){
+    var current=attachedByEntity.get(entity);
+    if(current!=null){current.entrySet().removeIf(entry->{if(activeAttachments.stream().noneMatch(cue->cue.id()==entry.getKey())||!entry.getValue().isAlive()){entry.getValue().close();return true;}return false;});}
+    if(activeAttachments.isEmpty()){if(current!=null&&current.isEmpty())attachedByEntity.remove(entity);return;}
+    if(current==null)current=attachedByEntity.computeIfAbsent(entity,key->new java.util.HashMap<>());
+    for(AttachedCue cue:activeAttachments){org.joml.Matrix4f basis=renderOriginInverse.mul(locatorTransform(transform,cue.locator()),new org.joml.Matrix4f());org.joml.Vector3f relative=basis.transformPosition(0,0,0,new org.joml.Vector3f());var origin=new net.minecraft.world.phys.Vec3(x+relative.x,y+relative.y,z+relative.z);
+      var attached=current.get(cue.id());if(attached!=null){attached.update(origin,basis);continue;}
+      var type=net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.get(ResourceLocation.parse(cue.particle()));if(type instanceof rimeweave.mod_${c.id}.ParticleEffectType particle)current.put(cue.id(),rimeweave.mod_${c.id}.ParticleClient.attach(particle.options("{}"),level,origin,basis,cue.local()));
+    }
+  }`
+    : "";
+  const effectSource = hasEffects
     ? `
   private final org.joml.Matrix4f renderOriginInverse=new org.joml.Matrix4f();
-  private void emitEffects(T entity,PoseStack transform,float partial){if(pending.isEmpty()||!(entity.level() instanceof ClientLevel level))return;double x=Mth.lerp(partial,entity.xOld,entity.getX()),y=Mth.lerp(partial,entity.yOld,entity.getY()),z=Mth.lerp(partial,entity.zOld,entity.getZ());
+  ${attachmentsSource}
+  private void emitEffects(T entity,PoseStack transform,float partial){if(!(entity.level() instanceof ClientLevel level))return;double x=Mth.lerp(partial,entity.xOld,entity.getX()),y=Mth.lerp(partial,entity.yOld,entity.getY()),z=Mth.lerp(partial,entity.zOld,entity.getZ());
+    ${animation.attachments.length ? "syncAttachments(entity,level,transform,x,y,z);" : ""}
     for(Cue cue:pending){org.joml.Vector3f position=cue.locator()==null?new org.joml.Vector3f(0,(float)entity.getBbHeight()*0.5f,0):renderOriginInverse.transformPosition(locator(transform,cue.locator()));double px=x+position.x,py=y+position.y,pz=z+position.z;
       ${animation.effects.some((effect) => "particle" in effect) ? `if(cue.particle()!=null){var type=net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.get(ResourceLocation.parse(cue.particle()));if(type instanceof rimeweave.mod_${c.id}.ParticleEffectType particle)level.addParticle(particle.options("{}"),px,py,pz,0,0,0);}` : ""}
       ${animation.effects.some((effect) => "sound" in effect) ? `if(cue.sound()!=null){var sound=net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse(cue.sound()));if(sound!=null)level.playLocalSound(px,py,pz,sound,net.minecraft.sounds.SoundSource.NEUTRAL,1,1,false);}` : ""}
@@ -336,23 +353,28 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T>{
   private final java.util.function.Function<T,String> behavior;
   private final java.util.function.ToLongFunction<T> behaviorAge;
   private final boolean[] visible=new boolean[${bones.length}];
+  private int baseColor=-1;
+  private UV baseUv;
   private static final boolean[] BASE_MASK={${bones.map(() => "true").join(",")}};
   ${fields.join("\n")}${layerFields.join("\n")}
-  public ${clazz}(java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge){super(RenderType::${renderType(base)});this.behavior=behavior;this.behaviorAge=behaviorAge;MeshDefinition mesh=new MeshDefinition();${source.join("\n")}root=LayerDefinition.create(mesh,${width},${height}).bakeRoot();${assignments.join("\n")}}
-  @Override public void setupAnim(T entity,float limbSwing,float limbSwingAmount,float ageInTicks,float headYaw,float headPitch){root.getAllParts().forEach(ModelPart::resetPose);animate(entity,limbSwingAmount,ageInTicks);String behaviorState=behavior.apply(entity);boolean moving=limbSwingAmount>0.01f;${visibility}}
-  @Override public void renderToBuffer(PoseStack stack,VertexConsumer consumer,int light,int overlay,int color){draw(stack,consumer,${base.emissive ? "LightTexture.FULL_BRIGHT" : "light"},overlay,multiply(color,${argb(base.tint)}),BASE_MASK);}
+  public ${clazz}(java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge){super(texture->${javaMaterialPass(base, "texture")});this.behavior=behavior;this.behaviorAge=behaviorAge;MeshDefinition mesh=new MeshDefinition();${source.join("\n")}root=LayerDefinition.create(mesh,${width},${height}).bakeRoot();${assignments.join("\n")}}
+  @Override public void setupAnim(T entity,float limbSwing,float limbSwingAmount,float ageInTicks,float headYaw,float headPitch){root.getAllParts().forEach(ModelPart::resetPose);animate(entity,limbSwingAmount,ageInTicks);String behaviorState=behavior.apply(entity);boolean moving=limbSwingAmount>0.01f;float speed=Math.max(0,Math.min(1,limbSwingAmount)),visualAge=ageInTicks/20f;${visibility}baseColor=${javaTint(base, entity, c.id)};baseUv=${javaUv(client.render?.material?.uv, entity, c.id)};}
+  @Override public void renderToBuffer(PoseStack stack,VertexConsumer consumer,int light,int overlay,int color){drawPass(stack,consumer,${base.emissive ? "LightTexture.FULL_BRIGHT" : "light"},overlay,multiply(color,baseColor),BASE_MASK,baseUv);}
+  private void drawPass(PoseStack stack,VertexConsumer consumer,int light,int overlay,int color,boolean[] mask,UV uv){draw(stack,uv==null?consumer:new UVConsumer(consumer,uv),light,overlay,color,mask);}
   private void draw(PoseStack stack,VertexConsumer consumer,int light,int overlay,int color,boolean[] mask){${rootDraw}}
   ${boneDraws.join("\n")}
   private static void drawMesh(PoseStack stack,VertexConsumer consumer,float[] vertices,int light,int overlay,int color){PoseStack.Pose pose=stack.last();for(int i=0;i<vertices.length;i+=8){consumer.addVertex(pose,vertices[i],vertices[i+1],vertices[i+2]).setColor(color).setUv(vertices[i+3],vertices[i+4]).setOverlay(overlay).setLight(light).setNormal(pose,vertices[i+5],vertices[i+6],vertices[i+7]);}}
   private static int multiply(int a,int b){int result=0;for(int shift=0;shift<32;shift+=8)result|=(((a>>>shift)&255)*((b>>>shift)&255)/255)<<shift;return result;}
-  private void renderLayers(T entity,float limbSwingAmount,PoseStack stack,MultiBufferSource buffers,int light){if(entity.isInvisible())return;boolean moving=limbSwingAmount>0.01f;String behaviorState=behavior.apply(entity);${layerDraws.join("\n")}}
-  private org.joml.Vector3f locator(PoseStack stack,String name){stack.pushPose();switch(name){${locatorSteps.join("\n")}default->throw new IllegalArgumentException("Unknown locator: "+name);}org.joml.Vector3f position=stack.last().pose().transformPosition(0,0,0,new org.joml.Vector3f());stack.popPose();return position;}
+  private void renderLayers(T entity,float limbSwingAmount,float ageInTicks,PoseStack stack,MultiBufferSource buffers,int light){if(entity.isInvisible())return;boolean moving=limbSwingAmount>0.01f;String behaviorState=behavior.apply(entity);float speed=Math.max(0,Math.min(1,limbSwingAmount)),visualAge=ageInTicks/20f;${layerDraws.join("\n")}}
+  ${javaMaterialRuntime}
+  private org.joml.Matrix4f locatorTransform(PoseStack stack,String name){stack.pushPose();switch(name){${locatorSteps.join("\n")}default->throw new IllegalArgumentException("Unknown locator: "+name);}org.joml.Matrix4f matrix=new org.joml.Matrix4f(stack.last().pose());stack.popPose();return matrix;}
+  private org.joml.Vector3f locator(PoseStack stack,String name){return locatorTransform(stack,name).transformPosition(0,0,0,new org.joml.Vector3f());}
   ${animation.source}
   ${effectSource}
   public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context context,java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge,ResourceLocation texture){return new MobRenderer<T,${clazz}<T>>(context,new ${clazz}<>(behavior,behaviorAge),0.5f){
-    ${layerDraws.length || animation.effects.length ? `{addLayer(new RenderLayer<T,${clazz}<T>>(this){@Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T entity,float limbSwing,float limbSwingAmount,float partial,float age,float headYaw,float headPitch){${layerDraws.length ? `getParentModel().renderLayers(entity,limbSwingAmount,stack,buffers,light);` : ""}${animation.effects.length ? `getParentModel().emitEffects(entity,stack,partial);` : ""}}});}` : ""}
+    ${layerDraws.length || hasEffects ? `{addLayer(new RenderLayer<T,${clazz}<T>>(this){@Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T entity,float limbSwing,float limbSwingAmount,float partial,float age,float headYaw,float headPitch){${layerDraws.length ? `getParentModel().renderLayers(entity,limbSwingAmount,age,stack,buffers,light);` : ""}${hasEffects ? `getParentModel().emitEffects(entity,stack,partial);` : ""}}});}` : ""}
     @Override public ResourceLocation getTextureLocation(T entity){return texture;}
-    ${animation.effects.length ? `@Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){getModel().renderOriginInverse.set(stack.last().pose()).invert();super.render(entity,yaw,partial,stack,buffers,light);}` : ""}
+    ${hasEffects ? `@Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){getModel().renderOriginInverse.set(stack.last().pose()).invert();super.render(entity,yaw,partial,stack,buffers,light);}` : ""}
   };}
 }`,
   };

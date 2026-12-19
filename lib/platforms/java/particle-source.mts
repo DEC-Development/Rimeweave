@@ -62,7 +62,7 @@ import static ${pkg}.ParticleClient.*;
 ${fabric ? "import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;" : "import net.neoforged.bus.api.IEventBus; import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;"}
 public final class ClientParticles {
  ${fabric ? "public static void register() {" : "public static void register(IEventBus bus){bus.addListener(ClientParticles::providers);} private static void providers(RegisterParticleProvidersEvent event) {"}
- ${assets.map((asset, i) => `${fabric ? "ParticleFactoryRegistry.getInstance().register" : "event.registerSpriteSet"}(ParticleEffects.TYPE_${i}.get(),sprites -> ParticleClient.provider(${asset.plan},sprites));`).join("\n")}
+ ${assets.map((asset, i) => `${fabric ? "ParticleFactoryRegistry.getInstance().register" : "event.registerSpriteSet"}(ParticleEffects.TYPE_${i}.get(),sprites -> ParticleClient.provider(ParticleEffects.TYPE_${i}.get(),${asset.plan},sprites));`).join("\n")}
  }
 }`;
   const runtime = readFileSync(

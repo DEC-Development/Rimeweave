@@ -1,3 +1,4 @@
+import { bedrockStatusOperations } from "./status.mts";
 /** Native Script API operations used by the shared SDK entity handles. */
 export const bedrockGameSource = `
 function nativeDimension(id){return nativeWorld.getDimension(id==='end'?'the_end':id);}
@@ -9,7 +10,9 @@ function nativeStack(stack){const value=new ItemStack(stack.typeId,stack.count);
 function stackInfo(stack){return toolItemSnapshot(stack)??null;}
 function inventoryAt(a){return a.id?nativeInventory(nativeEntity(a.id)):storageInventory(nativeDimension(a.dimension),a.position);}
 function blockInfo(block){return block?{typeId:block.typeId,position:block.location,states:Object.fromEntries(Object.entries(block.permutation.getAllStates()).map(([key,value])=>[key.startsWith("__RIMEWEAVE_MOD_ID__"+':')?key.split(':')[1]:key,value]))}:null;}
+${bedrockStatusOperations}
 function gameOperation(op,a){
+  if(op==="status.tick"||op.startsWith("attribute.")||op.startsWith("enchantment."))return nativeStatusOperation(op,a);
   if(op==='entity.find'){const value=nativeWorld.getEntity(a.id);return value?identity(value):null;}
   if(op.startsWith('data.')){
     const owner=a.id?nativeEntity(a.id):nativeWorld;

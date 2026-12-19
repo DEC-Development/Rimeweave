@@ -1,9 +1,14 @@
+import { nativeAttributes } from "../../sdk/attributes.mts";
+import type { AttributeDefinition } from "../../sdk/attributes.mts";
+import type { EffectDefinition } from "../../sdk/effects.mts";
+import type { EnchantmentDefinition } from "../../sdk/enchantments.mts";
 import { build } from "esbuild";
 import { dirname } from "node:path";
 import ts from "typescript";
 import { compileHudRender } from "./ui/render.mts";
 import { stripPreviewFunctions } from "../project/preview-syntax.mts";
 import type { HudDefinition } from "../../sdk/ui/index.mts";
+import * as ui from "../../sdk/ui/index.mts";
 import { ai } from "../../sdk/entity-ai.mts";
 import { compileEntityPredicate } from "./entities/predicate.mts";
 import { normalizeVisualPredicates } from "./entities/visual-condition.mts";
@@ -25,6 +30,9 @@ export interface Declarations {
   projectiles: ProjectileDefinition[];
   recipes: RecipeDefinition[];
   damageTypes: DamageTypeDefinition[];
+  attributes: AttributeDefinition[];
+  effects: EffectDefinition[];
+  enchantments: EnchantmentDefinition[];
 }
 
 /** Legacy explicit entry files may also be imported by the application. */
@@ -47,10 +55,12 @@ export function mergeLegacyDeclarations<T extends { id: string }>(
   return result;
 }
 
-type DeclarationKind = "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineProjectile" | "defineRecipe" | "defineDamageType";
+type DeclarationKind = "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineProjectile" | "defineRecipe" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
+const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
 const uiModule = "@dec-development/rimeweave/ui";
+const uiFactories = { Column: ui.Column, Row: ui.Row, Stack: ui.Stack, Text: ui.Text, Rect: ui.Rect, Image: ui.Image, Progress: ui.Progress, Visible: ui.Visible, When: ui.When, Slot: ui.Slot, SlotGrid: ui.SlotGrid, defineContainerScreen: ui.defineContainerScreen, Animate: ui.Animate, Fade: ui.Fade, FadeIn: ui.FadeIn, FadeOut: ui.FadeOut, Slide: ui.Slide, SlideIn: ui.SlideIn, SlideOut: ui.SlideOut, EaseIn: ui.EaseIn, EaseOut: ui.EaseOut, EaseInOut: ui.EaseInOut, Loop: ui.Loop };
 const entityModule = "@dec-development/rimeweave/entity";
 const particleModule = "@dec-development/rimeweave/particles";
 const blockModule = "@dec-development/rimeweave/block", itemModule = "@dec-development/rimeweave/item";
@@ -78,7 +88,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     true,
     ts.ScriptKind.JS,
   );
-  const aiImports=new Set<string>();
+  const aiImports=new Set<string>(), attributeImports=new Set<string>();
   const uiImports=new Map<string,string>(),uiNamespaces=new Set<string>();
   const direct = new Map<string, DeclarationKind>(),
     namespaces = new Map<string, string>();
@@ -88,7 +98,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
   const entities = new Set<EntityDefinition>(),
     particles = new Set<ParticleEffect<ParticleId, ParticleVariables>>();
   const huds=new Set<HudDefinition>();
-  const blocks = new Set<BlockDefinition>(), items = new Set<ItemDefinition>(), projectiles = new Set<ProjectileDefinition>(), recipes=new Set<RecipeDefinition>(), damageTypes=new Set<DamageTypeDefinition>();
+  const blocks = new Set<BlockDefinition>(), items = new Set<ItemDefinition>(), projectiles = new Set<ProjectileDefinition>(), recipes=new Set<RecipeDefinition>(), damageTypes=new Set<DamageTypeDefinition>(), attributes=new Set<AttributeDefinition>(), effects=new Set<EffectDefinition>(), enchantments=new Set<EnchantmentDefinition>();
 
   function kind(module: string, name: string): DeclarationKind | undefined {
     if (module === entityModule && (name === "defineEntity" || name === "defineEntities"))
@@ -96,6 +106,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     if (module === particleModule && name === "defineParticle") return name;
     if (module === blockModule && name === "defineBlock") return name;
     if (module === itemModule && (name === "defineItem" || name === "defineProjectile")) return name;
+    if(Object.hasOwn(statusModules,module)&&statusModules[module as keyof typeof statusModules]===name)return name;
     if(module===combatModule&&name==="defineDamageType")return name;
     if(module===recipeModule&&name==="defineRecipe")return name;
     if (module === uiModule && name === "defineHud") return name;
@@ -104,7 +115,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const module = statement.moduleSpecifier.text,
         bindings = statement.importClause?.namedBindings;
-      if (![entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,combatModule].includes(module)) continue;
+      if (![entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
       if(module===uiModule&&bindings){
         if(ts.isNamespaceImport(bindings))uiNamespaces.add(bindings.name.text);
         else if(ts.isNamedImports(bindings))for(const binding of bindings.elements)uiImports.set(binding.name.text,(binding.propertyName??binding.name).text);
@@ -114,6 +125,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
       if (bindings && ts.isNamedImports(bindings))
         for (const binding of bindings.elements) {
           if(module===entityModule&&(binding.propertyName??binding.name).text==="ai")aiImports.add(binding.name.text);
+          if(module==="@dec-development/rimeweave/attributes"&&(binding.propertyName??binding.name).text==="nativeAttributes")attributeImports.add(binding.name.text);
           const declaration = kind(module, (binding.propertyName ?? binding.name).text);
           if (declaration) direct.set(binding.name.text, declaration);
         }
@@ -246,6 +258,8 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     if (ts.isParenthesizedExpression(node)) return evaluate(node.expression);
     if (ts.isIdentifier(node)) {
       if (node.text === "undefined") return undefined;
+      if(attributeImports.has(node.text))return nativeAttributes;
+      if(namespaces.get(node.text)==="@dec-development/rimeweave/attributes")return {nativeAttributes};
       const initializer = variables.get(node.text);
       if (initializer) return evaluate(initializer);
       return unsupported(node);
@@ -319,6 +333,12 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     }
     if (ts.isCallExpression(node)) {
       const callee=node.expression;
+      const uiName = ts.isIdentifier(callee) ? uiImports.get(callee.text) :
+        ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && uiNamespaces.has(callee.expression.text) ? callee.name.text : undefined;
+      if (uiName && Object.hasOwn(uiFactories, uiName)) {
+        const factory = uiFactories[uiName as keyof typeof uiFactories] as (...args: unknown[]) => unknown;
+        return factory(...array(node.arguments));
+      }
       if(ts.isPropertyAccessExpression(callee)&&isAI(callee.expression)&&Object.hasOwn(ai,callee.name.text)){
         const factory=ai[callee.name.text as keyof typeof ai] as (...args:unknown[])=>unknown;
         return factory(...array(node.arguments));
@@ -341,6 +361,9 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
           huds.add(compiled);return compiled;
         }
         if(declaration==="defineBlock") { blocks.add(args[0] as BlockDefinition); return args[0]; }
+        if(declaration==="defineAttribute") { attributes.add(args[0] as AttributeDefinition);return args[0]; }
+        if(declaration==="defineEffect") { effects.add(args[0] as EffectDefinition);return args[0]; }
+        if(declaration==="defineEnchantment") { enchantments.add(args[0] as EnchantmentDefinition);return args[0]; }
         if(declaration==="defineDamageType") { damageTypes.add(args[0] as DamageTypeDefinition);return args[0]; }
         if(declaration==="defineRecipe") { recipes.add(args[0] as RecipeDefinition);return args[0]; }
         if(declaration==="defineProjectile") { projectiles.add(args[0] as ProjectileDefinition); return args[0]; }
@@ -372,5 +395,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     ts.forEachChild(node, (child) => visit(child, nested));
   }
   visit(source, false);
-  return { huds:[...huds], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],damageTypes:[...damageTypes] };
+  return { huds:[...huds], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

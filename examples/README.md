@@ -5,6 +5,8 @@
 | 目录 | 内容 |
 | --- | --- |
 | `rules` | 原有四端规则编译示例，不使用实体代码绑定 |
+| `compiler-backend` | 显式替换编译后端、复用原生生成器及按游戏版本范围输出 |
+| [`design`](design) | Markdown 雪原驿站，跨文件编译、定时消息、进出服广播和路标保护，[使用说明](../docs/design.md) |
 | `runtime` | 在游戏中执行 TS 闭包、定时器和玩家消息 |
 | `entity-ai` | 原生生物行为、优先级互斥、受伤撤退、繁殖与昼夜决策 |
 | `entity-visuals` | 行为与动画状态联动、骨骼及逐面 UV、材质层、模型挂点和动画粒子时间轴 |
@@ -19,6 +21,8 @@
 | `ranged-weapons-data` | 四端远程武器与弹射物原生行为 |
 | `hud` | 原生 HUD、状态绑定、进度条和 @Preview |
 | `hud-rules` | 网易及国际基岩 rules 模式 HUD |
+| `container-ui` | 原生容器界面、自定义槽位、槽位变化回调、函数式动画和实时预览 |
+| `container-ui-data` | 网易及国际基岩 rules 模式原生容器 UI |
 | `items` | 食物、蓄力使用、冷却、盔甲与副手、共享立体手持和穿戴模型 |
 | `blocks-items` | 自定义方块、物品、原生注册和类型化交互事件 |
 | `particles` | TypeScript 粒子定义、外部类型化变量、Snowstorm 导入、瞬发及持续粒子 |

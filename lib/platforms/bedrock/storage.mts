@@ -1,6 +1,7 @@
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { Files } from "../../build/artifacts.mts";
+import { containerMarker, containerSize } from "../../compiler/ui/container.mts";
 
 export function storagePlans(c: Config, content: ContentDefinitions) {
   return content.blocks.flatMap((b) =>
@@ -10,8 +11,11 @@ export function storagePlans(c: Config, content: ContentDefinitions) {
             block: c.id + ":" + b.id,
             type: c.id + ":rw_storage_" + b.id,
             component: c.id + ":rw_storage_" + b.id,
-            size: b.container.rows * 9,
+            size: containerSize(b),
             title: b.container.title ?? b.displayName ?? b.id,
+            native: !!b.container.screen,
+            marker: b.container.screen ? containerMarker(c.id, b.id) : undefined,
+            observe: !!b.events?.onContainerChange,
           },
         ]
       : [],
@@ -34,12 +38,14 @@ export function bedrockStorageResources(c: Config, content: ContentDefinitions, 
         components: {
           "minecraft:inventory": {
             inventory_size: p.size,
-            container_type: "container",
+            container_type: p.native ? "minecart_chest" : "container",
             private: true,
+            ...(p.native ? { can_be_siphoned_from: false } : {}),
           },
+          ...(p.native ? { "minecraft:nameable": { always_show: false, allow_name_tag_renaming: false } } : {}),
           "minecraft:persistent": {},
           "minecraft:physics": { has_gravity: false, has_collision: false },
-          "minecraft:collision_box": { width: 0, height: 0 },
+          "minecraft:collision_box": p.native ? { width: 0.98, height: 0.45 } : { width: 0, height: 0 },
           "minecraft:pushable": { is_pushable: false, is_pushable_by_piston: false },
           "minecraft:damage_sensor": { triggers: [{ cause: "all", deals_damage: false }] },
           "minecraft:health": { value: 1, max: 1 },
@@ -78,7 +84,7 @@ export function bedrockStorageResources(c: Config, content: ContentDefinitions, 
   const manifestPath = bp + "manifest.json",
     manifest = JSON.parse(String(files[manifestPath]));
   manifest.dependencies ??= [];
-  if (
+  if (plans.some(p => !p.native) &&
     !manifest.dependencies.some(
       (dep: { module_name?: string }) => dep.module_name === "@minecraft/server-ui",
     )
@@ -89,16 +95,22 @@ export function bedrockStorageResources(c: Config, content: ContentDefinitions, 
 
 /** Entity-backed storage for the pinned 1.21.50 API, preserving native ItemStacks. */
 export const bedrockStorageSource = `
-function installStorage(world,system,plans,Form){
+function installStorage(world,system,plans,Form,notify=()=>{}){
   const byBlock=new Map(plans.map(p=>[p.block,p])),locks=new Set(),players=new Set();
+  const snapshots=new Map(),observed=plans.filter(p=>p.observe);
   const center=p=>({x:Math.floor(p.x)+.5,y:Math.floor(p.y)+.5,z:Math.floor(p.z)+.5});
   const blockPos=p=>({x:Math.floor(p.x),y:Math.floor(p.y),z:Math.floor(p.z)});
   const identity=(dimension,pos)=>dimension.id+':'+pos.x+','+pos.y+','+pos.z;
   const nativeInventory=e=>e.getComponent('minecraft:inventory')?.container;
+  function snapshot(entity){const inventory=nativeInventory(entity);return Array.from({length:inventory.size},(_,slot)=>{const item=inventory.getItem(slot);return item?{typeId:item.typeId,count:item.amount}:undefined;});}
   function findStorage(dimension,pos,plan,create=false){
-    const location=center(pos);const existing=dimension.getEntities({type:plan.type,location,maxDistance:.3})[0];
-    if(existing||!create)return existing;
-    return dimension.spawnEntity(plan.type,location);
+    const location=center(pos),origin=plan.native?{...location,y:Math.floor(pos.y)+.85}:location;
+    const existing=dimension.getEntities({type:plan.type,location,maxDistance:.65}).find(entity=>identity(dimension,blockPos(entity.location))===identity(dimension,blockPos(pos)));
+    if(!existing&&!create)return undefined;
+    const entity=existing??dimension.spawnEntity(plan.type,origin);
+    if(plan.native){if(entity.nameTag!==plan.marker)entity.nameTag=plan.marker;if(Math.abs(entity.location.y-origin.y)>.15)entity.teleport(origin);}
+    if(plan.observe&&!snapshots.has(entity.id))snapshots.set(entity.id,snapshot(entity));
+    return entity;
   }
   function resolve(dimension,pos){
     const block=dimension.getBlock(pos);if(!block)return undefined;
@@ -140,12 +152,22 @@ function installStorage(world,system,plans,Form){
     world.beforeEvents.worldInitialize.subscribe(e=>{for(const plan of plans)e.blockComponentRegistry.registerCustomComponent(plan.component,{
       onPlace(event){findStorage(event.block.dimension,event.block.location,plan,true);},
       onPlayerDestroy(event){const storage=findStorage(event.block.dimension,event.block.location,plan,false);if(storage)spill(storage);},
-      onPlayerInteract(event){if(event.player){const dimension=event.block.dimension,pos=blockPos(event.block.location);system.run(()=>open(event.player,dimension,pos,plan));}}
+      onPlayerInteract(event){if(event.player){const dimension=event.block.dimension,pos=blockPos(event.block.location);system.run(()=>{if(plan.native)findStorage(dimension,pos,plan,true);else return open(event.player,dimension,pos,plan);});}}
     });});
     // Native entity inventories survive saves; reconcile broken/replaced hosts only in loaded chunks.
     system.runInterval(()=>{for(const name of ['overworld','nether','the_end']){const dimension=world.getDimension(name);for(const plan of plans)for(const entity of dimension.getEntities({type:plan.type})){
       try{const block=dimension.getBlock(blockPos(entity.location));if(block&&block.typeId!==plan.block)spill(entity);}catch(error){console.warn('Rimeweave storage cleanup: '+error);}
     }}},20);
+    if(observed.length)system.runInterval(()=>{
+      const loaded=new Set();
+      for(const name of ['overworld','nether','the_end']){const dimension=world.getDimension(name);for(const plan of observed)for(const entity of dimension.getEntities({type:plan.type})){
+        try{const pos=blockPos(entity.location),block=dimension.getBlock(pos);if(!block||block.typeId!==plan.block)continue;
+          loaded.add(entity.id);const next=snapshot(entity),previous=snapshots.get(entity.id);snapshots.set(entity.id,next);if(!previous)continue;
+          for(let slot=0;slot<next.length;slot++){const a=previous[slot],b=next[slot];if(a?.typeId===b?.typeId&&a?.count===b?.count)continue;notify(plan.block,{block:{typeId:plan.block,dimensionId:dimension.id,...pos},slot,...(a?{previous:a}:{}),...(b?{current:b}:{})});}
+        }catch(error){console.warn('Rimeweave container observation: '+error);}
+      }}
+      for(const id of snapshots.keys())if(!loaded.has(id))snapshots.delete(id);
+    },2);
   }
   return resolve;
 }

@@ -1,0 +1,13 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "status_demo",
+  "name": "Status Demo",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/main.mts",
+  "targets": [
+    "fabric",
+    "neoforge",
+    "bedrock"
+  ]
+}

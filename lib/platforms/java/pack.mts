@@ -7,16 +7,8 @@ import { mkdirSync, readFileSync, existsSync, writeFileSync, renameSync } from "
 import { join, delimiter } from "node:path";
 import { lower } from "../../compiler/rules/commands.mts";
 
-const loaders = {
-  fabric: [
-    "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.14/fabric-loader-0.16.14.jar",
-    "9ed7b7f4197153ad97d71b4b9cd9148989e8f0c600934b035ce45f3ef003efc0",
-  ],
-  neoforge: [
-    "https://maven.neoforged.net/releases/net/neoforged/fancymodloader/loader/4.0.42/loader-4.0.42.jar",
-    "182fcee7ed6e2be4c815bd08d2c766d355c58ab1e227b6ffd84ed26a0f71b6d6",
-  ],
-};
+import { java1211 } from "./versions/1.21.1.mts";
+const loaders = java1211.loaders;
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 function dependency(cache: string, url: string, digest: string) {
   const jar = join(cache, digest + ".jar");
@@ -53,7 +45,7 @@ function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean)
       : "") +
     "    }\n}\n";
   const cache = join(c.root, ".rimeweave", "java");
-  const dir = join(cache, hash(source + digest).slice(0, 20));
+  const dir = join(cache, hash(source + digest + JSON.stringify(java1211)).slice(0, 20));
   const path = pkg.replaceAll(".", "/") + "/Entry.class";
   const file = join(dir, path);
   if (!existsSync(file)) {
@@ -73,7 +65,7 @@ function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean)
       [
         "-proc:none",
         "--release",
-        "21",
+        String(java1211.java),
         "-classpath",
         jars.join(delimiter),
         "-d",
@@ -100,10 +92,10 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders, runti
         environment: "*",
         entrypoints: { main: ["rimeweave.mod_" + id + ".Entry"] },
         depends: {
-          minecraft: "1.21.1",
-          java: ">=21",
-          fabricloader: ">=0.16.14",
-          ...(runtime ? { "fabric-api": ">=0.116.0+1.21.1" } : {}),
+          minecraft: java1211.minecraft,
+          java: ">=" + java1211.java,
+          fabricloader: ">=" + java1211.fabric.loader,
+          ...(runtime ? { "fabric-api": ">=" + java1211.fabric.api } : {}),
         },
       },
       null,
@@ -113,15 +105,15 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders, runti
     out["META-INF/neoforge.mods.toml"] =
       [
         'modLoader="javafml"',
-        'loaderVersion="[4,)"',
+        'loaderVersion=' + JSON.stringify(java1211.neoforge.loaderRange),
         'license="All Rights Reserved"',
         "[[mods]]",
         'modId="' + id + '"',
         'version="' + version + '"',
         "displayName=" + JSON.stringify(name),
         ...[
-          ["minecraft", "[1.21.1]"],
-          ["neoforge", "[21.1,21.2)"],
+          ["minecraft", "[" + java1211.minecraft + "]"],
+          ["neoforge", java1211.neoforge.range],
         ].flatMap(([dep, range]) => [
           "[[dependencies." + id + "]]",
           "modId=" + JSON.stringify(dep),
@@ -132,7 +124,7 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders, runti
         ]),
       ].join("\n") + "\n";
   }
-  out["pack.mcmeta"] = JSON.stringify({ pack: { pack_format: 48, description: name } });
+  out["pack.mcmeta"] = JSON.stringify({ pack: { pack_format: java1211.packFormat, description: name } });
   const tick = timers.filter((t) => t.interval === 1).map((t) => t.fn);
   const scheduled = timers.filter((t) => t.interval > 1);
   if (tick.length) out["data/minecraft/tags/function/tick.json"] = JSON.stringify({ values: tick });

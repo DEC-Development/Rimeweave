@@ -1,6 +1,11 @@
 import type { Config } from "../../project/types.mts";
 import type { EntityDefinition } from "../../../sdk/entity.mts";
-import type { AnimationEffect, AnimationPose, VisualVector } from "../../../sdk/entity-visuals.mts";
+import type {
+  AnimationAttachment,
+  AnimationEffect,
+  AnimationPose,
+  VisualVector,
+} from "../../../sdk/entity-visuals.mts";
 import {
   type AnimationAsset,
   type VisualController,
@@ -8,7 +13,7 @@ import {
   transitionCondition,
   vector,
 } from "../../compiler/entities/visuals.mts";
-import { visualCondition } from "../../compiler/entities/visual-condition.mts";
+import { visualCondition, visualNumber } from "../../compiler/entities/visual-condition.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 
 export const javaFloat = (value: number) => `${value}f`;
@@ -64,6 +69,22 @@ export function javaAnimation(
     methods: string[] = [],
     clips = new Map<string, { name: string; duration: number }>();
   const effects: AnimationEffect[] = [];
+  const attachments: AnimationAttachment[] = [];
+  const attachmentFields: string[] = [];
+  function attached(value: AnimationAttachment) {
+    const particle = particles.find((p) => p.id === value.particle);
+    if (!particle?.steady)
+      throw Error("Attached particle requires a registered steady emitter: " + value.particle);
+    if (value.space === "local" && particle.collision)
+      throw Error("Local-space attached particles cannot use world collision: " + value.particle);
+    const index = attachments.length;
+    attachments.push(value);
+    const field = "ATTACHMENT_" + index;
+    attachmentFields.push(
+      `private static final AttachedCue ${field}=new AttachedCue(${index},${JSON.stringify(value.particle)},${JSON.stringify(value.locator)},${value.space === "local"});`,
+    );
+    return field;
+  }
   const literal = (effect: AnimationEffect) => {
     if (!("particle" in effect) && !/^([a-z0-9_.-]+:)?[a-z0-9_./-]+$/.test(effect.sound))
       throw Error("Invalid Java sound: " + effect.sound);
@@ -149,7 +170,7 @@ export function javaAnimation(
       .map((value) => {
         const playback = typeof value === "string" ? { clip: value } : value;
         const condition = visualCondition(playback.when, entity, c.id, "java");
-        return `if(${condition})${clip(playback.clip).name}(elapsed,weight*${javaFloat(playback.weight ?? 1)});`;
+        return `if(${condition})${clip(playback.clip).name}(elapsed,weight*${visualNumber(playback.weight ?? 1, entity, c.id, "java", true, true)});`;
       })
       .join("\n");
   }
@@ -174,29 +195,37 @@ export function javaAnimation(
       `private float ${blend}(String state){return switch(state){${switchCases(controller, (state) => javaFloat(state.blendTicks ?? 0) + ";")}default->0f;};}`,
     );
     methods.push(
-      `private void ${apply}(T entity,String state,float elapsed,float weight,boolean moving,String behaviorState){boolean finished=elapsed>=${duration}(state);switch(state){${switchCases(controller, (state) => `{${poseCode(state)}}`)}default->{}}}`,
+      `private void ${apply}(T entity,String state,float elapsed,float weight,boolean moving,String behaviorState,float speed,float visualAge){boolean finished=elapsed>=${duration}(state);switch(state){${switchCases(controller, (state) => `{${poseCode(state)}}`)}default->{}}}`,
     );
     methods.push(
-      `private String ${transitions}(T entity,String state,float elapsed,boolean moving,String behaviorState){boolean finished=elapsed>=${duration}(state);switch(state){${switchCases(controller, (state) => `{${state.transitions.map((transition) => `if(${transitionCondition(transition, entity, c.id, "java")})return ${JSON.stringify(transition.to)};`).join("\n")}}`)}default->{}}return state;}`,
+      `private String ${transitions}(T entity,String state,float elapsed,boolean moving,String behaviorState,float speed,float visualAge){boolean finished=elapsed>=${duration}(state);switch(state){${switchCases(controller, (state) => `{${state.transitions.map((transition) => `if(${transitionCondition(transition, entity, c.id, "java")})return ${JSON.stringify(transition.to)};`).join("\n")}}`)}default->{}}return state;}`,
     );
     methods.push(
-      `private void ${cues}(Clock clock,float elapsed){switch(clock.state){${switchCases(controller, (state) => `{${(state.effects ?? []).map((effect) => `if(clock.lastElapsed<0)pending.add(${literal(effect)});`).join("\n")}${(state.cues ?? []).map((cue) => `if(clock.lastElapsed<${javaFloat(cue.tick / 20)}&&elapsed>=${javaFloat(cue.tick / 20)})pending.add(${literal(cue.effect)});`).join("\n")}}`)}default->{}}clock.lastElapsed=elapsed;}`,
+      `private void ${cues}(Clock clock,float elapsed){switch(clock.state){${switchCases(controller, (state) => `{${(state.effects ?? []).map((effect) => `if(clock.lastElapsed<0)pending.add(${literal(effect)});`).join("\n")}${(state.cues ?? []).map((cue) => `if(clock.lastElapsed<${javaFloat(cue.tick / 20)}&&elapsed>=${javaFloat(cue.tick / 20)})pending.add(${literal(cue.effect)});`).join("\n")}${(state.attachments ?? []).map((value) => `activeAttachments.add(${attached(value)});`).join("\n")}}`)}default->{}}clock.lastElapsed=elapsed;}`,
     );
-    return `{Clock clock=clocks[${index}];float elapsed=Math.max(0,(ageInTicks-clock.since)/20f);String next=${transitions}(entity,clock.state,elapsed,moving,behaviorState);
+    return `{Clock clock=clocks[${index}];float elapsed=Math.max(0,(ageInTicks-clock.since)/20f);String next=${transitions}(entity,clock.state,elapsed,moving,behaviorState,speed,visualAge);
       if(!next.equals(clock.state)){clock.previous=clock.state;clock.previousSince=clock.since;clock.fade=${blend}(clock.state);clock.state=next;${controller.behavior ? "float stateAge=Math.min(behaviorAge.applyAsLong(entity),10000000L);clock.since=ageInTicks-stateAge;elapsed=stateAge/20f;clock.lastElapsed=elapsed>0.1f?elapsed-0.1f:-1;" : "clock.since=ageInTicks;clock.lastElapsed=-1;elapsed=0;"}}
       float progress=clock.fade<=0?1:Math.min(1,(ageInTicks-clock.since)/clock.fade);
-      if(clock.previous!=null&&progress<1)${apply}(entity,clock.previous,Math.max(0,(ageInTicks-clock.previousSince)/20f),1-progress,moving,behaviorState);else clock.previous=null;
-      ${apply}(entity,clock.state,elapsed,progress,moving,behaviorState);${cues}(clock,elapsed);}`;
+      if(clock.previous!=null&&progress<1)${apply}(entity,clock.previous,Math.max(0,(ageInTicks-clock.previousSince)/20f),1-progress,moving,behaviorState,speed,visualAge);else clock.previous=null;
+      ${apply}(entity,clock.state,elapsed,progress,moving,behaviorState,speed,visualAge);${cues}(clock,elapsed);}`;
   });
   return {
     effects,
+    attachments,
     source: `${frames.join("\n")}
   private static final class Clock {String state,previous;float since,previousSince,fade,lastElapsed=-1;Clock(String state,float since){this.state=state;this.since=since;}}
   private final java.util.WeakHashMap<T,Clock[]> clocksByEntity=new java.util.WeakHashMap<>();
   private record Cue(String particle,String sound,String locator){}
+  ${
+    attachments.length
+      ? `private record AttachedCue(int id,String particle,String locator,boolean local){}
+  ${attachmentFields.join("\n")}
+  private final java.util.List<AttachedCue> activeAttachments=new java.util.ArrayList<>();`
+      : ""
+  }
   private final java.util.List<Cue> pending=new java.util.ArrayList<>();
   private void animate(T entity,float limbSwingAmount,float ageInTicks){
-    pending.clear();boolean moving=limbSwingAmount>0.01f;String behaviorState=behavior.apply(entity);
+    pending.clear();${attachments.length ? "activeAttachments.clear();" : ""}boolean moving=limbSwingAmount>0.01f;String behaviorState=behavior.apply(entity);float speed=Math.max(0,Math.min(1,limbSwingAmount)),visualAge=ageInTicks/20f;
     ${legacy.join("\n")}
     ${controllers.length ? `Clock[] clocks=clocksByEntity.computeIfAbsent(entity,ignored->new Clock[]{${controllers.map((controller) => `new Clock(${JSON.stringify(controller.initial)},ageInTicks)`).join(",")}});${updates.join("\n")}` : ""}
   }

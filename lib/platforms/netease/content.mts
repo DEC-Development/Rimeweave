@@ -1,4 +1,6 @@
 import { neteaseStorageScreen } from "./storage.mts";
+import { neteaseStatusResources } from "./status.mts";
+import { containerSize, containerMarker } from "../../compiler/ui/container.mts";
 import { stationTag,smithingTags } from "../../compiler/recipes/validate.mts";
 import { toolProfile, maxDurability } from "../../compiler/tools/tool-profile.mts";
 import { bedrockProjectileEntities } from "../bedrock/projectiles.mts";
@@ -35,7 +37,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
           },
           "minecraft:light_emission": block.light ?? 0,
           "minecraft:light_dampening": 15,
-          ...(block.container?{"netease:block_container":{custom_description:block.container.title??block.displayName??block.id,screen_name:neteaseStorageScreen(c,block.container.rows),container_size:block.container.rows*9}}:{}),
+          ...(block.container?{"netease:block_container":{custom_description:block.container.screen?containerMarker(c.id,block.id):block.container.title??block.displayName??block.id,screen_name:neteaseStorageScreen(c,block.container.rows,block.container.screen?block.id:undefined),container_size:containerSize(block)}}:{}),
           ...(block.craftingTable?{"netease:block_crafting_table":{custom_description:block.craftingTable.title,crafting_tags:[stationTag(c.id,block.id)]}}:{}),
           "minecraft:loot": "loot_tables/blocks/" + block.id + ".json",
         },
@@ -140,6 +142,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
       texture_name: "atlas.items",
       texture_data: icons,
     });
+  neteaseStatusResources(c,content,files,names);
   for (const locale of ["zh_CN", "en_US"])
     if (names.length) files["resource_pack/texts/" + locale + ".lang"] = names.join("\n") + "\n";
 }

@@ -13,7 +13,7 @@ import type {
 import type { Config } from "../../project/types.mts";
 import { projectAssets } from "../../project/assets.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
-import { visualCondition } from "./visual-condition.mts";
+import { visualCondition, visualNumber } from "./visual-condition.mts";
 
 export type FaceName = "north" | "south" | "east" | "west" | "up" | "down";
 export type FaceUv = {
@@ -122,11 +122,16 @@ export function getVisualControllers(entity: EntityDefinition): VisualController
       behavior: name,
     }));
     const states: Record<string, VisualState> = { entry: { transitions: routes } };
-    for (const name of names)
+    for (const name of names) {
+      const pose = machine.states[name].animation;
       states[stateName(name)] = {
-        ...machine.states[name].animation,
+        ...pose,
+        cues: pose?.cues?.flatMap((cue) =>
+          cue.effect ? [{ tick: cue.tick, effect: cue.effect }] : [],
+        ),
         transitions: routes.filter((t) => t.behavior !== name),
       };
+    }
     result.push({ name: "behavior", initial: "entry", states, behavior: true });
   }
   return result;
@@ -150,15 +155,31 @@ export function material(value: EntityMaterial | undefined): Required<EntityMate
     blend: "cutout" as const,
     cull: false,
     emissive: false,
+    depthWrite: value?.blend !== "additive",
     tint: [1, 1, 1, 1] as const,
+    uv: { offset: [0, 0] as const, scale: [1, 1] as const },
     ...value,
   };
   if (
-    !["opaque", "cutout", "translucent"].includes(data.blend) ||
+    !["opaque", "cutout", "translucent", "additive"].includes(data.blend) ||
     typeof data.cull !== "boolean" ||
     typeof data.emissive !== "boolean" ||
-    !vector(data.tint, 4) ||
-    data.tint.some((n) => n < 0 || n > 1)
+    typeof data.depthWrite !== "boolean" ||
+    !Array.isArray(data.tint) ||
+    data.tint.length !== 4 ||
+    data.tint.some(
+      (n) =>
+        typeof n !== "function" && (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1),
+    ) ||
+    [data.uv.offset, data.uv.scale].some(
+      (values) =>
+        values !== undefined &&
+        (!Array.isArray(values) ||
+          values.length !== 2 ||
+          values.some(
+            (n) => typeof n !== "function" && (typeof n !== "number" || !Number.isFinite(n)),
+          )),
+    )
   )
     throw Error("Invalid entity render material");
   return data;
@@ -253,13 +274,25 @@ export function loadVisuals(c: Config, entity: EntityDefinition) {
         if (!animations[id]) throw Error("Unknown animation clip: " + playback.clip);
         if (
           playback.weight !== undefined &&
+          typeof playback.weight !== "function" &&
           (!Number.isFinite(playback.weight) || playback.weight < 0 || playback.weight > 1)
         )
           throw Error("Invalid animation weight: " + playback.clip);
         visualCondition(playback.when, entity, c.id, "bedrock");
+        if (playback.weight !== undefined)
+          visualNumber(playback.weight, entity, c.id, "bedrock", true, true);
       }
       for (const t of state.transitions) transitionCondition(t, entity, c.id, "bedrock");
       for (const effect of state.effects ?? []) checkEffect(effect);
+      for (const attachment of state.attachments ?? []) {
+        checkEffect(attachment);
+        if (
+          !attachment.locator ||
+          !locators.has(attachment.locator) ||
+          (attachment.space !== undefined && !["world", "local"].includes(attachment.space))
+        )
+          throw Error("Invalid attached particle: " + name);
+      }
       for (const cue of state.cues ?? []) {
         if (!Number.isInteger(cue.tick) || cue.tick < 0)
           throw Error("Invalid animation cue tick: " + name);
@@ -271,7 +304,13 @@ export function loadVisuals(c: Config, entity: EntityDefinition) {
       throw Error(
         "Use either typed rendering or imported native render controller/material: " + entity.id,
       );
-    material(client.render.material);
+    const validateMaterial = (value: EntityMaterial | undefined) => {
+      const spec = material(value);
+      for (const channel of spec.tint) visualNumber(channel, entity, c.id, "bedrock", false, true);
+      for (const value of [...(spec.uv.offset ?? []), ...(spec.uv.scale ?? [])])
+        visualNumber(value, entity, c.id, "bedrock", false);
+    };
+    validateMaterial(client.render.material);
     for (const [name, when] of Object.entries(client.render.visibility ?? {})) {
       if (!bones.has(name)) throw Error("Unknown visible bone: " + name);
       visualCondition(when, entity, c.id, "bedrock", false);
@@ -279,10 +318,18 @@ export function loadVisuals(c: Config, entity: EntityDefinition) {
     for (const layer of layers(entity)) {
       if (!texturePath(layer.texture) || !existsSync(join(assets.root, fileTexture(layer.texture))))
         throw Error("Missing entity layer texture: " + layer.texture);
-      material(layer.material);
+      validateMaterial(layer.material);
       for (const name of layer.bones ?? [])
         if (!bones.has(name)) throw Error("Unknown render layer bone: " + name);
       visualCondition(layer.when, entity, c.id, "bedrock", false);
+      for (const variant of layer.variants ?? []) {
+        if (
+          !texturePath(variant.texture) ||
+          !existsSync(join(assets.root, fileTexture(variant.texture)))
+        )
+          throw Error("Missing entity variant texture: " + variant.texture);
+        visualCondition(variant.when, entity, c.id, "bedrock", false);
+      }
     }
   }
   return { geometry, bones, locators, animations, controllers };

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.IdentityHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -13,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Matrix4f;
 
 /** Shared Java 1.21.1 client simulation for compiled Bedrock particle resources. */
 public final class ParticleClient {
@@ -41,8 +43,40 @@ public final class ParticleClient {
                        boolean blend, boolean lit, boolean collision, Expr collisionEnabled,
                        Expr collisionRadius, Expr collisionDrag, Expr restitution, boolean expireOnContact) {}
 
-    public static ParticleProvider<ParticleEffectType.Options> provider(Plan plan, SpriteSet sprites) {
+    private record Registered(Plan plan,SpriteSet sprites) {}
+    private static final Map<ParticleEffectType,Registered> REGISTERED=new IdentityHashMap<>();
+
+    public static ParticleProvider<ParticleEffectType.Options> provider(ParticleEffectType type,Plan plan, SpriteSet sprites) {
+        REGISTERED.put(type,new Registered(plan,sprites));
         return (options, level, x, y, z, vx, vy, vz) -> new Emitter(level, x, y, z, plan, sprites, options.variables());
+    }
+
+    /** State-owned emitter. The model refreshes its pose on render; client ticks own spawning and cleanup. */
+    public static final class Attachment implements AutoCloseable {
+        private final ClientLevel level;
+        private final boolean local;
+        private final Matrix4f basis=new Matrix4f();
+        private Vec3 origin;
+        private long lastUpdate;
+        private Emitter emitter;
+        private boolean closed;
+        private Attachment(ClientLevel level,boolean local,Vec3 origin,Matrix4f basis){this.level=level;this.local=local;update(origin,basis);}
+        public void update(Vec3 origin,Matrix4f basis){this.origin=origin;this.basis.set(basis);lastUpdate=level.getGameTime();}
+        public boolean isAlive(){return !closed&&emitter!=null&&emitter.isAlive();}
+        private boolean fresh(){return !closed&&level.getGameTime()-lastUpdate<=3;}
+        private Vec3 direction(Vec3 value){Vector3f transformed=basis.transformDirection(new Vector3f((float)value.x,(float)value.y,(float)value.z));return new Vec3(transformed.x,transformed.y,transformed.z);}
+        private Vec3 point(Vec3 offset){return origin.add(direction(offset));}
+        @Override public void close(){if(closed)return;closed=true;if(emitter!=null){if(local)emitter.live.forEach(Visual::remove);emitter.remove();}}
+    }
+
+    public static Attachment attach(ParticleEffectType.Options options,ClientLevel level,Vec3 origin,Matrix4f basis,boolean local){
+        Registered registered=REGISTERED.get(options.type());
+        if(registered==null||!registered.plan.steady)throw new IllegalArgumentException("Attached particle requires a registered steady emitter");
+        if(local&&registered.plan.collision)throw new IllegalArgumentException("Local attachments cannot use world particle collision");
+        Attachment attachment=new Attachment(level,local,origin,basis);
+        attachment.emitter=new Emitter(level,origin.x,origin.y,origin.z,registered.plan,registered.sprites,options.variables(),attachment);
+        Minecraft.getInstance().particleEngine.add(attachment.emitter);
+        return attachment;
     }
 
     private static double value(Expr expression, Context context) {
@@ -66,19 +100,25 @@ public final class ParticleClient {
         private final SpriteSet sprites;
         private final Context context;
         private final List<Visual> live = new ArrayList<>();
+        private final Attachment attachment;
         private double remainder;
 
         Emitter(ClientLevel level, double x, double y, double z, Plan plan, SpriteSet sprites, Map<String,Double> variables) {
+            this(level,x,y,z,plan,sprites,variables,null);
+        }
+        Emitter(ClientLevel level, double x, double y, double z, Plan plan, SpriteSet sprites, Map<String,Double> variables,Attachment attachment) {
             super(level, x, y, z);
             this.plan = plan;
             this.sprites = sprites;
             this.context = new Context(random, variables);
+            this.attachment=attachment;
             this.lifetime = ticks(value(plan.duration, context));
             this.context.lifetime = lifetime / 20.0;
         }
 
         @Override public void tick() {
-            if (age >= lifetime) { remove(); return; }
+            if(attachment!=null){if(!attachment.fresh()){attachment.close();return;}setPos(attachment.origin.x,attachment.origin.y,attachment.origin.z);}
+            else if (age >= lifetime) { remove(); return; }
             context.age = age / 20.0;
             if (plan.steady) {
                 live.removeIf(particle -> !particle.isAlive());
@@ -92,7 +132,7 @@ public final class ParticleClient {
                 for (int i = 0; i < amount; i++) emit();
                 remove();
             }
-            age++;
+            age=attachment==null?age+1:(age+1)%lifetime;
         }
 
         private void emit() {
@@ -119,8 +159,10 @@ public final class ParticleClient {
                 case "vector" -> vec(plan.directionVector, particle).normalize();
                 default -> outward;
             };
-            Vec3 position = new Vec3(x, y, z).add(vec(plan.offset, particle)).add(relative);
-            Visual visual = new Visual(level, position, direction, plan, particle, sprites);
+            Vec3 offset=vec(plan.offset,particle).add(relative);
+            Vec3 position=attachment==null?new Vec3(x,y,z).add(offset):attachment.point(offset);
+            Vec3 worldDirection=attachment==null?direction:attachment.direction(direction).normalize();
+            Visual visual = new Visual(level, position, worldDirection, plan, particle, sprites,attachment!=null&&attachment.local?attachment:null,offset,direction);
             Minecraft.getInstance().particleEngine.add(visual);
             if (plan.steady) live.add(visual);
         }
@@ -130,14 +172,18 @@ public final class ParticleClient {
         private final Plan plan;
         private final Context context;
         private final float[] rgba = new float[4];
+        private final Attachment attachment;
+        private Vec3 localPosition,localPrevious,localVelocity;
 
-        Visual(ClientLevel level, Vec3 position, Vec3 direction, Plan plan, Context context, SpriteSet sprites) {
+        Visual(ClientLevel level, Vec3 position, Vec3 direction, Plan plan, Context context, SpriteSet sprites,Attachment attachment,Vec3 localOffset,Vec3 localDirection) {
             super(level, position.x, position.y, position.z);
             this.plan = plan;
             this.context = context;
+            this.attachment=attachment;
             context.lifetime = Math.max(0.05, value(plan.life, context));
             this.lifetime = ticks(context.lifetime);
             Vec3 velocity = direction.scale(value(plan.speed, context) / 20);
+            if(attachment!=null){localPosition=localPrevious=localOffset;localVelocity=localDirection.scale(value(plan.speed,context)/20);}
             setParticleSpeed(velocity.x, velocity.y, velocity.z);
             setSprite(sprites.get(0, 1));
             float radius = (float)Math.max(0.001, value(plan.collisionRadius, context));
@@ -162,6 +208,11 @@ public final class ParticleClient {
             context.frame = 0;
             Vec3 acceleration = vec(plan.acceleration, context).scale(1.0 / 400);
             double drag = Math.max(0, 1 - value(plan.drag, context) / 20);
+            if(attachment!=null){
+                if(attachment.closed){remove();return;}
+                localPrevious=localPosition;localVelocity=localVelocity.add(acceleration).scale(drag);localPosition=localPosition.add(localVelocity);
+                Vec3 position=attachment.point(localPosition);setPos(position.x,position.y,position.z);return;
+            }
             Vec3 velocity = new Vec3(xd, yd, zd).add(acceleration).scale(drag);
             Vec3 movement = velocity;
             if (plan.collision && value(plan.collisionEnabled, context) != 0) {
@@ -202,7 +253,8 @@ public final class ParticleClient {
             Quaternionf rotation = new Quaternionf(camera.rotation());
             if (plan.facing.endsWith("_y")) rotation.rotationY((float)Math.toRadians(-camera.getYRot()));
             Vec3 eye = camera.getPosition();
-            float px = (float)(xo + (x-xo)*partialTick-eye.x), py = (float)(yo + (y-yo)*partialTick-eye.y), pz = (float)(zo + (z-zo)*partialTick-eye.z);
+            Vec3 rendered=attachment==null?new Vec3(xo+(x-xo)*partialTick,yo+(y-yo)*partialTick,zo+(z-zo)*partialTick):attachment.point(localPrevious.lerp(localPosition,partialTick));
+            float px=(float)(rendered.x-eye.x),py=(float)(rendered.y-eye.y),pz=(float)(rendered.z-eye.z);
             updateColor();
             float r = rgba[0], g = rgba[1], b = rgba[2], a = rgba[3];
             int light = plan.lit ? getLightColor(partialTick) : 0xF000F0;

@@ -10,7 +10,12 @@ import {
   transitionCondition,
   zero,
 } from "../../compiler/entities/visuals.mts";
-import { visualCondition } from "../../compiler/entities/visual-condition.mts";
+import { visualCondition, visualNumber } from "../../compiler/entities/visual-condition.mts";
+import { attachedParticle } from "../../compiler/particles/attachments.mts";
+import {
+  serializeBedrockParticle,
+  type ParticleDocument,
+} from "../../compiler/particles/registry.mts";
 
 /** Compile the entity's visual definition to the resource pack's native controllers. */
 export function bedrockEntityVisuals(
@@ -18,6 +23,7 @@ export function bedrockEntityVisuals(
   entity: EntityDefinition,
   files: Files,
   prefix: string,
+  particleDefinitions: ParticleDocument[] = [],
 ) {
   const client = entity.client!;
   if (!hasTypedVisuals(entity))
@@ -93,7 +99,7 @@ export function bedrockEntityVisuals(
         return playback.weight === undefined && !playback.when
           ? key
           : {
-              [key]: `${playback.weight ?? 1} * (${visualCondition(playback.when, entity, c.id, "bedrock")})`,
+              [key]: `${visualNumber(playback.weight ?? 1, entity, c.id, "bedrock", true, true)} * (${visualCondition(playback.when, entity, c.id, "bedrock")})`,
             };
       });
       if (state.cues?.length) {
@@ -114,6 +120,18 @@ export function bedrockEntityVisuals(
       }
       const particles = (state.effects ?? []).filter((value) => "particle" in value).map(effect),
         sounds = (state.effects ?? []).filter((value) => "sound" in value).map(effect);
+      for (const attachment of state.attachments ?? []) {
+        const variant = attachedParticle(c, particleDefinitions, attachment);
+        const path = prefix + `particles/rimeweave/${variant.id.replace(":", "/")}.particle.json`;
+        const serialized = serializeBedrockParticle(variant);
+        if (Object.hasOwn(files, path) && files[path] !== serialized)
+          throw Error("Duplicate attached particle asset: " + path);
+        files[path] = serialized;
+        particles.push({
+          ...effect({ particle: variant.id as `${string}:${string}`, locator: attachment.locator }),
+          bind_to_actor: true,
+        });
+      }
       states[name] = {
         ...(play.length ? { animations: play } : {}),
         ...(state.blendTicks ? { blend_transition: state.blendTicks / 20 } : {}),
@@ -154,6 +172,7 @@ export function bedrockEntityVisuals(
       value: EntityMaterial | undefined,
       mask: readonly string[] | undefined,
       when?: import("../../../sdk/entity-visuals.mts").AnimationPredicate,
+      variants?: import("../../../sdk/entity-visuals.mts").EntityRenderLayer["variants"],
     ) {
       const spec = material(value),
         key = index === 0 ? "default" : `layer_${index}`,
@@ -161,11 +180,22 @@ export function bedrockEntityVisuals(
       const parent =
         spec.blend === "opaque"
           ? "entity"
-          : spec.blend === "translucent"
+          : spec.blend === "translucent" || spec.blend === "additive"
             ? "entity_alphablend"
             : "entity_alphatest";
+      const addStates = [
+          ...(spec.cull ? [] : ["DisableCulling"]),
+          ...(spec.depthWrite ? [] : ["DisableDepthWrite"]),
+        ],
+        removeStates = [
+          ...(spec.cull ? ["DisableCulling"] : []),
+          ...(spec.depthWrite ? ["DisableDepthWrite"] : []),
+        ];
       materialDefs[`${name}:${parent}`] = {
-        [spec.cull ? "-states" : "+states"]: ["DisableCulling"],
+        ...(addStates.length ? { "+states": addStates } : {}),
+        ...(removeStates.length ? { "-states": removeStates } : {}),
+        "+defines": ["COLOR_BASED", ...(value?.uv ? ["USE_UV_ANIM"] : [])],
+        ...(spec.blend === "additive" ? { blendSrc: "SourceAlpha", blendDst: "One" } : {}),
       };
       materials[key] = name;
       textures[key] = texture.replace(/\.png$/, "");
@@ -176,18 +206,38 @@ export function bedrockEntityVisuals(
           : "0.0",
       }));
       const id = `controller.render.${stem}.rw_${key}`;
+      let textureExpression = `Texture.${key}`;
+      for (const [i, variant] of Array.from((variants ?? []).entries()).reverse()) {
+        const alias = `${key}_variant_${i}`;
+        textures[alias] = variant.texture.replace(/\.png$/, "");
+        textureExpression = `(${visualCondition(variant.when, entity, c.id, "bedrock", false)}) ? Texture.${alias} : (${textureExpression})`;
+      }
+      const channel = (i: number) =>
+        visualNumber(spec.tint[i], entity, c.id, "bedrock", false, true);
       definitions[id] = {
         geometry: "Geometry.default",
         materials: [{ "*": `Material.${key}` }],
-        textures: [`Texture.${key}`],
+        textures: [textureExpression],
         part_visibility: visibility,
         ignore_lighting: spec.emissive,
         color: {
-          r: String(spec.tint[0]),
-          g: String(spec.tint[1]),
-          b: String(spec.tint[2]),
-          a: String(spec.tint[3]),
+          r: channel(0),
+          g: channel(1),
+          b: channel(2),
+          a: channel(3),
         },
+        ...(value?.uv
+          ? {
+              uv_anim: {
+                offset: (spec.uv.offset ?? [0, 0]).map((n) =>
+                  visualNumber(n, entity, c.id, "bedrock", false),
+                ),
+                scale: (spec.uv.scale ?? [1, 1]).map((n) =>
+                  visualNumber(n, entity, c.id, "bedrock", false),
+                ),
+              },
+            }
+          : {}),
       };
       renderControllers.push(
         when ? { [id]: visualCondition(when, entity, c.id, "bedrock", false) } : id,
@@ -195,7 +245,7 @@ export function bedrockEntityVisuals(
     }
     render(0, client.texture, client.render.material, undefined);
     layers(entity).forEach((layer, index) =>
-      render(index + 1, layer.texture, layer.material, layer.bones, layer.when),
+      render(index + 1, layer.texture, layer.material, layer.bones, layer.when, layer.variants),
     );
     write(`render_controllers/rw_${entity.id}.json`, {
       format_version: "1.8.0",

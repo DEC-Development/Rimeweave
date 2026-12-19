@@ -13,6 +13,8 @@ export interface ParticleAsset {
   /** Java constructor expression for the shared client particle plan. */
   plan: string;
   texture: Uint8Array;
+  steady: boolean;
+  collision: boolean;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -293,5 +295,5 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     expr(collision.coefficient_of_restitution ?? 0),
     collision.expire_on_contact === true,
   ].join(",")})`;
-  return { id, namespace, path, plan, texture };
+  return { id, namespace, path, plan, texture, steady:isSteady, collision:Object.hasOwn(components,"minecraft:particle_motion_collision") };
 }

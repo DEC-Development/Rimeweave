@@ -2,7 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "version", "name", "entry", "targets"],
+  "required": [
+    "id",
+    "version",
+    "name",
+    "entry",
+    "targets"
+  ],
   "properties": {
     "$schema": {
       "type": "string"
@@ -22,18 +28,27 @@
     },
     "entry": {
       "type": "string",
-      "pattern": "^src/.+[.]m?ts$"
+      "description": "TypeScript 入口文件，或使用 design 目录中的 Markdown 玩法描述",
+      "pattern": "^(design|src/.+[.]m?ts)$"
     },
     "targets": {
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
       "items": {
-        "enum": ["fabric", "neoforge", "bedrock", "netease"]
+        "enum": [
+          "fabric",
+          "neoforge",
+          "bedrock",
+          "netease"
+        ]
       }
     },
     "mode": {
-      "enum": ["runtime", "rules"],
+      "enum": [
+        "runtime",
+        "rules"
+      ],
       "description": "runtime 执行游戏内脚本，rules 兼容旧规则编译"
     },
     "entities": {
@@ -47,6 +62,38 @@
       "pattern": "^src/.+[.]m?ts$",
       "deprecated": true,
       "description": "兼容旧版粒子注册入口。新项目直接在入口导入的模块中调用 defineParticle。"
+    },
+    "minecraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fabric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "neoforge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bedrock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "netease": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "各平台的 Minecraft 版本选择范围，仅输出后端明确支持的版本。支持精确版本、1.21.x、>=1.21.1 <1.22 和 *。"
+    },
+    "compilerModules": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "构建时加载的编译后端模块，相对项目的路径（以 ./ 开头）或包名。模块 default 导出 CompilerBackend 数组。"
     }
   }
 }

@@ -1,8 +1,8 @@
 {
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
-  "description": "Minecraft 游戏调试与跨平台构建",
-  "version": "0.3.3",
+  "description": "Markdown 玩法编译、游戏调试与 Minecraft 跨平台构建",
+  "version": "0.5.0",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {
@@ -34,6 +34,16 @@
       ]
     },
     "commands": [
+      {
+        "command": "rimeweave.agent",
+        "category": "Rimeweave",
+        "title": "选择 Markdown 编译 Agent"
+      },
+      {
+        "command": "rimeweave.generate",
+        "category": "Rimeweave",
+        "title": "重新生成 Markdown 玩法脚本"
+      },
       {
         "command": "rimeweave.debug",
         "category": "Rimeweave",

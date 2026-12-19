@@ -1,4 +1,5 @@
 import type { HudDefinition, HudNode, HudState, HudValue, Value, Anchor, Color } from "./index.mts";
+import type { UiAnimation } from "./animation.mts";
 export const progressSteps = 20;
 type Rect = { x: number; y: number; width: number; height: number };
 type Visibility = readonly Value<HudState, boolean>[];
@@ -30,6 +31,7 @@ export interface HudLayout {
   height: number;
   primitives: HudPrimitive[];
   composed: boolean;
+  animation?: UiAnimation;
 }
 export type HudDraw = Rect &
   (
@@ -44,11 +46,13 @@ export type HudDraw = Rect &
       }
   );
 export interface HudFrame {
+  id: string;
   anchor: Anchor;
   offset: readonly [number, number];
   width: number;
   height: number;
   draw: HudDraw[];
+  animation?: UiAnimation;
 }
 export function valueOf<T>(value: T | { readonly field: string }, state: HudState): T {
   return typeof value === "object" && value !== null && "field" in value
@@ -129,6 +133,7 @@ export function layoutHud(
     height: root.height,
     primitives,
     composed: !!definition.render,
+    ...(definition.animation ? { animation: definition.animation } : {}),
   };
 }
 export function validateState(value: unknown, depth = 0): value is HudValue {
@@ -196,11 +201,13 @@ export function resolveHud(layout: HudLayout, state: HudState): HudFrame {
     }
   }
   return {
+    id: layout.id,
     anchor: layout.anchor,
     offset: layout.offset,
     width: layout.width,
     height: layout.height,
     draw,
+    ...(layout.animation ? { animation: layout.animation } : {}),
   };
 }
 export function progressLevel(
@@ -218,6 +225,7 @@ export function hudGeometrySignature(layout: HudLayout): string {
     offset: layout.offset,
     width: layout.width,
     height: layout.height,
+    animation: layout.animation,
     primitives: layout.primitives.map((p) => {
       const { visible, ...rest } = p;
       if (rest.kind === "text") {

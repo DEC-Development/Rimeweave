@@ -44,7 +44,9 @@ export async function createProject() {
     });
     if (!id) return;
   }
-  const args = [cli, "create", join(parent[0].fsPath, name), ...(id ? ["--id", id] : [])];
+  const format = await vscodeWindow().showQuickPick(["TypeScript", "Markdown · 自然语言玩法"], {title:"选择项目源码格式"});
+  if (!format) return;
+  const args = [cli, "create", join(parent[0].fsPath, name), ...(id ? ["--id", id] : []), ...(format.startsWith("Markdown") ? ["--design"] : [])];
   const mod = await import("vscode");
   const task = new mod.Task(
     { type: "rimeweave", id: "create" },

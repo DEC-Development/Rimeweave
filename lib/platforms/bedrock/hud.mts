@@ -11,6 +11,7 @@ import {
   titlePrefix,
 } from "../../../sdk/ui/title-packet.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
+import { bedrockUiAnimation } from "./ui-animation.mts";
 
 type Control = Record<string, unknown>;
 const prefix = (length: number, text = "#text") =>
@@ -37,6 +38,7 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
   if (!huds.length) return;
   const projectPrefix = titlePrefix(c.id);
   const colors = new Set<Color>();
+  const animations: Record<string, Control> = {};
   function image(color: Color, width: number, height: number, extra: Control = {}): Control {
     colors.add(color);
     return {
@@ -156,6 +158,7 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
         layer: 100,
         bindings: visibleFromTitle(equals(prefix(header.length), header)),
         controls,
+        ...bedrockUiAnimation("hud", "rimeweave_" + c.id + "_" + hud.id, hud.animation, layout.offset, animations),
       }),
     );
   }
@@ -163,6 +166,7 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
   files[rp + "/ui/hud_screen.json"] = JSON.stringify(
     {
       namespace: "hud",
+      ...animations,
       root_panel: {
         modifications: [
           {

@@ -1,0 +1,14 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "status_data",
+  "name": "Status Demo",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": [
+    "fabric",
+    "neoforge",
+    "bedrock",
+    "netease"
+  ]
+}

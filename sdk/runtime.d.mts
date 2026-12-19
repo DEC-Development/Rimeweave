@@ -130,3 +130,10 @@ export declare const hud: import("./ui/index.mts").HudAPI;
 
 export type { CombatAPI, DamageTypeDefinition, DamageCategory, DamageRequest, CriticalHit, DamageResult, BeforeCombatDamage } from "./combat.mts";
 export declare const combat: import("./combat.mts").CombatAPI;
+
+export type * from "./attributes.mts";
+export type * from "./effects.mts";
+export type * from "./enchantments.mts";
+export declare const attributes: import("./attributes.mts").AttributeAPI;
+export declare const effects: import("./effects.mts").EffectAPI;
+export declare const enchantments: import("./enchantments.mts").EnchantmentAPI;

@@ -3,6 +3,7 @@ import type { ContentDefinitions } from "../../compiler/content.mts";
 import { toolProfile } from "../../compiler/tools/tool-profile.mts";
 import { javaProjectileSources } from "./projectile-source.mts";
 import { javaStationSource, javaStorageSource } from "./stations.mts";
+import { javaEffectFields } from "./status.mts";
 import { javaItemSource } from "./item-source.mts";
 import { javaBlockPropertySource,javaBlockSource } from "./block-source.mts";
 import { blockCombinations } from "../../compiler/blocks/states.mts";
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import type { Files } from "../../build/artifacts.mts";
 
 export const hasContent = (content: ContentDefinitions) =>
-  !!(content.blocks.length || content.items.length || content.projectiles?.length);
+  !!(content.blocks.length || content.items.length || content.projectiles?.length || content.effects?.length);
 export const emptyContent: ContentDefinitions = { blocks: [], items: [] };
 
 export function javaContentSources(
@@ -29,6 +30,7 @@ export function javaContentSources(
     foodEntries: string[] = [],
     equipmentEntries: string[] = [], toolEntries:string[]=[];
   const projectileSources=javaProjectileSources(c,content,neo);
+  fields.push(...javaEffectFields(c,content,neo));
   fields.push(...projectileSources.fields);classes.push(...projectileSources.classes);
   const register = (kind: "Block" | "Item", field: string, id: string, value: string) => {
     const registry = kind.toUpperCase();
@@ -87,7 +89,7 @@ export function javaContentSources(
   }
   const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
   for (const [index, item] of content.items.entries()) {
-    const generated = javaItemSource(c.id, item, index, neo);
+    const generated = javaItemSource(c.id, item, index, neo,c.mode==="runtime");
     const tool=toolProfile(item);
     const entries = item.equipment||item.ranged||item.throwable||tool?.kind==="sword" ? equipmentEntries : tool ? toolEntries : item.food ? foodEntries : itemEntries;
     entries.push("ITEM_" + index + (neo ? ".get()" : ""));
@@ -130,11 +132,12 @@ export function javaContentSources(
       "\npublic final class ContentInit{" +
       registries +
       armorRegistry +
+      (neo&&content.effects?.length?`static final DeferredRegister<net.minecraft.world.effect.MobEffect> EFFECTS=DeferredRegister.create(BuiltInRegistries.MOB_EFFECT,"${c.id}");`:"") +
       (neo&&storage.fields.length?`static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES=DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE,"${c.id}");`:"") +
       (neo&&content.projectiles?.length?`static final DeferredRegister<EntityType<?>> PROJECTILE_TYPES=DeferredRegister.create(BuiltInRegistries.ENTITY_TYPE,"${c.id}");`:"") +
       fields.join("\n") +
       (neo
-        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
+        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
         : `public static void register(){${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
       (content.blocks.some(block=>block.states)?javaBlockPropertySource:"") + classes.join("\n") +
       "}",

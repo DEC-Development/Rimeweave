@@ -1,3 +1,4 @@
+import { java1211 } from "../java/versions/1.21.1.mts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -15,6 +16,8 @@ import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
 import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
 import { javaHudSources } from "../java/hud-source.mts";
+import { javaContainerSources } from "../java/container-source.mts";
+import { javaUiMotion } from "../java/ui-motion.mts";
 import { javaProjectileSources } from "../java/projectile-source.mts";
 import { javaArmorClient } from "../java/armor-source.mts";
 import {javaEntityModel} from "../java/entity-model.mts";
@@ -54,6 +57,8 @@ export function applyNeoForgeEntities(
   }
   const pkg = "rimeweave.mod_" + c.id;
   const hudSources=hud?javaHudSources(c,"neoforge"):undefined;
+  const containerSources=javaContainerSources(c,content,true);
+  const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
   const projectileClient=javaProjectileSources(c,content,true).client;
   const armorClient=javaArmorClient(c,content,"neoforge");
   const contentSources = hasContent(content) ? javaContentSources(c,content,"neoforge") : undefined;
@@ -63,6 +68,7 @@ export function applyNeoForgeEntities(
     .update(
       JSON.stringify({
         id: c.id,
+        toolchain: java1211,
         entities,
         ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         runtime,
@@ -79,6 +85,8 @@ export function applyNeoForgeEntities(
         ...(armorClient ? {armorClient}:{}),
         ...(projectileClient?{projectileClient}:{}),
         ...(hudSources ? {hudSources}:{}),
+        ...(containerSources?{containerSources}:{}),
+        ...(uiMotion?{uiMotion}:{}),
       }),
     )
     .digest("hex")
@@ -103,13 +111,15 @@ export function applyNeoForgeEntities(
     );
     writeFileSync(
       join(dir, "build.gradle"),
-      `plugins { id 'net.neoforged.moddev' version '1.0.11' }\nversion='1.0.0'\nneoForge { version='21.1.172'; mods { '${c.id}' { sourceSet sourceSets.main } } }\ntasks.withType(JavaCompile).configureEach { options.release=21 }\n`,
+      `plugins { id 'net.neoforged.moddev' version '${java1211.neoforge.plugin}' }\nversion='1.0.0'\nneoForge { version='${java1211.neoforge.version}'; mods { '${c.id}' { sourceSet sourceSets.main } } }\ntasks.withType(JavaCompile).configureEach { options.release=${java1211.java} }\n`,
     );
     writeFileSync(
       join(dir, "gradle.properties"),
       "org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=false\n",
     );
     if(hudSources){writeFileSync(join(src,"HudPackets.java"),hudSources.common);writeFileSync(join(src,"HudClient.java"),hudSources.client);}
+    if(containerSources){writeFileSync(join(src,"ContainerMenus.java"),containerSources.common);writeFileSync(join(src,"ContainerClient.java"),containerSources.client);}
+    if(uiMotion)writeFileSync(join(src,"UiMotion.java"),uiMotion);
     if(projectileClient)writeFileSync(join(src,"ProjectileClient.java"),projectileClient);
     if(armorClient)writeFileSync(join(src,"ContentArmorClient.java"),armorClient);
     if(contentSources) for(const [name,source] of Object.entries(contentSources)) writeFileSync(join(src,name),source);
@@ -140,7 +150,7 @@ export function applyNeoForgeEntities(
     }
     writeFileSync(
       join(src, "Entry.java"),
-      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?"HudClient.register();":""}${armorClient ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
+      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${containerSources?"ContainerMenus.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?"HudClient.register();":""}${containerSources?"ContainerClient.register(bus);":""}${armorClient ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
     );
     writeFileSync(
       join(src, "Entities.java"),

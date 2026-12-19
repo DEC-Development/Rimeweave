@@ -4,6 +4,7 @@ import type { Config } from "../../project/types.mts";
 import type { HudDefinition, HudNode, HudState } from "../../../sdk/ui/index.mts";
 import { layoutHud, materializeHud, validateState } from "../../../sdk/ui/layout.mts";
 import { encodeHud } from "../../../sdk/ui/title-packet.mts";
+import { validateAnimation } from "./animation.mts";
 
 const anchors = new Set([
   "top_left",
@@ -18,8 +19,9 @@ const anchors = new Set([
 ]);
 const isColor = (value: unknown) =>
   typeof value === "string" && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value);
-export function validateHuds(c: Config, huds: HudDefinition[]): HudDefinition[] {
+export function validateHuds(c: Config, huds: HudDefinition[], options: { staticDecoration?: boolean } = {}): HudDefinition[] {
   if (
+    !options.staticDecoration &&
     huds.length &&
     c.mode !== "runtime" &&
     c.targets.some((t) => t === "fabric" || t === "neoforge")
@@ -30,6 +32,7 @@ export function validateHuds(c: Config, huds: HudDefinition[]): HudDefinition[] 
     if (!hud || !/^[a-z][a-z0-9_]{0,31}$/.test(hud.id) || ids.has(hud.id))
       throw Error("Invalid or duplicate HUD id: " + hud?.id);
     ids.add(hud.id);
+    validateAnimation(hud.animation);
     if (!anchors.has(hud.anchor)) throw Error("Invalid HUD anchor: " + hud.id);
     if (
       hud.offset &&
@@ -121,7 +124,7 @@ export function validateHuds(c: Config, huds: HudDefinition[]): HudDefinition[] 
       }
     }
     node(materializeHud(hud));
-    if (c.targets.some((t) => t === "bedrock" || t === "netease"))
+    if (!options.staticDecoration && c.targets.some((t) => t === "bedrock" || t === "netease"))
       encodeHud(c.id, layoutHud(hud), hud.state);
   }
   return huds;

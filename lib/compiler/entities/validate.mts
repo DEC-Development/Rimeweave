@@ -111,6 +111,10 @@ export function validateEntityStateMachine(entity: EntityDefinition) {
       for (const callback of ["onEnter", "onExit", "onTick"] as const)
         if (state[callback] !== undefined && typeof state[callback] !== "function")
           throw Error("Invalid state callback: " + name + "/" + callback);
+      for(const cue of state.animation?.cues??[]){
+        if(!Number.isInteger(cue.tick)||cue.tick<0||cue.tick>2147483647||(!cue.effect&&!cue.run)||cue.run!==undefined&&typeof cue.run!=="function")throw Error("Invalid behavior animation cue: "+name);
+        if(cue.run&&state.after&&cue.tick>state.after.ticks)throw Error("Animation callback occurs after behavior exits: "+name);
+      }
     }
   }
   if (entity.events !== undefined && !record(entity.events))

@@ -2,9 +2,10 @@ import * as vscode from "vscode";
 import { dirname, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { designAgent, selectAgent } from "./design.mts";
 import { resolveProjectCli } from "./project-cli.mts";
 
-type Project = { uri: string; name: string; id: string; mode: string; targets: string[]; installed: boolean; error?: string };
+type Project = { uri: string; name: string; id: string; mode: string; targets: string[]; installed: boolean; design?: ReturnType<typeof designAgent>; error?: string };
 type Launch = { name: string; target: string };
 
 /** Recognise generated task names first; retain other user launch configurations as-is. */
@@ -41,7 +42,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
     return files.map(uri => {
       try {
         const c = JSON.parse(readFileSync(uri.fsPath, "utf8").replace(/^\uFEFF/, ""));
-        return {uri: uri.toString(), name: String(c.name ?? c.id ?? "未命名"), id: String(c.id ?? ""), mode: String(c.mode ?? "rules"), targets: Array.isArray(c.targets) ? c.targets.filter((x: unknown) => typeof x === "string") : [], installed: !!this.cli(uri)};
+        return {uri: uri.toString(), name: String(c.name ?? c.id ?? "未命名"), id: String(c.id ?? ""), mode: String(c.mode ?? "rules"), targets: Array.isArray(c.targets) ? c.targets.filter((x: unknown) => typeof x === "string") : [], installed: !!this.cli(uri), design: c.entry === "design" ? designAgent(dirname(uri.fsPath)) : undefined};
       } catch (e) { return {uri: uri.toString(), name: "配置错误", id: "", mode: "", targets: [], installed: false, error: String(e)}; }
     });
   }
@@ -72,6 +73,12 @@ export class Sidebar implements vscode.WebviewViewProvider {
       const project = (await this.projects()).find(p => p.uri === this.selected);
       if (!project) return;
       const uri = vscode.Uri.parse(project.uri), cwd = dirname(uri.fsPath);
+      if (msg.type === "agent" && project.design && msg.value) {
+        selectAgent(cwd,msg.value);
+        return this.refresh();
+      }
+      if (msg.type === "generate" && project.design)
+        return vscode.commands.executeCommand("rimeweave.generate",uri);
       if (msg.type === "run" && msg.value) return vscode.commands.executeCommand("rimeweave.debug", uri, undefined, msg.value);
       if (msg.type === "stop") {
         const session = msg.value ? this.sessions.get(msg.value) : undefined;
@@ -90,8 +97,24 @@ function markup(nonce: string) {
 </style></head><body><svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="game" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="9" rx="1"/><path d="M6 14h4M8 11.5V14"/></symbol><symbol id="bed" viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1.5"/><path d="M7 12.5h2"/></symbol><symbol id="play" viewBox="0 0 16 16"><path d="m5 3 7 5-7 5z"/></symbol><symbol id="stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx=".5"/></symbol><symbol id="build" viewBox="0 0 16 16"><path d="m3 6 5-3 5 3v6l-5 2-5-2zM3 6l5 3 5-3M8 9v5"/></symbol><symbol id="check" viewBox="0 0 16 16"><path d="m3 8 3 3 7-7"/></symbol><symbol id="watch" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2.5 1.5"/></symbol><symbol id="chart" viewBox="0 0 16 16"><path d="M2 11h3l2-6 2.5 7L11 8h3"/></symbol><symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.2M8 13.3v1.2M1.5 8h1.2M13.3 8h1.2M3.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9m-7.4 7.4-.9.9"/><circle cx="8" cy="8" r="5.1"/></symbol><symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol></svg>
 <div id="empty" hidden><div class="panel"><div class="muted">工作区没有 Rimeweave 项目</div><button class="row" data-action="create"><svg><use href="#plus"/></svg>创建项目</button></div></div>
 <div id="workspace" hidden><select id="project" class="project" aria-label="项目" hidden></select><div id="error" class="error" hidden></div>
+<section class="panel" id="design" hidden>
+<div class="heading"><label for="agent">Markdown 玩法</label></div>
+<select class="project" id="agent" aria-label="编译 Agent"></select>
+<button class="row tool" data-action="generate" title="忽略当前缓存，重新生成并检查脚本"><svg><use href="#build"/></svg><span class="label">重新生成脚本</span></button>
+</section>
 <section class="panel"><div class="heading"><span>调试会话</span><div class="heading-actions"><button id="run" class="icon-button" data-action="run" title="启动所选配置" aria-label="启动所选配置"><svg><use href="#play"/></svg></button></div></div><div id="sessions"></div></section>
 <section class="panel"><div class="heading"><span>游戏目标</span><button class="icon-button" data-action="configureLaunch" title="配置 VS Code 启动项" aria-label="配置启动项"><svg><use href="#gear"/></svg></button></div><div id="targets"></div></section>
 <section class="panel"><div class="heading"><span>开发工具</span></div><div class="tools"><button class="tool" data-action="build"><svg><use href="#build"/></svg><span>构建</span></button><button class="tool" data-action="check"><svg><use href="#check"/></svg><span>检查项目</span></button><button class="tool" data-action="watch"><svg><use href="#watch"/></svg><span>热编译</span></button><button class="tool" data-action="benchmark"><svg><use href="#chart"/></svg><span>引擎基准</span></button><button class="tool" data-action="hud-preview"><svg><use href="#game"/></svg><span>HUD 预览</span></button><button class="tool" data-action="config"><svg><use href="#gear"/></svg><span>项目配置</span></button></div></section></div>
-<script nonce="${nonce}">const vscode=acquireVsCodeApi();let state={},chosen='';const $=x=>document.getElementById(x),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function send(type,value,target){vscode.postMessage({type,value,target})}document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;if(a==='choose'){chosen=b.dataset.value;render();return}if(a==='run'){send(a,chosen);return}const c=(state.configs||[]).find(x=>x.name===chosen);send(a,b.dataset.value,c?.target)});$('project').addEventListener('change',e=>send('select',e.target.value));function render(){const p=(state.projects||[]).find(x=>x.uri===state.selected);$('empty').hidden=!!p;$('workspace').hidden=!p;if(!p)return;const projects=state.projects;$('project').hidden=projects.length<2;$('project').innerHTML=projects.map(x=>'<option value="'+esc(x.uri)+'" '+(x.uri===state.selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');$('error').hidden=!p.error&&p.installed;$('error').textContent=p.error?'项目配置错误':p.installed?'':'请先在项目中运行 npm install';const configs=state.configs||[];if(!configs.some(x=>x.name===chosen))chosen=configs[0]?.name||'';$('run').disabled=!chosen||!p.installed;const sessions=state.sessions||[];$('sessions').innerHTML=sessions.length?sessions.map(s=>'<div class="session"><svg><use href="#play"/></svg><span title="'+esc(s.name)+'">'+esc(s.name)+'</span><button class="icon-button" data-action="stop" data-value="'+esc(s.id)+'" title="停止调试" aria-label="停止调试"><svg><use href="#stop"/></svg></button></div>').join(''):'<div class="muted">没有调试会话</div>';const names={fabric:'Fabric',neoforge:'NeoForge',bedrock:'基岩版',netease:'网易版'};let rows=configs.map(c=>'<button class="row '+(c.name===chosen?'selected':'')+'" data-action="choose" data-value="'+esc(c.name)+'" title="'+esc(c.name)+'"><svg><use href="#'+(c.target==='bedrock'?'bed':'game')+'"/></svg><span class="label">'+esc(configs.filter(x=>x.target===c.target).length>1?c.name:(names[c.target]||c.name))+'</span></button>').join('');if(!configs.some(c=>c.target==='netease'))rows+='<div class="row" aria-disabled="true"><svg><use href="#game"/></svg><span class="label">网易版</span><span class="detail">调试未接入</span></div>';if(!configs.length)rows='<div class="muted">没有启动配置</div>'+rows;$('targets').innerHTML=rows;document.querySelectorAll('.tool').forEach(b=>b.disabled=!p.installed)}window.addEventListener('message',e=>{if(e.data.type==='state'){state=e.data;render()}});send('ready');</script></body></html>`;
+<script nonce="${nonce}">const vscode=acquireVsCodeApi();let state={},chosen='';const $=x=>document.getElementById(x),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function send(type,value,target){vscode.postMessage({type,value,target})}document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;if(a==='choose'){chosen=b.dataset.value;render();return}if(a==='run'){send(a,chosen);return}const c=(state.configs||[]).find(x=>x.name===chosen);send(a,b.dataset.value,c?.target)});$('project').addEventListener('change',e=>send('select',e.target.value));$('agent').addEventListener('change',e=>send('agent',e.target.value));
+function renderAgent(design){
+  $('design').hidden=!design;
+  if(!design)return;
+  const labels={codex:'Codex CLI',claude:'Claude Code'};
+  const active=design.available[0];
+  $('agent').replaceChildren(...['auto','codex','claude'].map(id=>{
+    const label=id==='auto'?'自动选择 · '+(labels[active]||'未检测到 Agent'):labels[id]+(design.available.includes(id)?'':' · 未检测到');
+    return new Option(label,id,false,id===design.selected);
+  }));
+}
+function render(){const p=(state.projects||[]).find(x=>x.uri===state.selected);$('empty').hidden=!!p;$('workspace').hidden=!p;if(!p)return;renderAgent(p.design);const projects=state.projects;$('project').hidden=projects.length<2;$('project').innerHTML=projects.map(x=>'<option value="'+esc(x.uri)+'" '+(x.uri===state.selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');$('error').hidden=!p.error&&p.installed;$('error').textContent=p.error?'项目配置错误':p.installed?'':'请先在项目中运行 npm install';const configs=state.configs||[];if(!configs.some(x=>x.name===chosen))chosen=configs[0]?.name||'';$('run').disabled=!chosen||!p.installed;const sessions=state.sessions||[];$('sessions').innerHTML=sessions.length?sessions.map(s=>'<div class="session"><svg><use href="#play"/></svg><span title="'+esc(s.name)+'">'+esc(s.name)+'</span><button class="icon-button" data-action="stop" data-value="'+esc(s.id)+'" title="停止调试" aria-label="停止调试"><svg><use href="#stop"/></svg></button></div>').join(''):'<div class="muted">没有调试会话</div>';const names={fabric:'Fabric',neoforge:'NeoForge',bedrock:'基岩版',netease:'网易版'};let rows=configs.map(c=>'<button class="row '+(c.name===chosen?'selected':'')+'" data-action="choose" data-value="'+esc(c.name)+'" title="'+esc(c.name)+'"><svg><use href="#'+(c.target==='bedrock'?'bed':'game')+'"/></svg><span class="label">'+esc(configs.filter(x=>x.target===c.target).length>1?c.name:(names[c.target]||c.name))+'</span></button>').join('');if(!configs.some(c=>c.target==='netease'))rows+='<div class="row" aria-disabled="true"><svg><use href="#game"/></svg><span class="label">网易版</span><span class="detail">调试未接入</span></div>';if(!configs.length)rows='<div class="muted">没有启动配置</div>'+rows;$('targets').innerHTML=rows;document.querySelectorAll('.tool').forEach(b=>b.disabled=!p.installed)}window.addEventListener('message',e=>{if(e.data.type==='state'){state=e.data;render()}});send('ready');</script></body></html>`;
 }

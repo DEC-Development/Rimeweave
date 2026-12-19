@@ -1,3 +1,4 @@
+import { enchantmentPlans } from "../../compiler/status/validate.mts";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { projectSources } from "../../compiler/source.mts";
-import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath } from "../../project/paths.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
 import { bedrockGameSource } from "./game-source.mts";
 import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
@@ -21,6 +22,7 @@ __RIMEWEAVE_STORAGE_IMPORT__
 import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
 import {createGameAccess} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
 import {createCombat} from ${JSON.stringify(combatRuntimePath.replaceAll("\\", "/"))};
+import {createStatusRuntime} from ${JSON.stringify(statusRuntimePath.replaceAll("\\", "/"))};
 export const combat=createCombat("__RIMEWEAVE_MOD_ID__");
 export {vec} from ${JSON.stringify(gameTypesPath.replaceAll("\\", "/"))};
 import {createEntityBindings,nativeStateId} from ${JSON.stringify(entityRuntimePath.replaceAll("\\", "/"))};
@@ -30,7 +32,7 @@ import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntim
 import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
 ${bedrockStorageSource}
-const storageInventory=installStorage(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__);
+const storageInventory=installStorage(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}));
 ${bedrockGameSource}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
@@ -103,6 +105,17 @@ export const events = createGameEvents({
     return ()=>signal.unsubscribe(listener);
   }
 });
+const enchantmentPlans=__RIMEWEAVE_ENCHANT_PLANS__;
+export const __status=createStatusRuntime("__RIMEWEAVE_MOD_ID__","bedrock",world,system,events,gameOperation,enchantmentPlans);
+export const {attributes,effects,enchantments}=__status;
+if(enchantmentPlans.length)nativeSystem.afterEvents.scriptEventReceive.subscribe(event=>{
+  if(event.id!=="__RIMEWEAVE_MOD_ID__"+":enchant"||event.sourceEntity?.typeId!=="minecraft:player")return;
+  const [id,level,slot,...extra]=event.message.trim().split(/\\s+/);
+  const entity=wrapEntity(event.sourceEntity);
+  try{
+    if(extra.length||!/^\\d+$/.test(level??"")||!__status.applyEnchantmentById(entity,id,Number(level),slot))entity.sendMessage("Enchantment application rejected.");
+  }catch(error){entity.sendMessage(String(error));}
+});
 let contentQueue=[], componentInit=false;
 ${bedrockWearSource}
 const wearSubscriptions=new Map(), projectileSubscriptions=new Map();
@@ -141,7 +154,7 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
           if(hooks.includes("onRandomTick"))callbacks.onRandomTick=e=>notify("onRandomTick",{block:blockSnapshot(e,id)});
           if(hooks.includes("onPlace"))callbacks.onPlace=e=>notify("onPlace",{block:blockSnapshot(e,id),previousTypeId:e.previousBlock.type.id});
           if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
-          init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
+          if(Object.keys(callbacks).length)init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
         } else {
           const used=(hook,e,extra={},actor=e.source)=>{if(actor?.typeId==="minecraft:player")notify(hook,{player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra});};
           if(hooks.includes("onUse"))callbacks.onUse=e=>used("onUse",e);
@@ -198,10 +211,19 @@ function uuid(key: string) {
 }
 
 /** Bundle a real JavaScript module executed by the Bedrock scripting engine. */
-export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}): Promise<Files> {
+export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}, statusOnly=false): Promise<Files> {
   const registry = entityEntry(c, nativeEntityIds);
+  const behaviorContent=statusOnly?{blocks:[],items:[]}:content;
+  const statusEntry=[
+    'import {defineEffect} from "@dec-development/rimeweave/effects";',
+    'import {defineEnchantment} from "@dec-development/rimeweave/enchantments";',
+    'import {defineItem} from "@dec-development/rimeweave/item";',
+    ...(content.effects??[]).map(e=>"defineEffect("+JSON.stringify(e)+");"),
+    ...(content.enchantments??[]).map(e=>"defineEnchantment("+JSON.stringify(e)+");"),
+    ...content.items.filter(item=>item.food?.effects?.length).map(item=>"defineItem("+JSON.stringify(item)+");"),
+  ].join("\n");
   const result = await build({
-    entryPoints: [c.entry],
+    ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
     bundle: true,
     write: false,
@@ -224,7 +246,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
             namespace: "rimeweave-bedrock",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter.replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,content))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,content))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(storagePlans(c,content))).replace("__RIMEWEAVE_STORAGE_IMPORT__",storagePlans(c,content).length?'import {ActionFormData} from "@minecraft/server-ui";':"").replace("__RIMEWEAVE_STORAGE_FORM__",storagePlans(c,content).length?"ActionFormData":"undefined"),
+            contents: adapter.replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(storagePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_IMPORT__",storagePlans(c,behaviorContent).some(p=>!p.native)?'import {ActionFormData} from "@minecraft/server-ui";':"").replace("__RIMEWEAVE_STORAGE_FORM__",storagePlans(c,behaviorContent).some(p=>!p.native)?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));

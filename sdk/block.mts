@@ -5,6 +5,8 @@ import type {
   PlayerSnapshot,
   EventListener,
 } from "./events.mts";
+import type { ContainerScreen } from "./ui/container.mts";
+import type { InventoryStack } from "./game.mts";
 
 export interface BlockPlacedEvent {
   readonly block: BlockSnapshot;
@@ -22,10 +24,18 @@ export interface BlockVariant {
   readonly texture: `textures/${string}`;
 }
 export interface BlockTickEvent { readonly block: BlockSnapshot; }
+export interface ContainerSlotChangeEvent {
+  readonly block: BlockSnapshot;
+  readonly slot: number;
+  readonly previous?: InventoryStack;
+  readonly current?: InventoryStack;
+  readonly player?: PlayerSnapshot;
+}
 export interface BlockCallbacks {
   readonly onRandomTick?: EventListener<BlockTickEvent>;
   readonly onPlace?: EventListener<BlockPlacedEvent>;
   readonly onInteract?: EventListener<BlockInteractedEvent>;
+  readonly onContainerChange?: EventListener<ContainerSlotChangeEvent>;
   readonly beforeInteract?: EventListener<BlockInteractedEvent & CancelableEvent>;
   readonly beforeBreak?: EventListener<BlockBreakEvent & CancelableEvent>;
   readonly afterBreak?: EventListener<BlockBreakEvent>;
@@ -48,7 +58,7 @@ export interface BlockDefinition {
   readonly selection?: BlockBox;
   readonly redstone?: { readonly output: number };
   readonly craftingTable?: { readonly title: string };
-  readonly container?: { readonly rows: 1 | 2 | 3 | 4 | 5 | 6; readonly title?: string };
+  readonly container?: { readonly rows: 1 | 2 | 3 | 4 | 5 | 6; readonly title?: string; readonly screen?: ContainerScreen };
   readonly events?: BlockCallbacks;
 }
 

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "toolpkg_id": "com.dec.rimeweave",
+  "version": "0.1.0",
+  "api_version": "2.0.1",
+  "main": "dist/main.js",
+  "display_name": { "zh": "霜织 · Minecraft 玩法编译", "en": "Rimeweave · Minecraft" },
+  "description": {
+    "zh": "在对话中增量编译 Markdown 玩法，定位冲突并构建模组。",
+    "en": "Compile Markdown gameplay, diagnose conflicts and build mods."
+  },
+  "enabled_by_default": false,
+  "installation_scope": "space",
+  "subpackages": [{ "id": "rimeweave", "entry": "dist/tools.js" }]
+}

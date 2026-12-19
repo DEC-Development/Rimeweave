@@ -1,0 +1,9 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_container_data",
+  "name": "Winter Container UI (Data)",
+  "version": "1.0.0",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": ["netease", "bedrock"]
+}

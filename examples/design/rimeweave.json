@@ -1,0 +1,9 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "snow_post",
+  "name": "雪原驿站",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "design",
+  "targets": ["fabric", "neoforge", "bedrock"]
+}

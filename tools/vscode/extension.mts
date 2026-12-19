@@ -1,13 +1,17 @@
 import { openHudPreview } from "./hud-preview.mts";
+import { registerDesign } from "./design-client.mts";
+import { pickAgent } from "./design.mts";
 import { Sidebar } from "./sidebar.mts";
 import { createProject } from "./create.mts";
 import { buildBeforeDebug } from "./build-before-debug.mts";
 import { resolveProjectCli } from "./project-cli.mts";
 import * as vscode from "vscode";
-import { join, dirname } from "node:path";
+import { join, dirname, sep } from "node:path";
 import { existsSync, realpathSync, readdirSync } from "node:fs";
 
 const commands = [
+  ["generate", "重新生成玩法脚本", "refresh"],
+  ["agent", "选择编译 Agent", "settings-gear"],
   ["dashboard", "打开开发工作台", "dashboard"],
   ["benchmark", "运行引擎基准测试", "graph"],
   ["create", "创建项目", "new-folder"],
@@ -78,6 +82,7 @@ export function activate(context: vscode.ExtensionContext) {
       return lenses;
     }}
   ));
+  registerDesign(context);
   const sidebar = new Sidebar(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("rimeweave.sidebar", sidebar, {
@@ -110,6 +115,15 @@ export function activate(context: vscode.ExtensionContext) {
           if (id === "config") return vscode.window.showTextDocument(file);
           const folder = vscode.workspace.getWorkspaceFolder(file);
           const cwd = join(file.fsPath, "..");
+          if (id === "agent") {
+            await pickAgent(cwd);
+            return sidebar.refresh();
+          }
+          if (["generate","build","check","watch","debug","preview"].includes(id)) {
+            for(const doc of vscode.workspace.textDocuments) {
+              if(doc.isDirty && doc.uri.fsPath.startsWith(join(cwd,"design")+sep) && doc.uri.fsPath.endsWith(".md") && !(await doc.save())) return;
+            }
+          }
           const cli = resolveProjectCli(cwd);
           if (!cli)
             return vscode.window.showErrorMessage("请先在项目中运行 npm install");
@@ -143,6 +157,7 @@ export function activate(context: vscode.ExtensionContext) {
             return;
           }
           const args = [program, id === "benchmark" ? "benchmark-engines" : id];
+          if(id === "generate") args.push("--force");
           if (id === "watch" || id === "build") {
             const target =
               selectedTarget ??

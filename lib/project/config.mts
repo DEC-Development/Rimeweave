@@ -1,6 +1,8 @@
+import { designEntry } from "./design.mts";
 import type { Config } from "./types.mts";
 import { readFileSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
+import { versionRange } from "./versions.mts";
 
 export const targets = ["fabric", "neoforge", "bedrock", "netease"];
 export function config(root: string, requested?: string): Config {
@@ -27,9 +29,21 @@ export function config(root: string, requested?: string): Config {
     throw Error("Unknown target: " + requested);
   if (c.mode !== undefined && c.mode !== "runtime" && c.mode !== "rules")
     throw Error("Invalid mode");
+  if (c.minecraft !== undefined) {
+    if (!c.minecraft || typeof c.minecraft !== "object" || Array.isArray(c.minecraft))
+      throw Error("minecraft must map targets to Minecraft version ranges");
+    for (const [target, range] of Object.entries(c.minecraft)) {
+      if (!targets.includes(target) || typeof range !== "string") throw Error("Invalid minecraft target/range: " + target);
+      versionRange(range);
+    }
+  }
+  if (c.compilerModules !== undefined && (!Array.isArray(c.compilerModules) || c.compilerModules.some((path: unknown) => typeof path !== "string" || !path.trim())))
+    throw Error("compilerModules must be an array of module paths or package names");
   const entry = resolve(root, c.entry);
   const rel = relative(resolve(root, "src"), entry);
-  if (rel.startsWith("..") || isAbsolute(rel) || !/[.]m?ts$/.test(rel))
+  if (c.entry === designEntry) {
+    if (c.mode !== "runtime") throw Error("Markdown 设计仅支持 runtime 模式。");
+  } else if (rel.startsWith("..") || isAbsolute(rel) || !/[.]m?ts$/.test(rel))
     throw Error("Entry must be a .mts or .ts file under src/");
   return {
     ...c,

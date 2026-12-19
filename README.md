@@ -5,11 +5,14 @@
 <h1 align="center">一次编写，多地运行。</h1>
 
 <p align="center">
-  用一份 <strong>TypeScript</strong> 源码，构建 <strong>Fabric</strong>、<strong>NeoForge</strong> 模组和<strong>基岩版</strong>附加包。
+  <strong>自然语言写玩法，TypeScript 写代码。两种方式都能跨平台。</strong><br>
+  同一个 Minecraft 项目，生成 <strong>Fabric</strong>、<strong>NeoForge</strong> 模组和<strong>基岩版</strong>附加包。
 </p>
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
+  <a href="#用自然语言开发-mod">自然语言开发</a>　·　
+  <a href="docs/agent-plugins.md">Agent 插件</a>　·　
   <a href="#你可以用它做什么">功能一览</a>　·　
   <a href="examples/README.md">浏览示例</a>　·　
   <a href="#平台与版本">平台与版本</a>　·　
@@ -17,9 +20,43 @@
   <a href="#一起完善-rimeweave"><strong>参与开发</strong></a>
 </p>
 
-想写一个有新生物、魔法武器、盔甲和粒子特效的 Mod？只建立一个项目，用 TypeScript 定义游戏内容、行为和事件，再把模型与贴图放进同一个资源目录。Rimeweave 为三种目标分别生成原生注册、资源和脚本运行时。
+**我们正在尝试打造第一个让自然语言和代码都能跨平台、跨版本开发 Minecraft Mod 的框架。** 你可以从一句玩法描述开始，也可以直接用 TypeScript 控制事件、实体与界面。两条路径共用同一个 SDK 和同一套平台编译器。我们希望和更多 Mod 作者一起，把这次尝试带到更多游戏版本。
 
-**我们想让 Rimeweave 成为第一个同时跨越 Java 版与基岩版、模组加载器和游戏版本的 Minecraft Mod 框架。** 跨平台的第一步已经实现，更多游戏版本还等着大家一起适配。这是一项开放的工程，欢迎 Mod 作者和框架开发者一起探索。
+## 用自然语言开发 Mod
+
+> 雪原里，玩家靠高处的海晶灯找到回家的路。怎样让路标免遭破坏，又不影响山下的建筑？
+
+在 [雪原驿站](examples/design) 的 `design/station.md` 里写下这条规则。
+
+```md
+# 雪原驿站
+
+## 路标保护
+
+阻止任何玩家破坏 Y 坐标大于等于 80 的海晶灯（minecraft:sea_lantern），其他方块照常处理。
+```
+
+如果另一条规则又允许所有人在同一高度拆灯，谁说了算？点击 **检查项目**，编译器会把冲突指回两句原文。直接改 Markdown，再次编译。
+
+[![VS Code 中的雪原驿站，左侧选择 Agent，右侧两条矛盾的路标规则被标红，下方显示中文诊断](docs/images/rimeweave-design.png)](docs/images/rimeweave-design.png)
+
+| 写玩法时 | Rimeweave 在做什么 |
+| --- | --- |
+| 在 `design/` 里写 Markdown | 语言服务器就地检查结构，提供补全、悬停提示与章节导航。输入时无需调用模型。 |
+| 第一次编译 | Agent 结合整个项目生成 TypeScript 和编译记忆。每段代码都关联原句，经过 SDK 类型检查再打包。 |
+| 只改离站广播 | 保留路标、预警和到站逻辑。只为改动及其依赖重新生成代码，其他规则用摘要参与冲突检查。 |
+| 再次构建同一份设计 | 命中本地缓存，跳过模型调用。构建器为各平台生成对应的模组或附加包。 |
+
+**现在试试**　从框架根目录创建项目，安装依赖并登录 Codex CLI 或 Claude Code。也可以用 [DSH 或 Operit 插件](docs/agent-plugins.md) 让当前对话里的 AI 完成编译。
+
+```sh
+node lib/cli.mts create ../SnowPost --design
+cd ../SnowPost
+npm install
+npm run build -- bedrock
+```
+
+[完整示例](examples/design)　·　[语法与缓存](docs/design.md)　·　[VS Code](tools/vscode)　·　[DSH](tools/dsh)　·　[Operit](tools/operit)　·　[编译 Skill](skills/rimeweave-design/SKILL.md)
 
 ## 一份代码，三个世界
 
@@ -128,7 +165,7 @@ npm run preview -- 300
 
 | 目标 | 游戏与依赖 | 产物 | 验证进度 |
 | --- | --- | --- | --- |
-| Fabric | Java 1.21.1 · Fabric API 0.116.0+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
+| Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
 | NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
 | 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，待实机验证 |
 | 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
@@ -183,7 +220,9 @@ system.runInterval(() => {
 <details>
 <summary><strong>Java 引擎与基岩版资源布局</strong></summary>
 
-Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.0+1.21.1 或更高版本，NeoForge 使用 21.1.x。框架内置 V8 执行编译后的脚本，普通构建与游戏调试共用同一种宿主，项目无需配置脚本引擎。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
+构建支持在 `rimeweave.json` 的 `minecraft` 字段按平台选择版本范围，也可使用 `rimeweave build fabric --minecraft ">=1.21.1 <1.22"`。范围只筛选已注册后端支持的版本，每个版本独立输出；项目可用 `compilerModules` 替换原生编译后端。内置 Java 后端仍支持 1.21.1。配置、扩展示例与 SDK 边界见 [编译架构](docs/compilation.md)。
+
+Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.12+1.21.1 或更高版本，NeoForge 使用 21.1.x。框架内置 V8 执行编译后的脚本，普通构建与游戏调试共用同一种宿主，项目无需配置脚本引擎。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
 
 V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。QuickJS WebAssembly 仍通过 Chicory 在 JVM 上运行，供引擎基准对比使用。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
 

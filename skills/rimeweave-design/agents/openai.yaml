@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rimeweave 玩法编译"
+  short_description: "把 Markdown 玩法描述编译成可追踪的脚本，定位矛盾与缺失条件"
+  default_prompt: "Use $rimeweave-design to compile these Rimeweave gameplay requirements."

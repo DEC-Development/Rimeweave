@@ -1,15 +1,27 @@
 import ts from "typescript";
-import type { AnimationContext, AnimationPredicate } from "../../../sdk/entity-visuals.mts";
+import type {
+  AnimationContext,
+  AnimationPredicate,
+  VisualNumber,
+  EntityMaterial,
+} from "../../../sdk/entity-visuals.mts";
 import type { EntityDefinition } from "../../../sdk/entity.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
 type Field = keyof AnimationContext;
 type Value = number | boolean | string | undefined;
 type Expr =
-  { field: Field } | { value: Value } | { not: Expr } | { op: string; left: Expr; right: Expr };
+  | { field: Field }
+  | { value: Value }
+  | { not: Expr }
+  | { op: string; left: Expr; right: Expr }
+  | { call: string; args: Expr[] }
+  | { condition: Expr; yes: Expr; no: Expr };
 const fields: Record<Field, "boolean" | "number" | "behavior"> = {
   behavior: "behavior",
   moving: "boolean",
+  speed: "number",
+  age: "number",
   onGround: "boolean",
   inWater: "boolean",
   onFire: "boolean",
@@ -33,6 +45,7 @@ const operators: Record<number, string> = {
   [ts.SyntaxKind.MinusToken]: "-",
   [ts.SyntaxKind.AsteriskToken]: "*",
   [ts.SyntaxKind.SlashToken]: "/",
+  [ts.SyntaxKind.PercentToken]: "%",
 };
 const equality = new Set(["==", "!="]),
   comparison = new Set(["<", ">", "<=", ">="]);
@@ -45,11 +58,14 @@ function expressionType(expression: Expr): "boolean" | "number" | "behavior" {
         ? "boolean"
         : "behavior";
   if ("not" in expression) return "boolean";
+  if ("call" in expression) return "number";
+  if ("condition" in expression) return expressionType(expression.yes);
   return ["&&", "||", ...equality, ...comparison].includes(expression.op) ? "boolean" : "number";
 }
 export function parseVisualPredicate(
-  predicate: AnimationPredicate,
+  predicate: AnimationPredicate | ((state: AnimationContext) => number),
   resolveConstant?: (name: string) => unknown,
+  expected: "boolean" | "number" = "boolean",
 ): Expr {
   const source = ts.createSourceFile(
     "visual-condition.ts",
@@ -90,7 +106,11 @@ export function parseVisualPredicate(
   else if (!objectName) return fail(binding);
   function lower(node: ts.Expression): Expr {
     if (ts.isParenthesizedExpression(node)) return lower(node.expression);
-    if (ts.isNumericLiteral(node)) return { value: Number(node.text) };
+    if (ts.isNumericLiteral(node)) {
+      const value = Number(node.text);
+      if (!Number.isFinite(value)) return fail(node);
+      return { value };
+    }
     if (ts.isStringLiteral(node)) return { value: node.text };
     if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword)
       return { value: node.kind === ts.SyntaxKind.TrueKeyword };
@@ -112,6 +132,44 @@ export function parseVisualPredicate(
         (typeof constant === "number" && Number.isFinite(constant))
       )
         return { value: constant };
+    }
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "Math" &&
+      node.name.text === "PI"
+    )
+      return { value: Math.PI };
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "Math"
+    ) {
+      const name = node.expression.name.text,
+        arity: Record<string, number> = {
+          sin: 1,
+          cos: 1,
+          abs: 1,
+          floor: 1,
+          ceil: 1,
+          sqrt: 1,
+          min: 2,
+          max: 2,
+          pow: 2,
+        };
+      if (arity[name] !== node.arguments.length) return fail(node);
+      const args = node.arguments.map(lower);
+      if (args.some((arg) => expressionType(arg) !== "number")) return fail(node);
+      return { call: name, args };
+    }
+    if (ts.isConditionalExpression(node)) {
+      const condition = lower(node.condition),
+        yes = lower(node.whenTrue),
+        no = lower(node.whenFalse);
+      if (expressionType(condition) !== "boolean" || expressionType(yes) !== expressionType(no))
+        return fail(node);
+      return { condition, yes, no };
     }
     if (ts.isPrefixUnaryExpression(node)) {
       const operand = lower(node.operand),
@@ -149,11 +207,13 @@ export function parseVisualPredicate(
     body = body.statements[0].expression;
   }
   const parsed = lower(body);
-  if (expressionType(parsed) !== "boolean") return fail(body);
+  if (expressionType(parsed) !== expected) return fail(body);
   return parsed;
 }
 
-type CachedPredicate = AnimationPredicate & { $visualExpression?: Expr };
+type CachedPredicate = ((state: AnimationContext) => number | boolean) & {
+  $visualExpression?: Expr;
+};
 export function normalizeVisualPredicates(
   entity: EntityDefinition,
   resolveConstant?: (name: string) => unknown,
@@ -168,18 +228,38 @@ export function normalizeVisualPredicates(
       });
     }
   }
+  function numeric(value: VisualNumber | undefined) {
+    if (typeof value === "function")
+      Object.defineProperty(value, "$visualExpression", {
+        value: parseVisualPredicate(value, resolveConstant, "number"),
+        configurable: true,
+      });
+  }
+  function compileMaterial(material: EntityMaterial | undefined) {
+    for (const value of material?.tint ?? []) numeric(value);
+    for (const value of [...(material?.uv?.offset ?? []), ...(material?.uv?.scale ?? [])])
+      numeric(value);
+  }
   const poses = [
     ...Object.values(entity.stateMachine?.states ?? {}).map((state) => state.animation),
     ...Object.values(entity.client?.controller?.states ?? {}),
   ];
   for (const pose of poses)
     for (const playback of pose?.play ?? [])
-      if (typeof playback !== "string") compile(playback.when);
+      if (typeof playback !== "string") {
+        compile(playback.when);
+        numeric(playback.weight);
+      }
   for (const state of Object.values(entity.client?.controller?.states ?? {}))
     for (const transition of state.transitions ?? []) compile(transition.when);
   for (const condition of Object.values(entity.client?.render?.visibility ?? {}))
     compile(condition);
-  for (const layer of entity.client?.render?.layers ?? []) compile(layer.when);
+  compileMaterial(entity.client?.render?.material);
+  for (const layer of entity.client?.render?.layers ?? []) {
+    compile(layer.when);
+    compileMaterial(layer.material);
+    for (const variant of layer.variants ?? []) compile(variant.when);
+  }
 }
 
 /** The same checked condition lowers to native Molang or Java. No JS runs on clients. */
@@ -193,10 +273,46 @@ export function visualCondition(
   if (!predicate) return target === "java" ? "true" : "1.0";
   const expression =
     (predicate as CachedPredicate).$visualExpression ?? parseVisualPredicate(predicate);
+  return emitVisualExpression(expression, entity, namespace, target, inController);
+}
+
+export function visualNumber(
+  value: VisualNumber,
+  entity: EntityDefinition,
+  namespace: string,
+  target: "java" | "bedrock",
+  inController = true,
+  unitInterval = false,
+) {
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw Error("Visual number must be finite");
+  const expression =
+    typeof value === "number"
+      ? { value }
+      : ((value as CachedPredicate).$visualExpression ??
+        parseVisualPredicate(value, undefined, "number"));
+  if (expressionType(expression) !== "number") throw Error("Expected numeric visual expression");
+  const result = emitVisualExpression(expression, entity, namespace, target, inController);
+  return unitInterval
+    ? target === "java"
+      ? `clampVisual(${result})`
+      : `math.clamp(${result},0,1)`
+    : result;
+}
+
+function emitVisualExpression(
+  expression: Expr,
+  entity: EntityDefinition,
+  namespace: string,
+  target: "java" | "bedrock",
+  inController: boolean,
+) {
   const java = target === "java";
   const names: Record<Exclude<Field, "behavior">, string> = java
     ? {
         moving: "moving",
+        speed: "speed",
+        age: "visualAge",
         onGround: "entity.onGround()",
         inWater: "entity.isInWater()",
         onFire: "entity.isOnFire()",
@@ -207,6 +323,8 @@ export function visualCondition(
       }
     : {
         moving: "query.is_moving",
+        speed: "query.modified_move_speed",
+        age: "query.life_time",
         onGround: "query.is_on_ground",
         inWater: "query.is_in_water",
         onFire: "query.is_on_fire",
@@ -229,6 +347,13 @@ export function visualCondition(
       throw Error("Animation state name must be compared with behavior");
     }
     if ("not" in node) return `!(${emit(node.not)})`;
+    if ("call" in node) {
+      const args = node.args.map(emit);
+      if (!java && (node.call === "sin" || node.call === "cos"))
+        return `math.${node.call}((${args[0]})*${180 / Math.PI})`;
+      return `${java ? "Math" : "math"}.${node.call}(${args.join(",")})`;
+    }
+    if ("condition" in node) return `(${emit(node.condition)}?${emit(node.yes)}:${emit(node.no)})`;
     if (expressionType(node.left) === "behavior") {
       const field = "field" in node.left ? node.left : node.right,
         constant = field === node.left ? node.right : node.left;
@@ -252,6 +377,7 @@ export function visualCondition(
             : "0.0";
       return `(query.property('${namespace}:state') ${node.op} ${nativeStateId(name)})`;
     }
+    if (!java && node.op === "%") return `math.mod(${emit(node.left)},${emit(node.right)})`;
     return `(${emit(node.left)} ${node.op} ${emit(node.right)})`;
   }
   return emit(expression);

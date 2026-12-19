@@ -39,7 +39,12 @@ public class NeoSmoke {
         public Commands getCommands() { return new Commands(); }
     }
     public static void main(String[] args) throws Exception {
-        Class.forName("rimeweave.mod_mock.Entry").getConstructor().newInstance();
+        // NeoForge supplies the mod bus to entries declaring an IEventBus parameter.
+        var entry = Class.forName("rimeweave.mod_mock.Entry");
+        var constructors = entry.getConstructors();
+        if (constructors.length != 1) throw new AssertionError("Expected a single mod constructor");
+        if (constructors[0].getParameterCount() == 0) constructors[0].newInstance();
+        else entry.getConstructor(net.neoforged.bus.api.IEventBus.class).newInstance(new NeoForge.Bus());
         Server server = new Server();
         NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(server.manager.player));
         if(!server.manager.player.command.equals("say joined 00000000-0000-0000-0000-000000000002"))throw new AssertionError("join event");

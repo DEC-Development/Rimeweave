@@ -1,13 +1,15 @@
+import type { ContentDefinitions } from "../../compiler/content.mts";
+import { enchantmentPlans } from "../../compiler/status/validate.mts";
 import { build } from "esbuild";
 import type { Config } from "../../project/types.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
 import { projectSources } from "../../compiler/source.mts";
-import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath } from "../../project/paths.mts";
+import { entityRuntimePath, eventRuntimePath, particleRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
 
 const path = (value: string) => JSON.stringify(value.replaceAll("\\", "/"));
 
-export function javaRuntimeFacade(global: string, modId="preview") {
+export function javaRuntimeFacade(global: string, modId="preview", plans:unknown[]=[]) {
   return `import {createEntityBindings} from ${path(entityRuntimePath)};
 import {createGameEvents} from ${path(eventRuntimePath)};
 import {resolveParticle} from ${path(particleRuntimePath)};
@@ -15,6 +17,7 @@ import {createContentBindings,createItemAPI} from ${path(contentRuntimePath)};
 import {createHudRuntime} from ${path(hudRuntimePath)};
 import {createGameAccess} from ${path(gameRuntimePath)};
 import {createCombat} from ${path(combatRuntimePath)};
+import {createStatusRuntime} from ${path(statusRuntimePath)};
 export const combat=createCombat(${JSON.stringify(modId)});
 export {vec} from ${path(gameTypesPath)};
 const nativeWorld = ${global}.world;
@@ -53,6 +56,8 @@ export const events = createGameEvents({
     return ()=>{dispatchers.delete(name);nativeEvents.watch(name,false);};
   }
 });
+export const __status=createStatusRuntime(${JSON.stringify(modId)},"java",world,system,events,(op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),${JSON.stringify(plans)});
+export const {attributes,effects,enchantments}=__status;
 export const __content=createContentBindings(${JSON.stringify(modId)},events,system,{
   held:itemSource.held,
   register(){},watch(enabled){nativeWorld.__watchContentEvents(enabled);},drain(){return nativeWorld.__contentEvents().map(record=>JSON.parse(record));},
@@ -70,11 +75,11 @@ globalThis.__rimeweaveDispatch = (name,payload) => {
   dispatch(data,name.endsWith(".before") ? ()=>{canceled=true;} : undefined);
   return canceled;
 };
-globalThis.__rimeweaveDispose = () => {try {combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
+globalThis.__rimeweaveDispose = () => {try {__status.dispose();combat.dispose();hud.dispose();__content.dispose();} finally {try {events.dispose();} finally {entities.dispose();}}};`;
 }
 
 /** Bundle the SDK facade against the Java host supplied by ServerAdapter. */
-export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[]): Promise<string> {
+export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[],content:ContentDefinitions={blocks:[],items:[]}): Promise<string> {
   const registry = entityEntry(c, nativeEntityIds);
   const result = await build({
     entryPoints: [c.entry],
@@ -98,7 +103,7 @@ export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[]): 
             namespace: "rimeweave-java",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-java" }, () => ({
-            contents: javaRuntimeFacade("globalThis.__rimeweaveNative",c.id),
+            contents: javaRuntimeFacade("globalThis.__rimeweaveNative",c.id,enchantmentPlans(c,content)),
             loader: "js",
             resolveDir: c.root,
           }));

@@ -1,4 +1,5 @@
 import type { BlockSnapshot, PlayerSnapshot, EventListener, CancelableEvent } from "./events.mts";
+import type { EffectDefinition } from "./effects.mts";
 
 export interface ItemDurability {
   readonly max: number;
@@ -40,6 +41,8 @@ export interface FoodDefinition {
   readonly alwaysEdible?: boolean;
   /** Vanilla container returned when consumption completes. */
   readonly convertsTo?: `minecraft:${string}`;
+  /** Applies a registered status effect upon successful consumption. */
+  readonly effects?: readonly { readonly effect: EffectDefinition; readonly durationTicks?: number; readonly stacks?: number; readonly chance?: number }[];
 }
 
 export interface ArmorDefinition {

@@ -3,7 +3,8 @@ import { mkdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { targets } from "./config.mts";
 import { frameworkRoot as framework } from "./paths.mts";
 
-export function create(dir: string, explicitId?: string, rules = false) {
+export function create(dir: string, explicitId?: string, rules = false, design = false) {
+  if (rules && design) throw Error('请选择 --design 或 --rules 其中一种模式。');
   const name = basename(dir);
   const id =
     explicitId ??
@@ -14,7 +15,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
   if (!/^[a-z][a-z0-9_]{1,63}$/.test(id))
     throw Error("Supply --id my_mod (2–64 lowercase letters, digits, underscores)");
   mkdirSync(dir);
-  mkdirSync(join(dir, "src"));
+  mkdirSync(join(dir, design ? "design" : "src"));
   mkdirSync(join(dir, "assets"));
   mkdirSync(join(dir, ".vscode"));
   const json = (file: string, data: object) =>
@@ -26,7 +27,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
     id,
     name,
     version: "0.1.0",
-    entry: "src/main.mts",
+    entry: design ? "design" : "src/main.mts",
     targets: rules ? targets : ["fabric", "neoforge", "bedrock"],
     mode: rules ? "rules" : "runtime",
   });
@@ -37,6 +38,7 @@ export function create(dir: string, explicitId?: string, rules = false) {
     type: "module",
     scripts: {
       build: "rimeweave build",
+      ...(design ? { generate: "rimeweave generate" } : {}),
       dev: "rimeweave watch",
       check: "rimeweave check",
       preview: "rimeweave preview",
@@ -46,7 +48,9 @@ export function create(dir: string, explicitId?: string, rules = false) {
       ...(rules ? {} : { "@minecraft/server": "1.16.0" }),
     },
   });
-  writeFileSync(
+  if (design) {
+    writeFileSync(join(dir, "design/station.md"), "# 雪原驿站\n\n## 风雪预警\n\n从脚本启动开始，每 100 tick 给每个在线玩家单独发送「{玩家名}，风雪将至！」。\n发送三轮后停止计时。即使没有玩家在线也算一轮。\n");
+  } else writeFileSync(
     join(dir, "src/main.mts"),
     rules
       ? `import { defineMod } from "@dec-development/rimeweave";

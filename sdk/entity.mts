@@ -10,8 +10,9 @@ export type {
   TargetFamily,
 } from "./entity-ai.mts";
 import type { Entity, EntityController } from "./runtime.d.mts";
-import type { AnimationPose, EntityClientDefinition } from "./entity-visuals.mts";
+import type { BehaviorAnimationPose, EntityClientDefinition } from "./entity-visuals.mts";
 export type { AnimationContext, AnimationPredicate, AnimationClip, AnimationPlayback, AnimationPose, AnimationState, AnimationController, AnimationEffect, ModelLocator, EntityMaterial, EntityRenderLayer, EntityRendering, EntityClientDefinition } from "./entity-visuals.mts";
+export type { AnimationAttachment, AnimationCueContext, BehaviorAnimationPose, BehaviorAnimationCue, VisualNumber } from "./entity-visuals.mts";
 
 /** Cross-platform entity definition. Names belong to the project namespace. */
 export interface EntityDefinition {
@@ -43,7 +44,7 @@ export interface EntityDefinition {
 /** Each state replaces the entity's active goals; omitted values inherit the base definition. */
 export interface EntityState {
   /** Visual pose associated with the synchronized behavior state. */
-  animation?: AnimationPose;
+  animation?: BehaviorAnimationPose;
   movement?: number;
   behaviors?: EntityBehavior[];
   after?: { ticks: number; event: string };
