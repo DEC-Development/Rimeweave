@@ -295,7 +295,7 @@ test("legacy structure-backed container preserves native stacks, reloads, and dr
     title() { return this; } body() { return this; } button() { return this; }
     async show() { const selection=selections.shift();return { selection,canceled:selection===undefined }; }
   }
-  const install = new Function("StructureSaveMode", bedrockStorageSource + "\nreturn installStorage;")({World: "World"});
+  const install = new Function("StructureSaveMode", bedrockStorageSource() + "\nreturn installStorage;")({World: "World"});
   const get = install(world,system,plans,Form);
   init({ blockComponentRegistry: { registerCustomComponent: (id:string,callbacks:any)=>components.set(id,callbacks) } });
   const component=components.get(plan.component), personal=new Inventory(36);

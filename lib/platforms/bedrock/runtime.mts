@@ -20,7 +20,7 @@ import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
-const adapter = `
+const adapter = (storageSource: string) => `
 __RIMEWEAVE_STORAGE_IMPORT__
 import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
 export {action} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
@@ -35,9 +35,8 @@ import {resolveParticle} from ${JSON.stringify(particleRuntimePath.replaceAll("\
 import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
 import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
-${bedrockStorageSource}
-${nativeStorageSource}
-const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__);
+${storageSource}
+const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__,__RIMEWEAVE_ITEM_NAMES__);
 ${bedrockGameSource}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
@@ -250,8 +249,13 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
     ...content.items.filter(item=>item.food?.effects?.length).map(item=>"defineItem("+JSON.stringify({id:item.id,food:item.food})+");"),
   ].join("\n");
   const plans = storagePlans(c, behaviorContent);
+  const itemNames = plans.length ? Object.fromEntries(
+    [...behaviorContent.items, ...behaviorContent.blocks].filter(b => b.displayName)
+      .map(b => [c.id + ":" + b.id, b.displayName]),
+  ) : {};
   const ddui = plans.some(p => p.live);
-  const forms = !nativeBlockEntities(c) && plans.some(p => p.container && !p.live);
+  const storageSource = nativeBlockEntities(c) ? nativeStorageSource(ddui) : bedrockStorageSource(ddui);
+  const forms = plans.some(p => p.container && !p.live && (!nativeBlockEntities(c) || p.display));
   const storageImports = [
     forms ? 'import {ActionFormData} from "@minecraft/server-ui";' : "",
     ddui ? 'import * as DDUI from "@minecraft/server-ui";' : "",
@@ -281,7 +285,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
             namespace: "rimeweave-bedrock",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter.replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
+            contents: adapter(storageSource).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));

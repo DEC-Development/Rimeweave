@@ -166,7 +166,7 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
     });
   }
   if(c.mode!=="runtime"){
-    const storage=storagePlans(c,content);if(!modern&&storage.length){const path=bp+"/scripts/main.js",form=storage.some(p=>p.container);files[path]=String(files[path])+(form?"\nimport { ActionFormData } from '@minecraft/server-ui';\nimport { StructureSaveMode } from '@minecraft/server';\n":"\n")+bedrockStorageSource+"\ninstallStorage(world,system,"+JSON.stringify(storage)+","+(form?"ActionFormData":"undefined")+",undefined,"+JSON.stringify(legacyStorageIcons(c,content))+");";}
+    const storage=storagePlans(c,content);if(!modern&&storage.length){const path=bp+"/scripts/main.js",form=storage.some(p=>p.container);files[path]=String(files[path])+(form?"\nimport { ActionFormData } from '@minecraft/server-ui';\nimport { StructureSaveMode } from '@minecraft/server';\n":"\n")+bedrockStorageSource()+"\ninstallStorage(world,system,"+JSON.stringify(storage)+","+(form?"ActionFormData":"undefined")+",undefined,"+JSON.stringify(legacyStorageIcons(c,content))+");";}
     const plans=bedrockWearPlans(c,content);
     if(plans.length){
       const path=bp+"/scripts/main.js";

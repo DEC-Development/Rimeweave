@@ -24,7 +24,7 @@ node lib/cli.mts build bedrock --project examples/blocks-items
 | 制作 Boss | [entity-visuals](entity-visuals) | [连招、并行动画、打断和转阶段](entity-visuals/src/main.mts) · [动画、材质与时间轴](entity-visuals/src/frost.mts) |
 | 制作粒子 | [particles](particles) | [变量和发射器](particles/src/particles.mts) · [触发效果](particles/src/main.mts) |
 | 绘制 HUD | [hud](hud) | [布局与预览](hud/src/overlay.mts) · [状态更新](hud/src/main.mts) |
-| 自定义容器界面 | [container-ui](container-ui) | [寒霜酿造台](container-ui/src/brewing.mts) · [箱子布局](container-ui/src/screen.mts) · [物品变化](container-ui/src/main.mts) |
+| 自定义容器界面 | [container-ui](container-ui) | [寒霜酿造台](container-ui/src/brewing.mts) · [箱子布局](container-ui/src/screen.mts) · [物品变化](container-ui/src/main.mts) · [布局与交互指南](../docs/container-ui.md) |
 
 ## 用原生规则覆盖更多平台
 

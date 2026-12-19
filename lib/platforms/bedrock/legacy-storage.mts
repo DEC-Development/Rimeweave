@@ -5,8 +5,8 @@ import { storageFormSource } from "./storage-form.mts";
  * structure persistence used by community ItemStack databases, with a vanilla
  * barrel (not an entity) as a synchronous serialization surface.
  */
-export const bedrockStorageSource = `
-function installStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi){
+export const bedrockStorageSource = (flow = false) => `
+function installStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi,names={}){
   const byBlock=new Map(plans.map(plan=>[plan.block,plan]));
   const cache=new Map(),busy=new Set();
   const at=p=>({x:Math.floor(p.x),y:Math.floor(p.y),z:Math.floor(p.z)});
@@ -156,7 +156,7 @@ function installStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi){
     catch(error){overwrite(target,previous,player);throw error;}
     return moved;
   };
-  ${storageFormSource}
+  ${storageFormSource(flow)}
   function destroy(dimension,pos,plan){
     const id=key(dimension,pos);if(busy.has(id))return;if(!world.getDynamicProperty(id)){cache.delete(id);return;}
     const entry=load(dimension,pos,plan),dropped=[];

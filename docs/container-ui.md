@@ -1,6 +1,6 @@
 # 容器 UI 与动画
 
-容器由方块注册并持有原生物品库存。UI 使用 HUD 中同一套 `Text`、`Rect`、`Image`、`Row`、`Column`、`Stack` 组件。
+在 `defineBlock` 的 `container.screen` 上绑定界面。方块负责[库存和配方](containers.md)，界面用 `Slot` 指定可操作的位置，再用 HUD 里的 `Text`、`Rect`、`Image`、`Row`、`Column`、`Stack` 组件绘制文字、图标和进度条。
 
 ```ts
 import { defineBlock } from "@dec-development/rimeweave/block";
@@ -27,21 +27,48 @@ export const storage = defineBlock({
 });
 ```
 
-`Slot(index, x, y)` 自由定位真实槽位。`SlotGrid(rows, columns, offset, gap)` 生成连续索引的网格。储存区宽度为 162 逻辑像素，行高为 18，定义的槽位数量就是库存容量。国际基岩的原生容器布局需要使用三行或六行，六行布局需要超过 27 个实际槽位。
+## 槽位与容量
+
+`Slot(index, x, y, label?)` 把库存索引映射到储存区内的坐标。`SlotGrid(rows, columns, offset, gap)` 批量生成连续索引。上面的示例在三行高的区域中放了 9 个槽位，第一行留给标题。
+
+- 索引从 0 开始，必须连续且不重复。改变坐标时保留索引，配方仍能从原来的槽位取料。
+- 储存区左上角为 `(0, 0)`，宽 162 逻辑像素，高 `rows × 18`。每格占 18 × 18，坐标必须是整数，槽位不能重叠或越界。
+- 目标包含国际基岩版时，自定义界面使用 3 行或 6 行。6 行界面至少要有 28 个槽位。
 
 使用 `defineContainerScreen({ slots: SlotGrid(3, 9) })` 即可得到标准小箱子布局。国际基岩旧版复用游戏自带的容器背景和槽位贴图，新版对标准布局直接打开原生容器屏幕。
 
 ## 寒霜酿造台
 
-[酿造台示例](../examples/container-ui/src/brewing.mts) 用 `At` 布局、`Rect` 画管线、`Progress` 显示进度、`When` 控制成品提示。用 `/give @s winter_container:frost_alembic` 获取方块。左上放烈焰粉，中上放紫水晶碎片，下方三个瓶位各放一个玻璃瓶，至少放一个。方块在酿造时发光，每批约 5 秒，完成时播放音效。取走原料或改变参与酿造的瓶位会在下一次检查时重置计时。
+[寒霜酿造台](../examples/container-ui/src/brewing.mts) 用 `At` 定位组件，`Rect` 绘制管线，`Progress` 读取方块的 `ticks`，`When` 控制成品图标。用 `/give @s winter_container:frost_alembic` 获取方块，放置后按下表装料。
+
+| 索引 | 位置 | 每批用量 |
+| --- | --- | --- |
+| 0 | 左上 | 1 份烈焰粉 |
+| 1 | 上方居中 | 1 个紫水晶碎片 |
+| 2、3、4 | 下方三个瓶位 | 至少使用一个瓶位。每个参与酿造的瓶位恰好放 1 个玻璃瓶 |
+
+一批用时 100 个游戏刻，正常速度下约 5 秒。方块每 10 刻推进一次进度，槽位变化时也会重新检查配方。移走必需材料或改变参与酿造的瓶位会重置计时。完成后播放音效，药水直接出现在原来的瓶位。
 
 `inventory.exchange(changes)` 按槽位校验并消耗配方材料。每项包含 `slot`、`consume`、可选的 `count` 和 `result`。设置了产物的槽位必须恰好耗尽输入。只要有一项不匹配，整批返回 `false`，物品留在原处。
 
-基岩旧版的格子界面中，点一下选中物品，再点目标格可移动、合并或整组交换。选中多件物品后，用 `1` 连续逐个放置、`1/2` 取半、`−` 和 `+` 调整数量、`All` 选整组。再点原格或关闭界面可取消。旧版在点击 `Refresh` 或下一次物品操作时读取新状态，不会在酿造过程中强制关闭表单。
+## 基岩版格子操作
+
+点选一叠物品，再点目标格即可移动或合并。两格物品不兼容时，只有选中整叠才能交换。再次点击来源格或关闭界面即可取消，选中的物品在确认移动前仍留在原格。
+
+| 控件 | 操作 |
+| --- | --- |
+| `1` | 每次放 1 件，可连续点击不同目标格 |
+| `1/2` | 取一半，奇数向上取整 |
+| `−`、`+` | 每次减少或增加 1 件 |
+| `All` | 选中整叠 |
+
+例如，点选一叠 3 个玻璃瓶，按 `1`，再依次点击下方三个瓶位，就能一次装满。数量大于 1 时，数字独立显示在格子右下角。悬浮提示优先显示物品自定义名称，其次使用 SDK 声明的 `displayName`，最后使用整理后的物品 ID。
 
 ## 在容器里读取方块数据
 
 ```ts
+import { At, defineContainerScreen, Progress, Slot, Stack, Text } from "@dec-development/rimeweave/ui";
+
 const screen = defineContainerScreen({
   slots: [Slot(0, 0, 0)],
   state: { ticks: 0 },
@@ -54,13 +81,20 @@ const screen = defineContainerScreen({
 });
 ```
 
-在同一方块的 `data` 中声明同名、同默认值的字段，在回调里修改 `self.data.ticks` 即可。预览器可以手动编辑这些字段。布局几何在编译期固定，条件分支用 `When` 或 `Visible`。动态内容每帧的 JSON 最多 512 个 UTF-16 单元。只需要固定装饰时仍可用 `decoration`。
+动态界面需要 `runtime` 模式。给上面的方块设置 `data: { ticks: 0 }`，在回调里修改 `self.data.ticks`。界面 `state` 中的每个字段都要在方块 `data` 中声明，默认值也要相同。`rw_screen_values` 由 SDK 保留。
 
-Java 通过原生菜单同步数据。动态屏幕需要 runtime 模式。
+布局在编译期固定。需要按条件显示组件时使用 `When` 或 `Visible`。每帧动态数据序列化后的 JSON 最多 512 个 UTF-16 码元。只需固定装饰时使用 `decoration`，不要和 `state`、`render` 混用。
 
-基岩 26.30 起使用稳定版 DDUI。每次交互只创建一次 `CustomForm`，进度变化时仅写入有变化的 `Observable`。文本、进度和槽位按原生表单排布。给 `Slot(index, x, y, label)` 设置语义名称，方便识别燃料、原料和产物。26.70 起同一行最多并排三个按钮。原生表单没有自由坐标、矩形绘制和物品拖拽，像素布局预览不代表 DDUI 的实际排版。
+### 基岩版的布局与更新时机
 
-在 Inventory 下拉框选择背包格，按下方按钮选中该堆，在 Amount 调整数量，再按目标槽。取回时先选槽位，再选背包格并按背包按钮。选中期间物品留在原处。26.50 起库存由原生方块持有，标准静态箱子保留原生界面。
+| `bedrockLayout` | 布局 | 什么时候看到新数据 |
+| --- | --- | --- |
+| 省略或 `"grid"` | 保留 `Slot`、`At` 坐标和装饰组件 | 打开界面或操作格子时读取方块状态与库存 |
+| `"flow"` | 支持 DDUI 的目标使用客户端流式控件，按行排列槽位 | 每 2 个游戏刻检查状态，只更新有变化的控件。较早版本回到格子布局 |
+
+**酿造台默认使用格子布局。** 保持界面打开且不操作时，方块仍在酿造，画面保留上一次读到的进度。听到完成音效后，操作格子或重新打开界面即可看到成品。SDK 不会用本地倒计时模拟进度，也不会为了更新状态定时关闭界面。
+
+若需要在窗口打开期间自动更新，可在动态界面的 `defineContainerScreen` 中显式设置 `bedrockLayout: "flow"`。当前示例的 1.26.32、1.26.50、1.26.70 构建目标支持该模式。用 `Slot` 的第四个参数为槽位提供名称，客户端会自行排版。该模式不保留自由坐标和管线装饰。
 
 模型展开贴图不适合作为平面图标。可在 `defineBlock` 设置 `inventoryIcon: "textures/item/frost_alembic"`，表单和预览器会使用这个图标，世界中的模型仍用 `texture`。
 
@@ -77,13 +111,16 @@ Java 通过原生菜单同步数据。动态屏幕需要 runtime 模式。
 
 ## 平台机制
 
-Fabric 和 NeoForge 生成原生 Menu 与 Screen，服务器同步库存，原生点击完成后发出槽位变化回调。国际基岩 26.70 通过原生数据驱动方块容器提供库存操作，26.50 需要开启相应实验。旧版把 Script API 表单的按钮集合渲染成由 `ContainerScreen` 定义的物品格，并附加玩家背包和快捷栏，库存由游戏结构保存。未指定界面的旧版列表仍使用整组转移。新版桌面布局挂载在数据驱动容器屏幕上，该资源接口随游戏版本变化。新版槽位检测可能无法确定操作者，因此 `player` 是可选字段。
+Fabric 和 NeoForge 生成原生 Menu 与 Screen。服务器同步库存和动态数据，原生操作完成后发出槽位变化回调。
+
+国际基岩版按目标版本选择库存实现。1.26.50 的原生方块库存依赖实验开关，1.26.70 使用正式接口。库存的保存方式、标准箱子的交互和 `player` 字段的可用性见[容器与库存](containers.md)。
 
 网易 rules 模式使用原生自定义容器方块和专属屏幕。生成的 Python `Rules.containers` 提供 `subscribe(block_id, callback)`，由原生添加、移除事件调用。网易 rules 模式目前无法执行任意 TS 事件回调。
 
 ## 构建与实时预览
 
 ```powershell
+node lib/cli.mts build bedrock --project examples/container-ui --minecraft 1.26.32
 node lib/cli.mts build bedrock --project examples/container-ui
 node lib/cli.mts build fabric --project examples/container-ui
 node lib/cli.mts build neoforge --project examples/container-ui
@@ -91,4 +128,6 @@ node lib/cli.mts build netease --project examples/ui-data
 node lib/cli.mts hud-preview --project examples/container-ui
 ```
 
-预览器自动发现已注册容器界面，修改 TS 源码后自动重新编译，Replay 按钮重播动画。可用 `--vanilla-assets <原版资源包目录>` 让预览器直接读取本机 Bedrock 的原版容器贴图与像素字体。进入游戏后获取并放置 `winter_container:expedition_cache`，通过方块的正常交互打开对应版本的容器。
+第一条命令只构建 1.26.32。省略 `--minecraft` 时，编译器会按项目配置构建所有匹配版本，产物在 `examples/container-ui/dist/`。选择文件名中版本与客户端匹配的 `.mcaddon`。
+
+预览器自动发现已注册的容器界面，修改 TS 源码后自动重新编译，Replay 按钮重播动画。选择酿造台，将 `ticks` 分别设为 `0`、`60`、`100`，即可检查空闲、进度条和成品图标。预览器展示 SDK 布局，游戏内的数据更新时机取决于上表中的模式。可用 `--vanilla-assets <原版资源包目录>` 让预览器直接读取本机 Bedrock 的原版容器贴图与像素字体。进入游戏后获取并放置 `winter_container:expedition_cache`，通过方块的正常交互打开对应版本的容器。

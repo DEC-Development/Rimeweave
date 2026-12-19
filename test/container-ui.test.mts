@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { Animate, FadeIn, SlideIn, EaseOut, Loop, animationFrame } from "../sdk/ui/index.mts";
+import { screenRenderer } from "../sdk/ui/container.mts";
 import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { containerScreenLayout } from "../lib/compiler/ui/container.mts";
@@ -54,17 +55,32 @@ test("Bedrock range selects entity-free structure storage and native block inven
     assert.equal(files[rp + "textures/ui/frost_alembic.png"], undefined);
     const script = strFromU8(files[bp + "scripts/main.js"]);
     if (artifact.includes("1.26.32")) assert.match(script, /"winter_container:frost_alembic":\s*"textures\/item\/frost_alembic"/);
-    assert.doesNotMatch(script, /closeAllForms/);
-    assert.match(script, /new CustomForm\(/);
+    assert.doesNotMatch(script, /closeAllForms|advance_\d+|container_overlay/);
+    assert.doesNotMatch(script, /CustomForm|ObservableNumber|showLiveScreen|DDUI/);
+    const legacyInventory = artifact.includes("1.26.32");
+    assert.deepEqual(Object.keys(files).filter(p => p.startsWith(rp + "ui/")),
+      [rp + "ui/server_form.json"]);
     const deps = parse(bp + "manifest.json").dependencies;
-    const uiVersion = artifact.includes("1.26.32") ? "2.1.0" : artifact.includes("1.26.50") ? "2.2.0" : "2.4.0";
+    const uiVersion = legacyInventory ? "1.2.0" : "2.0.0";
     assert.ok(deps.some((d: { module_name: string; version: string }) =>
       d.module_name === "@minecraft/server-ui" && d.version === uiVersion));
-    if (artifact.includes("1.26.32")) {
+    if (legacyInventory) {
       assert.ok(deps.some((d: { module_name: string; version: string }) =>
-        d.module_name === "@minecraft/server" && d.version === "2.8.0"));
-      assert.doesNotMatch(strFromU8(files[rp + "ui/server_form.json"]), /rw_winter_container_frost_alembic/);
-    } else assert.equal(files[rp + "ui/server_form.json"], undefined);
+        d.module_name === "@minecraft/server" && d.version === "1.16.0"));
+    }
+    assert.doesNotMatch(strFromU8(files[rp + "ui/server_form.json"]), /hud_screen|hud_actionbar_text_factory/);
+    const form = parse(rp + "ui/server_form.json");
+    // Vanilla evaluates stack_count_label.ignored before the child's own variables.
+    assert.equal(form.rw_storage_count.$stack_count_required, true);
+    const panel = Object.assign({}, ...form.long_form.controls).rw_winter_container_frost_alembic;
+    const controls = Object.assign({}, ...panel.controls);
+    assert.equal(controls.refresh, undefined);
+    assert.deepEqual(controls.slot_0.offset, [25, 21]);
+    assert.deepEqual(controls.slot_4.offset, [115, 57]);
+    assert.deepEqual(controls.counts_slot_4.offset, controls.slot_4.offset);
+    const display = Object.assign({}, ...controls.storage.controls[0].decoration.controls);
+    assert.deepEqual(display.display_10.offset, [21, 25]);
+    assert.deepEqual(display.display_10.size, [120, 4]);
     const models = Object.keys(files)
       .filter(path => path.startsWith(rp + "models/blocks/") && path.endsWith(".geo.json"))
       .flatMap(path => parse(path)["minecraft:geometry"]);
@@ -98,6 +114,14 @@ test("Bedrock range selects entity-free structure storage and native block inven
       assert.equal(inventory.controls[0]["0@server_form.rw_storage_cell"].collection_index,36);
       const hotbar=panel.controls.find((entry:Record<string,unknown>)=>entry.hotbar).hotbar;
       assert.deepEqual(hotbar.offset,[7,143]);
+      const rows = Object.assign({}, ...panel.controls);
+      assert.deepEqual(rows.counts_hotbar.offset, hotbar.offset);
+      assert.equal(rows.counts_hotbar.controls[0]["0@server_form.rw_storage_count"].collection_index, 81 + 27);
+      assert.equal(rows.counts_bag_0.controls[0]["0@server_form.rw_storage_count"].collection_index, 81 + 27 + 9);
+      assert.equal(rows.counts_slot_0.controls[0]["0@server_form.rw_storage_count"].collection_index, 81);
+      const count = ui.rw_storage_count.controls[0]["amount@common.stack_count_label"];
+      assert.equal(count.$stack_count_binding_name, "#form_button_text");
+      assert.equal(count.$item_collection_name, "form_buttons");
       assert.equal(hotbar.controls[8]["8@server_form.rw_storage_cell"].collection_index,80);
     } else {
       assert.equal(block.components["minecraft:block_entity"].container.slot_count, 27);
@@ -109,7 +133,7 @@ test("Bedrock range selects entity-free structure storage and native block inven
     }
   }
 });
-test("Bedrock 1.21 uses explicit refresh without requiring DDUI or a form manager", async () => {
+test("Bedrock 1.21 preserves authored slots and progress without a refresh button", async () => {
   const paths = await build(root, "bedrock", false, { minecraft: "<1.26.30" });
   assert.equal(paths.length, 2);
   for (const path of paths) {
@@ -117,18 +141,25 @@ test("Bedrock 1.21 uses explicit refresh without requiring DDUI or a form manage
     const script = strFromU8(files["winter_container_BP/scripts/main.js"]);
     assert.doesNotMatch(script, /closeAllForms|import \* as DDUI/);
     const form = JSON.parse(strFromU8(files["winter_container_RP/ui/server_form.json"]));
+    assert.equal(form.rw_storage_count.$stack_count_required, true);
     const screen = Object.assign({}, ...form.long_form.controls).rw_winter_container_frost_alembic;
     const controls = Object.assign({}, ...screen.controls);
-    assert.ok(controls.refresh);
+    assert.equal(controls.refresh, undefined);
     assert.equal(controls.slot_4.controls[0]["cell@server_form.rw_storage_cell"].collection_index, 24);
     const display = Object.assign({}, ...controls.storage.controls[0].decoration.controls);
-    assert.deepEqual(display.display_10.controls[0].value.controls[12].fill_12.size, [72, 4]);
+    assert.deepEqual(Object.assign({}, ...display.display_10.controls[0].value.controls).fill_12.size, [72, 4]);
   }
 });
 
-test("DDUI keeps one form open and only updates changed bindings during a split", async () => {
+test("Explicit DDUI opt-in keeps one form open and only updates changed bindings during a split", async () => {
   const c = { ...config(root), resolvedMinecraft: "1.26.32" };
-  const plan = storagePlans(c, await discoverDeclarations(c)).find(p => p.block.endsWith(":frost_alembic"))!;
+  const content = await discoverDeclarations(c);
+  const stand = content.blocks.find(b => b.id === "frost_alembic")!;
+  const grid = storagePlans(c, content).find(p => p.block.endsWith(":frost_alembic"))!;
+  assert.equal(grid.live, undefined);
+  assert.ok(grid.formCells && !grid.formCells.includes("Refresh"));
+  Object.assign(stand.container!.screen!, { bedrockLayout: "flow" });
+  const plan = storagePlans(c, content).find(p => p.block.endsWith(":frost_alembic"))!;
   const values = plan.display!.slice();
   let watch: (() => void) | undefined, close!: () => void, shows = 0;
   const system = {
@@ -138,7 +169,11 @@ test("DDUI keeps one form open and only updates changed bindings during a split"
   class Field<T> {
     writes = 0;
     value: T;
-    constructor(value: T) { this.value = value; }
+    readonly clientWritable: boolean;
+    constructor(value: T, options: { clientWritable: boolean }) {
+      this.value = value;
+      this.clientWritable = options.clientWritable;
+    }
     getData() { return this.value; }
     setData(next: T) { assert.notEqual(next, this.value); this.value = next; this.writes++; }
   }
@@ -146,9 +181,19 @@ test("DDUI keeps one form open and only updates changed bindings during a split"
   const sliders: Record<string, Field<number>> = {};
   const labels: Field<string>[] = [];
   class Form {
-    dropdown() {} divider() {} closeButton() {}
+    dropdown(name: string, field: Field<number>) {
+      assert.equal(field.clientWritable, true, name + " must be client writable");
+    }
+    divider() {} closeButton() {}
     label(field: Field<string>) { labels.push(field); }
-    slider(name: string, field: Field<number>) { sliders[name] = field; }
+    slider(name: string, field: Field<number>, min: number, max: number | Field<number>,
+           options: { disabled: boolean | Field<boolean> }) {
+      if (!field.clientWritable)
+        throw Error("InvalidObservableError: Expect 'slider value' observable to be client writable.");
+      if (name === "Progress") assert.equal(options.disabled, true);
+      if (typeof max !== "number") assert.equal(max.clientWritable, false);
+      sliders[name] = field;
+    }
     button(label: Field<string> | string, click: () => void) {
       if (typeof label !== "string") labels.push(label);
       buttons.push(click);
@@ -158,20 +203,23 @@ test("DDUI keeps one form open and only updates changed bindings during a split"
   const ui = { CustomForm: Form, ObservableString: Field, ObservableNumber: Field, ObservableBoolean: Field };
   const location = { x: 1, y: 2, z: 3 };
   const dimension = { id: "overworld", getBlock: () => ({ typeId: plan.block }) };
-  const item = { typeId: "mod:tool", amount: 10, maxAmount: 64, isStackableWith: () => true,
+  const item = { typeId: "mod:tool", amount: 10, maxAmount: 64,
+    isStackableWith(other: { typeId: string }) { return this.typeId === other.typeId; },
     clone() { return { ...this }; } };
   let personal: typeof item | undefined = item, moved: typeof item | undefined;
+  let bottle = { ...item, typeId: "minecraft:glass_bottle", amount: 1 };
   const player = { id: "one", dimension, location, getComponent: () => ({ container: {
     size: 1, getItem: () => personal, setItem: (_: number, stack: typeof item) => personal = stack,
   } }) };
   const storage = Object.assign(() => ({
-    size: 5, getItem: (i: number) => i === 0 ? moved : undefined,
+    size: 5, getItem: (i: number) => i === 0 ? moved : i === 2 ? bottle : undefined,
     setItem: (_: number, stack: typeof item) => moved = stack,
   }), { owner: () => ({ getDynamicProperty: () => JSON.stringify(values) }) });
-  const open = new Function("system", "resolve", "liveUi", "readItems", storageFormSource + "\nreturn open;")(
+  const open = new Function("system", "resolve", "liveUi", "readItems", "names", storageFormSource(true) + "\nreturn open;")(
     system, storage, ui, (inventory: { size: number; getItem(i: number): unknown }) =>
-      Array.from({ length: inventory.size }, (_, i) => inventory.getItem(i)));
+      Array.from({ length: inventory.size }, (_, i) => inventory.getItem(i)), { "mod:tool": "Tool" });
   const session = open(player, dimension, location, plan);
+  assert.equal(shows, 1, "DDUI must accept all bindings before showing the container");
   buttons[0]();
   sliders.Amount.value = 4;
   const before = labels.map(label => label.writes);
@@ -182,6 +230,24 @@ test("DDUI keeps one form open and only updates changed bindings during a split"
   assert.equal(sliders.Progress.value, 60);
   assert.equal(sliders.Progress.writes, 1);
   assert.deepEqual(labels.map(label => label.writes), before);
+  // Without a new state, even a long delay must not advance the bar.
+  for (let i = 0; i < 100; i++) watch!();
+  assert.equal(sliders.Progress.value, 60);
+  values[10] = "0";
+  watch!();
+  assert.equal(sliders.Progress.value, 0);
+  assert.equal(sliders.Amount.value, 4);
+  // Rejected split into an occupied, incompatible slot must not reset Amount.
+  buttons[3]();
+  assert.equal(sliders.Amount.value, 4);
+  assert.equal(personal.amount, 10);
+  bottle = { ...bottle, typeId: "winter_container:frost_draught" };
+  values[10] = "20";
+  values[2] = "Ready";
+  watch!();
+  assert.equal(sliders.Progress.value, 100);
+  assert.ok(labels.some(label => label.value.includes("frost draught")));
+  assert.ok(labels.some(label => label.value === "Ready"));
   assert.equal(sliders.Amount.value, 4);
   buttons[1]();
   assert.equal(moved?.amount, 4);
@@ -190,6 +256,36 @@ test("DDUI keeps one form open and only updates changed bindings during a split"
   await session;
   assert.equal(watch, undefined);
   assert.equal(shows, 1);
+});
+
+test("Bedrock grid separates stack counts from hover names and click indices", async () => {
+  const c = { ...config(root), resolvedMinecraft: "1.26.32" };
+  const plan = storagePlans(c, await discoverDeclarations(c)).find(p => p.block.endsWith(":expedition_cache"))!;
+  const dimension = { id: "overworld", getBlock: () => ({ typeId: plan.block }) };
+  const location = { x: 0, y: 60, z: 1 };
+  const typeId = plan.block;
+  const slots = [{ typeId, amount: 32 }, { typeId, amount: 1, nameTag: "32号箱子" }];
+  const player = { id: "p", dimension, location, getComponent: () => ({ container: {
+    size: 36, getItem: (i: number) => slots[i],
+  } }) };
+  const fields: string[] = [];
+  class Form {
+    title() { return this; }
+    body() { return this; }
+    button(text: string) { fields.push(text); }
+    async show() { return { canceled: true }; }
+  }
+  const open = new Function("Form", "resolve", "readItems", "names", "icons", storageFormSource() + "\nreturn open;")(
+    Form, () => ({ size: 27, getItem() {} }),
+    (inventory: { size: number; getItem(i: number): unknown }) =>
+      Array.from({ length: inventory.size }, (_, i) => inventory.getItem(i)),
+    { [typeId]: "Expedition Cache" }, {});
+  await open(player, dimension, location, plan);
+  assert.equal(fields[72], "Expedition Cache");
+  assert.equal(fields[73], "32号箱子");
+  assert.equal(fields[81 + 27], "32");
+  assert.equal(fields[81 + 28], " ");
+  assert.equal(fields[81], " ");
 });
 
 test("Frost Alembic runs the TS recipe through the Bedrock inventory bridge", () => {
@@ -227,10 +323,17 @@ test("Frost Alembic runs the TS recipe through the Bedrock inventory bridge", ()
   let sounds=0;
   const self={inventory,data:{batch:"",ticks:0},playSound(){sounds++;}};
   const tick=()=>frostAlembic.onTick!(self as unknown as Parameters<NonNullable<typeof frostAlembic.onTick>>[0]);
+  const change = () => (frostAlembic.onContainerChange! as Function)(self, {});
+  const render = screenRenderer(frostAlembic.container!.screen!);
+  assert.equal(render(self.data)[10], "0");
+  change();
+  assert.equal(render(self.data)[10], "0");
   for(let i=0;i<6;i++)tick();
+  assert.equal(render(self.data)[10], "12");
   const shard=slots[1];
   slots[1]=undefined;
-  tick();
+  change();
+  assert.equal(render(self.data)[10], "0");
   assert.equal(self.data.ticks,0);
   assert.equal(slots[0]?.amount,2);
   slots[1]=shard;
@@ -243,6 +346,8 @@ test("Frost Alembic runs the TS recipe through the Bedrock inventory bridge", ()
   tick();
   assert.equal(sounds,1);
   assert.equal(self.data.ticks,100);
+  change();
+  assert.equal(render(self.data)[10], "20");
   assert.deepEqual(slots[0],new Stack("minecraft:blaze_powder",1,"fuel"));
   assert.equal(slots[1],undefined);
   for(const item of slots.slice(2))assert.deepEqual(item,new Stack("winter_container:frost_draught",1));

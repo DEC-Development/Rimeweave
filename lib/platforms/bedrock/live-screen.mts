@@ -5,11 +5,13 @@ export const liveScreenSource = `
     const {CustomForm,ObservableNumber,ObservableString,ObservableBoolean}=liveUi;
     const form=new CustomForm(player,plan.title);
     const {slots,nodes,pack,progressSteps}=plan.live;
-    const number=value=>new ObservableNumber(value,{clientWritable:false});
+    // Even a disabled DDUI slider requires a client-writable value binding.
+    // Progress is display-only. Brewing never reads the bound value.
+    const inputNumber=value=>new ObservableNumber(value,{clientWritable:true});
     const text=value=>new ObservableString(value,{clientWritable:false});
     const flag=value=>new ObservableBoolean(value,{clientWritable:false});
     // Keep read-only label values locally to avoid a native read per inventory
-    // slot on every poll. The amount slider and dropdown stay client-writable.
+    // slot on every poll. Only Amount needs a fresh read before a write.
     const cache=new Map();
     const set=(field,value)=>{
       if(field===amount){if(field.getData()!==value)field.setData(value);return;}
@@ -22,7 +24,7 @@ export const liveScreenSource = `
       const initial=plan.display[node.index];
       const visible=flag(!!initial);
       if(node.kind==='progress'){
-        const progress=number(0);
+        const progress=inputNumber(0);
         form.slider('Progress',progress,0,100,{step:1,disabled:true,visible});
         updates.push(values=>{
           const value=values[node.index];
@@ -42,27 +44,29 @@ export const liveScreenSource = `
         updates.push(values=>set(visible,!!values[node.index]));
       }
     }
-    const choice=new ObservableNumber(0,{clientWritable:true});
-    const amount=new ObservableNumber(1,{clientWritable:true});
-    const maximum=number(2),fixed=flag(true);
+    const choice=inputNumber(0);
+    const amount=inputNumber(1);
+    const maximum=new ObservableNumber(2,{clientWritable:false}),fixed=flag(true);
     const selection=text('');
     const personal=player.getComponent('minecraft:inventory').container;
     const bag=Array.from({length:personal.size},(_,i)=>({value:i,label:text('')}));
     const buttons=slots.map(slot=>({
       label:text(''),onClick:()=>click(slot.index),
     }));
-    const name=item=>item?(item.nameTag||item.typeId.split(':').pop().replaceAll('_',' '))+' × '+item.amount:'Empty';
+    const name=item=>item?itemName(item)+(item.amount>1?' × '+item.amount:''):'Empty';
     const read=()=>resolve(dimension,pos);
     let displayed=[],pick,previous,active=true;
     function refresh(){
+      // Capture both sources in one script turn before publishing any changes.
+      const storage=read();
       const raw=resolve.owner(dimension,pos)?.getDynamicProperty('rw:data:rw_screen_values');
+      const next=[...readItems(storage,storage.size),...readItems(personal,personal.size)];
       if(previous!==raw||!displayed.length){
         const values=raw?JSON.parse(raw):plan.display;
         for(const update of updates)update(values.length===plan.display.length?values:plan.display);
         previous=raw;
       }
-      const storage=read();
-      displayed=[...readItems(storage,storage.size),...readItems(personal,personal.size)];
+      displayed=next;
       if(pick&&!sameStack(pick.item,displayed[pick.slot]))pick=undefined;
       for(const slot of slots){
         const index=slot.index;
@@ -84,11 +88,22 @@ export const liveScreenSource = `
       else{
         const count=amount.getData();
         if(!Number.isInteger(count)||count<1||count>pick.item.amount)return;
-        pick=moveSelection(storage,personal,player,{...pick,amount:count,single:count===1},slot,current);
+        const request={...pick,amount:count,single:count===1};
+        const result=moveSelection(storage,personal,player,request,slot,current);
+        // A rejected destination leaves the client's in-progress split untouched.
+        if(result===request)return;
+        pick=result;
       }
       if(pick){
-        set(maximum,Math.max(2,pick.item.amount));
-        set(amount,pick.amount);
+        const limit=Math.max(2,pick.item.amount);
+        // The amount must be within bounds even between the two native writes.
+        if(limit<maximum.getData()){
+          set(amount,pick.amount);
+          set(maximum,limit);
+        }else{
+          set(maximum,limit);
+          set(amount,pick.amount);
+        }
       }
       refresh();
     }
@@ -120,6 +135,7 @@ export const liveScreenSource = `
       }catch(error){
         active=false;
         console.warn('Rimeweave live container: '+error);
+        if(form.isShowing())form.close();
       }
     },2);
     try{await form.show();}

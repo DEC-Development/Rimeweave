@@ -1,8 +1,9 @@
 import { liveScreenSource } from "./live-screen.mts";
 
 /** Shared selection and transfer semantics for both Bedrock UI transports. */
-export const storageFormSource = `
+export const storageFormSource = (flow = false) => `
   const players=new Set(),menus=new Set();
+  const itemName=item=>item.nameTag||names[item.typeId]||item.typeId.split(':').pop().replaceAll('_',' ');
   function sameStack(a,b){
     if(!a||!b)return a===b;
     return a.typeId===b.typeId && a.amount===b.amount && a.nameTag===b.nameTag &&
@@ -70,14 +71,14 @@ export const storageFormSource = `
     }
     pick.single=action==='1';
   }
-  ${liveScreenSource}
+  ${flow ? liveScreenSource : ""}
   async function open(player,dimension,pos,plan){
     const id=dimension.id+":"+pos.x+","+pos.y+","+pos.z;if(menus.has(id)||players.has(player.id))return;
     menus.add(id);players.add(player.id);
     const valid=()=>player.dimension.id===dimension.id&&dimension.getBlock(pos)?.typeId===plan.block&&Math.hypot(player.location.x-pos.x,player.location.y-pos.y,player.location.z-pos.z)<=8;
     let pick;
     try{
-      if(plan.live)return await showLiveScreen(player,dimension,pos,plan,valid);
+      ${flow ? "if(plan.live)return await showLiveScreen(player,dimension,pos,plan,valid);" : ""}
       while(valid()){
         const storage=resolve(dimension,pos),personal=player.getComponent('minecraft:inventory').container;
         const displayed=plan.formCells?[...readItems(storage,storage.size),...readItems(personal,personal.size)]:[];
@@ -87,7 +88,7 @@ export const storageFormSource = `
         function button(item,slot,section){
           if(!plan.formTitle){form.button(section+' '+label(item,slot));return;}
           const marker=pick?.slot===slot?'§r§e§r':'';
-          const text=item?String(item.amount).padStart(3,' ')+marker+(item.nameTag||item.typeId.split(':')[1].replaceAll('_',' ')):'   Empty';
+          const text=item?marker+itemName(item):'§r';
           const icon=item&&icons[item.typeId];if(icon)form.button(text,icon);else form.button(text);
         }
         if(plan.formCells){for(const slot of plan.formCells){
@@ -106,6 +107,8 @@ export const storageFormSource = `
           const values=raw?JSON.parse(raw):plan.display;
           for(const value of values.length===plan.display.length?values:plan.display)form.button(value||' ');
         }
+        // After the interactive cells and display fields, one read-only count per real slot.
+        for(const item of displayed)form.button(item?.amount>1?String(item.amount):' ');
         const answer=await form.show(player);
         if(answer.canceled||answer.selection===undefined||!valid())return;
         const slot=plan.formCells?plan.formCells[answer.selection]:answer.selection;
@@ -120,7 +123,13 @@ export const storageFormSource = `
             const item=displayed[slot];
             if(item&&item.lockMode!=='slot')pick={slot,item,amount:item.amount};
           }else if(slot===pick.slot)pick=undefined;
-          else pick=moveSelection(storage,personal,player,pick,slot,displayed[slot]);
+          else {
+            const touchesStorage=pick.slot<storage.size||slot<storage.size;
+            pick=moveSelection(storage,personal,player,pick,slot,displayed[slot]);
+            // Let the change handler publish its state before reading the next grid snapshot.
+            if(touchesStorage&&plan.display&&plan.observe)
+              await new Promise(done=>system.runTimeout(done,storage.rwStructureInventory?2:3));
+          }
           continue;
         }
         if(slot<storage.size)resolve.transfer(storage,slot,personal,player);

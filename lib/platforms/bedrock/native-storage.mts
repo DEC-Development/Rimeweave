@@ -1,8 +1,8 @@
 import { storageFormSource } from "./storage-form.mts";
 
 /** Bedrock 26.50 uses the actual block entity and container, never an actor proxy. */
-export const nativeStorageSource=`
-function installNativeStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi){
+export const nativeStorageSource = (flow = false) => `
+function installNativeStorage(world,system,plans,Form,notify=()=>{},icons={},liveUi,names={}){
   const byBlock=new Map(plans.map(plan=>[plan.block,plan])),observed=new Map();
   const key=(block)=>block.dimension.id+':'+block.location.x+','+block.location.y+','+block.location.z;
   const dataComponent=block=>block.getComponent('minecraft:dynamic_properties');
@@ -25,7 +25,7 @@ function installNativeStorage(world,system,plans,Form,notify=()=>{},icons={},liv
   function observe(block,plan){if(!plan.observe)return;const container=inventoryComponent(block);if(!container)return;const id=key(block);if(!observed.has(id))observed.set(id,{dimension:block.dimension,position:block.location,plan,items:read(container)});}
   function read(container){return Array.from({length:container.size},(_,slot)=>{const item=container.getItem(slot);return item?{typeId:item.typeId,count:item.amount}:undefined;});}
   const readItems=(container,size)=>Array.from({length:size},(_,slot)=>container.getItem(slot));
-  ${storageFormSource}
+  ${storageFormSource(flow)}
   if(plans.length){
     system.beforeEvents.startup.subscribe(e=>{for(const plan of plans)e.blockComponentRegistry.registerCustomComponent(plan.component,{
       onPlace(event){init(event.block,plan);observe(event.block,plan);},

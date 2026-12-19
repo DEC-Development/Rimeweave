@@ -16,12 +16,12 @@ export function bedrockContainerTitle(namespace: string, blockId: string, title 
 // Reuse the spacer above the backpack so inventory and hotbar indices stay stable.
 export const amountControls = ["1", "1/2", "All", "-", "amount", "+"] as const;
 type FormCell = number | (typeof amountControls)[number] | "Refresh";
-export function legacyFormCells(block:ContentDefinitions["blocks"][number], manualRefresh = false): FormCell[] | undefined {
+export function legacyFormCells(block:ContentDefinitions["blocks"][number]): FormCell[] | undefined {
   if(!block.container?.screen)return;
   const {rows,screen}=block.container;
   const cells=Array<FormCell>((rows+6)*9).fill(-1);
   cells.splice(rows*9, amountControls.length, ...amountControls);
-  if (manualRefresh || (block.tickInterval && !screen.render)) cells[rows*9 + amountControls.length] = "Refresh";
+  if (block.tickInterval && !screen.render) cells[rows*9 + amountControls.length] = "Refresh";
   for(const slot of screen.slots)cells[Math.floor(slot.y/18)*9+Math.floor(slot.x/18)]=slot.index;
   const start=(rows+1)*9;
   for(let slot=9;slot<36;slot++)cells[start+slot-9]=screen.slots.length+slot;
@@ -29,12 +29,20 @@ export function legacyFormCells(block:ContentDefinitions["blocks"][number], manu
   return cells;
 }
 
+/** Form buttons are used only for authored grids, never for standard native chests. */
+export function usesGridForm(c: Config, block: ContentDefinitions["blocks"][number]) {
+  const screen = block.container?.screen;
+  if (!screen) return false;
+  if (!screen.render) return !nativeBlockEntities(c);
+  return screen.bedrockLayout !== "flow" || !observableFormsVersion(c);
+}
+
 function displayPlan(c: Config, block: ContentDefinitions["blocks"][number]) {
   if (!block.container?.screen?.render) return {};
   const { live, slots } = containerScreenLayout(block);
   const { primitives, values } = live!;
   const version = observableFormsVersion(c);
-  if (!version) return { display: values };
+  if (usesGridForm(c, block)) return { display: values };
   return {
     display: values,
     live: {
@@ -56,7 +64,7 @@ export function storagePlans(c: Config, content: ContentDefinitions) {
     size: b.container ? containerSize(b) : 0,
     title: b.container?.title ?? b.displayName ?? b.id,
     formTitle: b.container?.screen ? bedrockContainerTitle(c.id,b.id,b.container.title??b.displayName??b.id) : undefined,
-    formCells: legacyFormCells(b, !!b.container?.screen?.render && !observableFormsVersion(c)),
+    formCells: usesGridForm(c, b) ? legacyFormCells(b) : undefined,
     ...displayPlan(c, b),
     observe: !!b.events?.onContainerChange,
     initialData: b.blockEntity?.initialData ?? {},
@@ -66,7 +74,7 @@ export function storagePlans(c: Config, content: ContentDefinitions) {
 
 /** Texture paths from the vanilla atlas, augmented with this project's assets. */
 export function legacyStorageIcons(c:Config, content:ContentDefinitions) {
-  if (nativeBlockEntities(c) || !content.blocks.some(b => b.container?.screen && !(b.container.screen.render && observableFormsVersion(c)))) return {};
+  if (!content.blocks.some(b => usesGridForm(c, b))) return {};
   const vanilla=JSON.parse(readFileSync(new URL("./data/vanilla-icons.json",import.meta.url),"utf8")) as Record<string,string>;
   return Object.fromEntries([
     ...Object.entries(vanilla).map(([id,texture])=>["minecraft:"+id,texture]),
@@ -77,12 +85,13 @@ export function legacyStorageIcons(c:Config, content:ContentDefinitions) {
 /** Legacy worlds keep ItemStacks in engine-saved block structures. The rendered block owns all input. */
 export function bedrockStorageResources(c: Config, content: ContentDefinitions, files: Files) {
   const live = content.blocks.some(b => b.container?.screen?.render);
-  const version = live && observableFormsVersion(c);
+  const version = content.blocks.some(b => b.container?.screen?.render && !usesGridForm(c, b))
+    ? observableFormsVersion(c) : undefined;
   if (!live && (nativeBlockEntities(c) || !content.blocks.some(b => b.container))) return;
   const path = c.id + "_BP/manifest.json";
   const manifest = JSON.parse(String(files[path]));
   manifest.dependencies ??= [];
   if (!manifest.dependencies.some((dep: { module_name?: string }) => dep.module_name === "@minecraft/server-ui"))
-    manifest.dependencies.push({ module_name: "@minecraft/server-ui", version: version || "1.2.0" });
+    manifest.dependencies.push({ module_name: "@minecraft/server-ui", version: version ?? (nativeBlockEntities(c) ? "2.0.0" : "1.2.0") });
   files[path] = JSON.stringify(manifest, null, 2);
 }

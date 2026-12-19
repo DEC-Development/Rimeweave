@@ -83,7 +83,7 @@ events.block.break.before.subscribe((event) => {
 | **自定义方块** | 贴图、硬度、爆炸抗性、发光、掉落和放置、交互、破坏回调 | [方块与物品示例](examples/blocks-items/src/main.mts) · [API](docs/blocks-items.md) |
 | **自定义物品** | 食物、蓄力、使用动画、冷却、耐久、使用与消耗回调 | [完整物品示例](examples/items/src/main.mts) · [物品 API](docs/items.md) |
 | **配方与工作台** | 合成、烹饪、切石、锻造和自定义工作台 | [配方 API](docs/recipes.md) |
-| **容器与库存** | 自定义库存、原生堆栈转移、交互与持久化 | [容器 API](docs/containers.md) |
+| **容器与库存** | 自定义槽位、堆叠拆分、库存持久化与酿造进度显示 | [库存 API](docs/containers.md) · [容器 UI](docs/container-ui.md) · [寒霜酿造台](examples/container-ui/src/brewing.mts) |
 | **伤害与战斗** | 类型、抗性、暴击、主动伤害拦截与原生伤害信号 | [战斗 API](docs/combat.md) |
 | **远程武器** | 弓、弩、投掷物、弹射物注册、蓄力和命中事件 | [远程武器示例](examples/items/src/ranged-weapons.mts) · [API](docs/ranged-weapons.md) |
 | **装备与模型** | 四件套盔甲、副手饰品、穿戴与取下事件，共享 Blockbench 手持和盔甲模型 | [模型与装备](docs/items.md#装备) |

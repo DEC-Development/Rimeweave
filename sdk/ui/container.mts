@@ -16,6 +16,8 @@ export interface ContainerScreen<S extends HudState = HudState> {
   /** Defaults for the subset of block data read by render. */
   readonly state?: S;
   render?(state: Readonly<S>): HudNode;
+  /** Defaults to the authored grid. Only explicit "flow" requests native DDUI widgets. */
+  readonly bedrockLayout?: "grid" | "flow";
   readonly slots: readonly ContainerSlot[];
   readonly decoration?: HudNode;
   readonly animation?: UiAnimation;

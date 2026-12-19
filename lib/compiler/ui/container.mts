@@ -56,6 +56,8 @@ export function validateContainerScreen(c: Config, block: BlockPlan) {
   const storage = block.container;
   if (!storage?.screen) return;
   const screen = storage.screen;
+  if (screen.bedrockLayout !== undefined && !["grid", "flow"].includes(screen.bedrockLayout))
+    throw Error("Invalid Bedrock container layout: " + block.id);
   if (c.targets.includes("bedrock") && storage.rows !== 3 && storage.rows !== 6)
     throw Error("Native Bedrock container screens require 3 or 6 rows: " + block.id);
   if (

@@ -1,4 +1,4 @@
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { defineBlock, type ScriptBlock } from "@dec-development/rimeweave/block";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 import { At, defineContainerScreen, Image, Progress, Rect, Slot, Stack, Text, When } from "@dec-development/rimeweave/ui";
@@ -11,10 +11,10 @@ const brewingScreen = defineContainerScreen({
     Slot(3, 72, 36, "Bottle 2"),
     Slot(4, 108, 36, "Bottle 3"),
   ],
-  state: { ticks: 0 },
-  render({ ticks }) {
+  state: { ticks: 0, batch: "" },
+  render({ ticks, batch }) {
     const label = { width: 32, color: "#494949" as const, shadow: false };
-    const status = ticks === 100 ? "Ready" : ticks ? ticks + "%" : "Idle";
+    const status = ticks === 100 ? "Ready" : batch || ticks ? ticks + "%" : "Idle";
     return Stack([
       At(39, 5, Text("Fuel", label)),
       At(93, 5, Text("Shard", label)),
@@ -51,6 +51,27 @@ const reagent = "minecraft:amethyst_shard";
 const bottle = "minecraft:glass_bottle";
 const bottleSlots = [2, 3, 4];
 
+function updateBatch(self: ScriptBlock<{ batch: string; ticks: number }>) {
+  const inventory = self.inventory;
+  if (!inventory) return [];
+  const bottles = bottleSlots.filter(slot => {
+    const stack = inventory.get(slot);
+    return stack?.typeId === bottle && stack.count === 1;
+  });
+  const ready = inventory.get(0)?.typeId === fuel && inventory.get(1)?.typeId === reagent;
+  const batch = ready ? bottles.join(",") : "";
+  if (self.data.batch !== batch) {
+    self.data.batch = batch;
+    self.data.ticks = 0;
+  }
+  if (!batch) {
+    if (self.data.ticks === 100 && !bottleSlots.some(slot => inventory.get(slot)?.typeId === "winter_container:frost_draught"))
+      self.data.ticks = 0;
+    return [];
+  }
+  return bottles;
+}
+
 export const frostAlembic = defineBlock({
   id: "frost_alembic",
   displayName: "Frost Alembic",
@@ -65,24 +86,14 @@ export const frostAlembic = defineBlock({
   render(self) {
     return self.data.ticks > 0 && self.data.ticks < 100 ? { light: 12 } : { light: 2 };
   },
+  onContainerChange(self) {
+    updateBatch(self);
+  },
   onTick(self) {
     const inventory = self.inventory;
     if (!inventory) return;
-    const bottles = bottleSlots.filter(slot => {
-      const stack = inventory.get(slot);
-      return stack?.typeId === bottle && stack.count === 1;
-    });
-    const ready = inventory.get(0)?.typeId === fuel && inventory.get(1)?.typeId === reagent;
-    const batch = ready ? bottles.join(",") : "";
-    if (self.data.batch !== batch) {
-      self.data.batch = batch;
-      self.data.ticks = 0;
-    }
-    if (!batch) {
-      if (self.data.ticks === 100 && !bottleSlots.some(slot => inventory.get(slot)?.typeId === "winter_container:frost_draught"))
-        self.data.ticks = 0;
-      return;
-    }
+    const bottles = updateBatch(self);
+    if (!bottles.length) return;
     if (self.data.ticks < 90) {
       self.data.ticks += 10;
       return;

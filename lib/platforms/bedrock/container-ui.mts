@@ -5,8 +5,8 @@ import type { Files } from "../../build/artifacts.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { containerFrame, containerScreenLayout, isStandardContainerScreen } from "../../compiler/ui/container.mts";
 import { progressSteps } from "../../../sdk/ui/layout.mts";
-import { amountControls, bedrockContainerTitle, legacyFormCells } from "./storage.mts";
-import { nativeBlockEntities, observableFormsVersion } from "./version.mts";
+import { amountControls, bedrockContainerTitle, legacyFormCells, usesGridForm } from "./storage.mts";
+import { nativeBlockEntities } from "./version.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
 import { bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
 
@@ -133,7 +133,7 @@ const formDetails = () => ({binding_type:"collection_details",binding_collection
  * The authored slot positions and decoration are compiled separately from the inventory data.
  */
 function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files){
-  const blocks=content.blocks.filter(b=>b.container?.screen && !nativeBlockEntities(c) && !(b.container.screen.render && observableFormsVersion(c)));
+  const blocks=content.blocks.filter(b=>usesGridForm(c,b));
   if(!blocks.length)return;
   const rp=c.id+"_RP",namespace="server_form";
   const ui:Record<string,JsonControl|string>={namespace};
@@ -149,13 +149,20 @@ function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files)
     {...formBinding("#form_button_texture_file_system"),binding_name_override:"#texture_file_system"},
     {binding_type:"view",source_property_name:"(not ((#texture = '') or (#texture = 'loading')))",target_property_name:"#visible"},
   ]};
-  const count={type:"label",size:[16,8],anchor_from:"bottom_right",anchor_to:"bottom_right",offset:[-1,-1],layer:4,color:[1,1,1],shadow:true,font_scale_factor:0.7,text_alignment:"right",text:"#amount",bindings:[
-    formBinding("#form_button_text"),{binding_type:"view",source_property_name:"('%.3s' * #form_button_text)",target_property_name:"#amount"},
-    {binding_type:"view",source_property_name:"(not ((#amount = '   ') or (#amount = '  1')))",target_property_name:"#visible"},
-  ]};
+  // Quantities use their own collection entries. Never parse a name to extract a number.
+  ui.rw_storage_count = {
+    type: "panel", size: [18, 18],
+    // The inherited label resolves its "ignored" expression against the parent.
+    $stack_count_required: true,
+    controls: [{ "amount@common.stack_count_label": {
+      $stack_count_binding_name: "#form_button_text",
+      $item_collection_name: formCollection, $stack_count_binding_condition: "always",
+      offset: [-1, 0], localize: false,
+    } }],
+  };
   const tooltip={type:"custom",renderer:"hover_text_renderer",allow_clipping:false,layer:100,bindings:[
-    formBinding("#form_button_text"),{binding_type:"view",source_property_name:"#form_button_text",target_property_name:"#hover_text"},formDetails(),
-    {binding_type:"view",source_property_name:"(not (#form_button_text = '   Empty'))",target_property_name:"#visible"},
+    formBinding("#form_button_text"),{binding_type:"view",source_property_name:"(#form_button_text - '§r§e§r')",target_property_name:"#hover_text"},formDetails(),
+    {binding_type:"view",source_property_name:"(not (#form_button_text = '§r'))",target_property_name:"#visible"},
   ]};
   const selected = {
     layer: 6,
@@ -167,7 +174,7 @@ function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files)
   const slotFace=(hover:boolean)=>({type:"panel",size:[18,18],controls:[
     {"cell@common.cell_image":{size:[18,18]}},
     {"selected@common.white_border_slot":selected},
-    {icon},{count},...(hover?[{"highlight@common.highlight_slot":{layer:5}},{tooltip}]:[]),
+    {icon},...(hover?[{"highlight@common.highlight_slot":{layer:5}},{tooltip}]:[]),
   ]});
   ui["rw_storage_slot@common.button"]={
     $pressed_button_name:"button.form_button_click",size:[18,18],
@@ -219,6 +226,17 @@ function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files)
     const area=containerArea(c,block,formCollection,namespace,name,files,rp,animationDefs,false,true);
     Object.assign(ui,animationDefs);
     const rows=block.container!.rows,frame=containerFrame(rows);
+    const { slots, live } = containerScreenLayout(block);
+    const countStart = legacyFormCells(block)!.length + (live?.values.length ?? 0);
+    const counts = (id: string, first: number, length: number, x: number, y: number) => ({
+      ["counts_" + id]: {
+        type: "stack_panel", ...at(x, y), orientation: "horizontal", collection_name: formCollection,
+        size: [length * 18, 18], layer: 58,
+        controls: Array.from({ length }, (_, column) => ({
+          [column + "@server_form.rw_storage_count"]: { collection_index: countStart + first + column },
+        })),
+      },
+    });
     return {[name]:{
       type:"panel",size:[frame.width,frame.height],anchor_from:"center",anchor_to:"center",
       bindings:titleBinding(contains(block)),
@@ -226,7 +244,7 @@ function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files)
         {"background@common.dialog_background_opaque":{size:["100%","100%"],layer:0}},
         {title:{type:"label",text:block.container!.title??block.displayName??block.id,localize:false,...at(frame.title.x,frame.title.y),size:[145,10],color:"$title_text_color",layer:5}},
         {"close@common.close_button":{}},
-        ...(block.tickInterval || block.container!.screen?.render ? [{refresh:{
+        ...(block.tickInterval && !block.container!.screen?.render ? [{refresh:{
           type:"stack_panel", orientation:"horizontal", collection_name:formCollection, layer:50,
           ...at(110,10),size:[42,11],
           controls:[{"refresh@server_form.rw_refresh_cell":{collection_index:rows*9+amountControls.length}}],
@@ -253,6 +271,11 @@ function legacyContainerScreens(c:Config,content:ContentDefinitions,files:Files)
         })) : [{slots:{type:"grid",...at(frame.storage.x,frame.storage.y),size:[162,rows*18],grid_dimensions:[9,rows],maximum_grid_items:rows*9,grid_item_template:"server_form.rw_storage_slot",collection_name:formCollection,layer:50}}]),
         ...Array.from({length:3},(_,row)=>({[`inventory_${row}`]:inventoryRow((rows+1+row)*9,frame.inventory.x,frame.inventory.y+row*18)})),
         {hotbar:inventoryRow((rows+5)*9,frame.hotbar.x,frame.hotbar.y)},
+        ...slots.map(slot => counts("slot_" + slot.index, slot.index, 1,
+          frame.storage.x + slot.x, frame.storage.y + slot.y)),
+        ...Array.from({length: 3}, (_, row) => counts("bag_" + row, slots.length + 9 + row * 9, 9,
+          frame.inventory.x, frame.inventory.y + row * 18)),
+        counts("hotbar", slots.length, 9, frame.hotbar.x, frame.hotbar.y),
       ],
     }};
   })]};
