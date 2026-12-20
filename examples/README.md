@@ -31,6 +31,7 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 | 制作 Boss | [entity-visuals](entity-visuals/README.md) | [连招、并行动画、打断和转阶段](entity-visuals/src/guards.mts) · [动画、材质与时间轴](entity-visuals/src/frost.mts) |
 | 制作粒子 | [particles](particles/README.md) | [变量和发射器](particles/src/particles.mts) · [触发效果](particles/src/main.mts) |
 | 九宫格划线 | [hud-gestures](hud-gestures/README.md) | [图案锁](hud-gestures/src/lock.mts) · [进入提示](hud-gestures/src/main.mts) |
+| 冬诗动态 HUD | [winter-hud](winter-hud/README.md) | [读取玩家状态](winter-hud/src/main.mts) · [血条、法力与冷却](winter-hud/src/vitals.mts) |
 | 绘制 HUD | [hud](hud/README.md) | [布局与预览](hud/src/overlay.mts) · [状态更新](hud/src/main.mts) |
 | 自定义容器界面 | [container-ui](container-ui/README.md) | [寒霜酿造台](container-ui/src/brewing.mts) · [箱子布局](container-ui/src/screen.mts) · [物品变化](container-ui/src/main.mts) · [布局与交互指南](../docs/container-ui.md) |
 

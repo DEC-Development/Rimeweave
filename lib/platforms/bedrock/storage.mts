@@ -1,6 +1,7 @@
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { Files } from "../../build/artifacts.mts";
+import { styleBytes } from "../../../sdk/ui/container.mts";
 import { progressSteps } from "../../../sdk/ui/layout.mts";
 import { uuid } from "./pack.mts";
 import { containerScreenLayout, containerSize } from "../../compiler/ui/container.mts";
@@ -50,7 +51,7 @@ function displayPlan(c: Config, block: ContentDefinitions["blocks"][number]) {
       pack: uuid("rimeweave:bedrock:" + c.id + ":resource-header"),
       // Flow controls retain declaration order and stable field indices.
       nodes: primitives.map((p, index) => ({
-        kind: p.kind, index, ...(p.kind === "image" ? { texture: p.texture } : {}),
+        kind: p.kind, index, style: styleBytes(p), ...(p.kind === "image" ? { texture: p.texture } : {}),
       })).filter(p => p.kind !== "rect"),
     },
   };

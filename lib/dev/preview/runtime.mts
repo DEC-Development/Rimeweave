@@ -1,3 +1,4 @@
+import { layoutHud, resolveHud } from "../../../sdk/ui/layout.mts";
 import { build as bundle } from "esbuild";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -30,6 +31,11 @@ export async function previewRuntime(c: Config, ticks: number, profile = false) 
     },
   };
   const api = {
+    mount(def: import("../../../sdk/ui/index.mts").HudDefinition) {
+      const frame = resolveHud(layoutHud(def),def.state);
+      if (!profile) console.log(`[${current}] HUD ${def.id} preview: ${frame.draw.length} layers`);
+      return () => { if(!profile)console.log(`[${current}] unmounted HUD ${def.id}`); };
+    },
     openScreen(target: { id: string }, screen: { id: string }) {
       if (!profile) console.log(`[${current}] ${target.id} open screen ${screen.id}`);
     },
@@ -157,7 +163,7 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
           }));
           b.onLoad({ filter: /.*/, namespace: "preview" }, () => ({
             contents: `export const world = globalThis.__rimeweavePreview.world;
-export const hud={open:globalThis.__rimeweavePreview.openScreen,show(){},update(){},hide(){}};
+export const hud={mount:globalThis.__rimeweavePreview.mount,open:globalThis.__rimeweavePreview.openScreen,show(){},update(){},hide(){}};
 import {createParticleManager} from ${JSON.stringify(particleManagerRuntimePath.replaceAll("\\", "/"))};
 export const system = globalThis.__rimeweavePreview.system;
 export const particles = createParticleManager({spawn:world.spawnParticle},system);

@@ -11,7 +11,7 @@ import {
   titlePrefix,
 } from "../../../sdk/ui/title-packet.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
-import { bedrockUiAnimation } from "./ui-animation.mts";
+import { clipStyle, bedrockUiAnimation } from "./ui-animation.mts";
 
 type Control = Record<string, unknown>;
 const prefix = (length: number, text = "#text") =>
@@ -75,6 +75,19 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
         layer: i + 1,
         ...bedrockUiAnimation("hud", "rw_" + c.id + "_" + hud.id + "_part_" + i, p.animation, [p.x,p.y], animations),
       };
+      function bindRatio(property: string) {
+        const slot = slice(cursor, titlePacket.ratioBytes);
+        cursor += titlePacket.ratioBytes;
+        base.bindings.push(view(`(((${slot} - '_') - 100) * 0.01)`, property));
+      }
+      if (p.clip) {
+        Object.assign(base, clipStyle(p.clip));
+        bindRatio("#clip_ratio");
+      }
+      if (p.opacity !== undefined) {
+        Object.assign(base, { propagate_alpha: true });
+        bindRatio("#alpha");
+      }
       if (p.kind === "rect")
         controls.push(control("node_" + i, image(p.color, p.width, p.height, base)));
       else if (p.kind === "image")

@@ -1,3 +1,5 @@
+import { Composition } from "./composition.mts";
+import type { Player } from "../runtime.d.mts";
 import type { HudAPI, HudDefinition, HudState } from "./index.mts";
 import {
   layoutHud,
@@ -13,6 +15,7 @@ interface Transport {
   open?(player: string, screen: string): void;
   send(player: string, frame: HudFrame | null, wire?: string): void;
   players(): readonly { id: string }[];
+  livePlayers?(): readonly Player[];
   refresh?: boolean;
 }
 export function createHudRuntime(
@@ -22,9 +25,50 @@ export function createHudRuntime(
 ): HudAPI & { dispose(): void } {
   const active = new Map<
     string,
-    { def: HudDefinition; state: HudState; frame: HudFrame; wire?: string }
+    {
+      def: HudDefinition;
+      state: HudState;
+      frame: HudFrame;
+      wire?: string;
+      composition: Composition;
+    }
   >();
-  let timer: number | undefined;
+  let timer: number | undefined,
+    motionTimer: number | undefined,
+    ticks = 0;
+  type Live = HudDefinition & { read(player: Player): HudState; interval?: number };
+  let mounted: Live | undefined;
+  function stopMotion() {
+    if (motionTimer !== undefined) system.clearRun(motionTimer);
+    motionTimer = undefined;
+  }
+  function animate() {
+    if (motionTimer !== undefined) return;
+    motionTimer = system.runInterval(() => {
+      ticks++;
+      const changed = new Set<string>();
+      if (mounted && (ticks - 1) % (mounted.interval ?? 2) === 0) {
+        const players = transport.livePlayers!();
+        const online = new Set(players.map((player) => player.id));
+        for (const [id, entry] of active)
+          if (entry.def === mounted && !online.has(id)) active.delete(id);
+        for (const player of players) {
+          const state = mounted.read(player);
+          const current = active.get(player.id);
+          if (current?.def === mounted && JSON.stringify(current.state) === JSON.stringify(state))
+            continue;
+          set(player.id, mounted, state);
+          changed.add(player.id);
+        }
+      }
+      let running = false;
+      for (const [id, entry] of active) {
+        if (!changed.has(id) && entry.composition.running) set(id, entry.def, entry.state);
+        running ||= entry.composition.running;
+      }
+      if (!running && !mounted) stopMotion();
+    }, 1);
+  }
   const layouts = new WeakMap<HudDefinition, string>();
   const send = (id: string, entry: NonNullable<ReturnType<typeof active.get>>) =>
     transport.send(id, entry.frame, entry.wire);
@@ -45,7 +89,10 @@ export function createHudRuntime(
       timer = undefined;
     }
   }
-  function set(id: string, def: HudDefinition, state: HudState, layout = layoutHud(def, state)) {
+  function set(id: string, def: HudDefinition, state: HudState) {
+    const previous = active.get(id);
+    const composition = previous?.def === def ? previous.composition : new Composition();
+    const layout = layoutHud(def, state, undefined, composition, ticks);
     if (def.render) {
       let expected = layouts.get(def);
       if (!expected) {
@@ -56,18 +103,43 @@ export function createHudRuntime(
     }
     const frame = resolveHud(layout, state),
       wire = transport.refresh ? encodeHud(namespace, layout, state) : undefined;
-    const previous = active.get(id);
-    const entry = { def, state, frame, wire };
+    const entry = { def, state, frame, wire, composition };
     if (
       previous?.def !== def ||
-      JSON.stringify(previous.frame) !== JSON.stringify(frame) ||
-      previous.wire !== wire
+      (wire === undefined
+        ? JSON.stringify(previous.frame) !== JSON.stringify(frame)
+        : previous.wire !== wire)
     )
       send(id, entry);
     active.set(id, entry);
     start();
+    if (composition.running) animate();
   }
   return {
+    mount(definition) {
+      if (mounted)
+        throw Error("A player HUD is already mounted. Compose multiple panels with Stack.");
+      const live = definition as unknown as Live;
+      if (!transport.livePlayers || typeof live.read !== "function")
+        throw Error("Player HUD requires a compiled game runtime");
+      if (!Number.isInteger(live.interval ?? 2) || (live.interval ?? 2) < 1)
+        throw Error("Invalid HUD interval");
+      mounted = live;
+      animate();
+      return () => {
+        if (mounted !== live) return;
+        mounted = undefined;
+        for (const [id, entry] of active)
+          if (entry.def === live) {
+            active.delete(id);
+            transport.send(id, null, hideTitle(namespace));
+          }
+        if (!active.size) {
+          stop();
+          stopMotion();
+        }
+      };
+    },
     open(player, definition) {
       if (!definition.screen) throw Error("Expected a screen defined with defineScreen");
       if (!transport.open) throw Error("This runtime does not support interactive screens");
@@ -96,6 +168,8 @@ export function createHudRuntime(
       if (!active.size) stop();
     },
     dispose() {
+      mounted = undefined;
+      stopMotion();
       if (!active.size) {
         stop();
         return;

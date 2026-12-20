@@ -9,7 +9,7 @@ import type { EnchantmentDefinition } from "../../sdk/enchantments.mts";
 import { build } from "esbuild";
 import { dirname } from "node:path";
 import ts from "typescript";
-import { compileHudPointer, compileHudRender } from "./ui/render.mts";
+import { components, compileHudPointer, compileHudRender } from "./ui/render.mts";
 import { stripPreviewFunctions } from "../project/preview-syntax.mts";
 import type { HudDefinition } from "../../sdk/ui/index.mts";
 import * as ui from "../../sdk/ui/index.mts";
@@ -29,6 +29,8 @@ import type { LootTableDefinition } from "../../sdk/loot.mts";
 
 import type { ParticleEffect, ParticleId, ParticleVariables } from "../../sdk/particles.mts";
 import type { Config } from "../project/types.mts";
+import { lowerUiBranches } from "./ui/branches.mts";
+import { lowerPlayerHuds } from "./ui/player-hud.mts";
 import { projectSources } from "./source.mts";
 
 export interface Declarations {
@@ -78,16 +80,16 @@ const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
 const lootModule="@dec-development/rimeweave/loot";
 const uiModule = "@dec-development/rimeweave/ui";
-const uiFactories = { Animated:ui.Animated, Pressable:ui.Pressable, DragPath:ui.DragPath, Crosshair: ui.Crosshair, PatternGrid: ui.PatternGrid, At: ui.At, Preview: ui.Preview, Column: ui.Column, Row: ui.Row, Stack: ui.Stack, Text: ui.Text, Rect: ui.Rect, Image: ui.Image, Progress: ui.Progress, Visible: ui.Visible, When: ui.When, Slot: ui.Slot, SlotGrid: ui.SlotGrid, defineContainerScreen: ui.defineContainerScreen, Animate: ui.Animate, Fade: ui.Fade, FadeIn: ui.FadeIn, FadeOut: ui.FadeOut, Slide: ui.Slide, SlideIn: ui.SlideIn, SlideOut: ui.SlideOut, EaseIn: ui.EaseIn, EaseOut: ui.EaseOut, EaseInOut: ui.EaseInOut, Loop: ui.Loop };
+const uiFactories = { ...components, Slot: ui.Slot, SlotGrid: ui.SlotGrid, defineContainerScreen: ui.defineContainerScreen };
 const entityModule = "@dec-development/rimeweave/entity";
 const particleModule = "@dec-development/rimeweave/particles";
 const blockModule = "@dec-development/rimeweave/block", itemModule = "@dec-development/rimeweave/item";
 
 /** Collect resource declarations from the application module graph without executing gameplay code. */
-export async function discoverDeclarations(c: Config, previewSource?: string): Promise<Declarations> {
+export async function discoverDeclarations(c: Config, previewSource?: string, inputs?: Set<string>): Promise<Declarations> {
   const result = await build({
     ...(previewSource === undefined ? { entryPoints: [c.entry] } : {
-      stdin: { contents: stripPreviewFunctions(ts, c.entry, previewSource), sourcefile: c.entry, resolveDir: dirname(c.entry), loader: "ts" },
+      stdin: { contents: lowerPlayerHuds(c.entry, lowerUiBranches(c.entry, stripPreviewFunctions(ts, c.entry, previewSource))), sourcefile: c.entry, resolveDir: dirname(c.entry), loader: "ts" },
     }),
     bundle: true,
     write: false,
@@ -97,7 +99,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     treeShaking: false,
     logLevel: "silent",
     external: ["@dec-development/rimeweave", "@dec-development/rimeweave/*", "@minecraft/*"],
-    plugins:[projectSources(c,"compile")],
+    plugins:[projectSources(c,"compile", inputs)],
   });
   const source = ts.createSourceFile(
     "project-declarations.js",
@@ -116,6 +118,8 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
   const direct = new Map<string, DeclarationKind>(),
     namespaces = new Map<string, string>();
   const variables = new Map<string, ts.Expression | ts.FunctionDeclaration>();
+  const compileRender = (render: Function) =>
+    compileHudRender(render, source, variables, uiImports, uiNamespaces);
   const cache = new Map<ts.Node, unknown>(),
     evaluating = new Set<ts.Node>();
   const playerAnimations=new Set<PlayerAnimation>();
@@ -136,6 +140,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     if(module===combatModule&&name==="defineDamageType")return name;
     if(module===recipeModule&&name==="defineRecipe")return name;
     if(module===lootModule&&name==="defineLootTable")return name;
+    if (module === uiModule && name === "definePlayerHud") return "defineHud";
     if (module === uiModule && (name === "defineHud" || name === "defineScreen")) return name;
   }
   for (const statement of source.statements) {
@@ -417,6 +422,9 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
         const factory = motion[callee.name.text as keyof typeof motion] as (...args: unknown[]) => unknown;
         return factory(...array(node.arguments));
       }
+      // A component passed directly as render must be created inside the UI evaluator.
+      // Serializing the SDK wrapper would lose the user's function and its imports.
+      if (uiName === "component") return callback(node);
       if (uiName && Object.hasOwn(uiFactories, uiName)) {
         const factory = uiFactories[uiName as keyof typeof uiFactories] as (...args: unknown[]) => unknown;
         const args = array(node.arguments);
@@ -424,12 +432,12 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
           const path = args[0] as ui.DragPathOptions;
           if (typeof path.dot === "function") args[0] = {
             ...path,
-            dot: compileHudRender(path.dot,source,variables,uiImports,uiNamespaces),
+            dot: compileRender(path.dot),
           };
         }
         if (uiName === "defineContainerScreen") {
           const screen = args[0] as ui.ContainerScreen;
-          if (screen.render) args[0] = { ...screen, render: compileHudRender(screen.render, source, variables, uiImports, uiNamespaces) };
+          if (screen.render) args[0] = { ...screen, render: compileRender(screen.render) };
         }
         return factory(...args);
       }
@@ -455,13 +463,17 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
           return effect;
         }
         if (declaration === "defineScreen") {
-          const screen = ui.defineScreen(args[0] as ui.ScreenOptions);
+          const options = args[0] as ui.ScreenOptions;
+          const render = options.render && compileRender(options.render);
+          const screen = ui.defineScreen(render
+            ? { id: options.id, title: options.title, render: () => render({}) }
+            : options);
           huds.add(screen as unknown as HudDefinition);
           return screen;
         }
         if(declaration==="defineHud") {
           const hud=args[0] as HudDefinition;
-          const compiled=hud.render?{...hud,render:compileHudRender(hud.render,source,variables,uiImports,uiNamespaces)}:hud;
+          const compiled=hud.render?{...hud,render:compileRender(hud.render)}:hud;
           const interactive = hud.onPointer
             ? { ...compiled, onPointer: compileHudPointer(hud.onPointer, source, variables, uiImports, uiNamespaces) }
             : compiled;

@@ -1,3 +1,4 @@
+import type { Composition } from "../../../sdk/ui/composition.mts";
 import type { Config } from "../../project/types.mts";
 import { discoverDeclarations } from "../../compiler/declarations.mts";
 import { containerFrame, containerScreenLayout, validateContainerScreen } from "../../compiler/ui/container.mts";
@@ -9,14 +10,14 @@ import type { HudDraw, HudFrame } from "../../../sdk/ui/layout.mts";
 export interface ContainerPreview {
   id: string;
   state: HudState;
-  render(patch: HudState): HudDraw[];
+  render(patch: HudState, composition?: Composition, tick?: number): HudDraw[];
   frame: HudFrame & { animatedDraw: HudDraw[]; foregroundDraw: HudDraw[] };
 }
 
 type ContainerDraw = HudDraw & { vanilla?: { slice?: number; border?: number }; vanillaText?: boolean };
 
-export async function compileContainerPreviews(c: Config, vanillaAssets = false): Promise<ContainerPreview[]> {
-  const declarations = await discoverDeclarations(c);
+export async function compileContainerPreviews(c: Config, vanillaAssets = false, inputs?: Set<string>): Promise<ContainerPreview[]> {
+  const declarations = await discoverDeclarations(c, undefined, inputs);
   return declarations.blocks
     .filter((block) => block.container?.screen)
     .map((block) => {
@@ -75,11 +76,11 @@ export async function compileContainerPreviews(c: Config, vanillaAssets = false)
       });
       const hud = screenHud(block.container!.screen!);
       const signature = hud.render ? hudGeometrySignature(layoutHud(hud)) : undefined;
-      function render(patch: HudState) {
+      function render(patch: HudState, composition?: Composition, tick?: number) {
         const state = mergeHudState(hud, hud.state, patch);
         let draw = layout.decoration;
         if (signature) {
-          const next = layoutHud(hud, state);
+          const next = layoutHud(hud, state, undefined, composition, tick);
           assertHudGeometry(next, signature);
           draw = resolveHud(next, state).draw;
         }

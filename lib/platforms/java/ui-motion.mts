@@ -35,12 +35,26 @@ final class UiMotion {
         motion=new Frame(parent.opacity()*local.opacity(),parent.x()+local.x(),parent.y()+local.y());
       }
       int x=ox+motion.x()+number(n,"x"),y=oy+motion.y()+number(n,"y"),w=number(n,"width"),h=number(n,"height");
+      if(n.has("opacity"))motion=new Frame(motion.opacity()*n.get("opacity").getAsFloat(),motion.x(),motion.y());
       if(motion.opacity()<=0)continue;
-      switch(n.get("kind").getAsString()){
+      boolean clipped=n.has("clip");
+      if(clipped){
+        JsonObject clip=n.getAsJsonObject("clip");
+        double f=clip.get("fraction").getAsDouble();
+        if(f<=0)continue;
+        int dx=(int)Math.round(w*f),dy=(int)Math.round(h*f);
+        switch(clip.get("from").getAsString()){
+          case "right" -> g.enableScissor(x+w-dx,y,x+w,y+h);
+          case "bottom" -> g.enableScissor(x,y+h-dy,x+w,y+h);
+          case "top" -> g.enableScissor(x,y,x+w,y+dy);
+          default -> g.enableScissor(x,y,x+dx,y+h);
+        }
+      }
+      try { switch(n.get("kind").getAsString()){
         case "rect" -> g.fill(x,y,x+w,y+h,color(n,motion.opacity()));
         case "image" -> {g.setColor(1,1,1,motion.opacity());try{g.blit(ResourceLocation.fromNamespaceAndPath("${c.id}",n.get("texture").getAsString()),x,y,w,h,0f,0f,w,h,w,h);}finally{g.setColor(1,1,1,1);}}
         case "text" -> {String text=n.get("text").getAsString(),align=n.get("align").getAsString();int start=align.equals("center")?x+(w-font.width(text))/2:align.equals("right")?x+w-font.width(text):x;int tint=color(n,motion.opacity());if((tint>>>24)>3){g.enableScissor(x,y,x+w,y+h);g.drawString(font,text,start,y+(h-font.lineHeight)/2,tint,n.get("shadow").getAsBoolean());g.disableScissor();}}
-      }
+      }} finally {if(clipped)g.disableScissor();}
     }
   }
 }`;

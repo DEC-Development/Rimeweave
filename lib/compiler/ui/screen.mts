@@ -59,8 +59,13 @@ export function compileScreens(huds: HudDefinition[]) {
   return huds.flatMap((hud) => {
     if (!hud.screen) return [];
     const plan = screenPlan(hud.screen);
-    for (const w of plan.widgets)
-      for (const face of [w.idle, w.pressed]) validateAnimation(face?.animation);
+    for (const face of [
+      ...plan.widgets.flatMap(w => [w.idle, w.pressed]),
+      ...plan.dots.flatMap(d => [d.idle, d.selected]),
+    ]) {
+      validateAnimation(face?.animation);
+      for (const part of face?.draw ?? []) validateAnimation(part.animation);
+    }
     return [plan];
   });
 }

@@ -1,7 +1,14 @@
+import { Reveal } from "../../shared/reveal.mts";
 import { defineBlock, type ScriptBlock } from "@dec-development/rimeweave/block";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
-import { At, defineContainerScreen, Image, Progress, Rect, Slot, Stack, Text, When } from "@dec-development/rimeweave/ui";
+import { component, At, defineContainerScreen, Image, Progress, Rect, Slot, Stack, Text, When } from "@dec-development/rimeweave/ui";
+
+const BrewGauge = component((ticks: number) =>
+  Reveal(Progress(ticks, {
+    max: 100, width: 120, height: 4, color: "#65e7ed", background: "#344955",
+  })),
+);
 
 const brewingScreen = defineContainerScreen({
   slots: [
@@ -26,9 +33,7 @@ const brewingScreen = defineContainerScreen({
       At(116, 29, Rect("#836047", 2, 7)),
       At(18, 22, Rect("#544c44", 126, 10)),
       At(19, 23, Rect("#d99659", 124, 8)),
-      At(21, 25, Progress(ticks, {
-        max: 100, width: 120, height: 4, color: "#65e7ed", background: "#344955",
-      })),
+      At(21, 25, BrewGauge(ticks)),
       At(135, 37, When(ticks === 100, Image("textures/item/frost_draught.png", 16, 16))),
     ]);
   },

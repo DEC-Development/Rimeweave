@@ -28,6 +28,10 @@ def encode(hud_id, state):
     parts = [u"${titlePrefix(c.id)}" + hud_id + u"|"]
     for node in layout["primitives"]:
         parts.append(u"${titlePacket.visible}" if all(value_of(v, state) for v in node["visible"]) else u"${titlePacket.hidden}")
+        if "clip" in node:
+            parts.append(u"_%d" % (100 + int(math.floor((1 - node["clip"]["fraction"]) * 100 + 0.5))))
+        if "opacity" in node:
+            parts.append(u"_%d" % (100 + int(math.floor(node["opacity"] * 100 + 0.5))))
         if node["kind"] == "text" and (layout.get("composed") or isinstance(node["text"], dict)):
             value = node["prefix"] + text_value(value_of(node["text"], state)) + node["suffix"]
             if any(ord(ch) < 32 or ord(ch) in (127,167) or ord(ch) > 65535 for ch in value):

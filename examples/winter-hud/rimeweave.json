@@ -1,0 +1,9 @@
+{
+  "id": "winter_vitals",
+  "name": "Winter Vitals",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/main.mts",
+  "targets": ["bedrock", "fabric", "neoforge"],
+  "minecraft": { "bedrock": "1.26.32" }
+}

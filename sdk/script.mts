@@ -95,7 +95,7 @@ export function action<T extends ActionHost = ActionHost & ScriptLocation>(
 export function fields<D extends ScriptData>(
   defaults: D,
   store: () => DataStore,
-  changed?: (field: string) => void,
+  changed?: (field: string, previous: ScriptData[string]) => void,
 ): D {
   const data = {} as D;
   for (const [key, initial] of Object.entries(defaults)) {
@@ -111,9 +111,10 @@ export function fields<D extends ScriptData>(
         )
           throw Error("Invalid data field: " + key);
         const target = store();
-        if ((target.get(key) ?? initial) === value) return;
+        const previous = target.get(key) ?? initial;
+        if (previous === value) return;
         target.set(key, value as D[string]);
-        changed?.(key);
+        changed?.(key, previous as ScriptData[string]);
       },
     });
   }

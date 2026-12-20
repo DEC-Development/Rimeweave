@@ -1,5 +1,7 @@
+import { Reveal } from "../../shared/reveal.mts";
 import {
   defineHud,
+  component,
   Preview,
   Column,
   Row,
@@ -8,7 +10,7 @@ import {
   Visible,
 } from "@dec-development/rimeweave/ui";
 
-function EnergyBar(energy: number, maximum: number) {
+const EnergyBar = component((energy: number, maximum: number) => {
   const percent = Math.round((energy / maximum) * 100);
   return Column(
     [
@@ -19,11 +21,13 @@ function EnergyBar(energy: number, maximum: number) {
         ],
         { gap: 4 },
       ),
-      Progress(percent / 100, { width: 152, height: 7, color: "#69c9db", background: "#28485c" }),
+      Reveal(
+        Progress(percent / 100, { width: 152, height: 7, color: "#69c9db", background: "#28485c" }),
+      ),
     ],
     { gap: 4 },
   );
-}
+});
 
 type ExpeditionState = { energy: number; status: string; warning: boolean };
 

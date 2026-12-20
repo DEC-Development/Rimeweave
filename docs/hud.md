@@ -79,19 +79,107 @@ if (event) {
 
 `hud.pointer` 接受任意来源的逻辑坐标，返回该玩家更新后的状态。基岩普通 HUD 使用视角模拟光标，不能直接读取屏幕触点。切换界面前可发送 `cancel` 来清除未提交的输入。
 
+## 在三种界面中复用组件
+
+HUD、独立界面和容器都用 `render` 返回组件树。把布局、视觉状态和动画写在同一个 TypeScript 函数里。下面的徽章可以直接放到三种界面中。
+
+```ts
+import {
+  animate, component, defineHud, defineScreen, defineContainerScreen, Slot, Text,
+} from "@dec-development/rimeweave/ui";
+
+const Badge = component((label: string) =>
+  animate(Text(label, { width: 96, height: 14 }), {
+    duration: 6,
+    easing: "easeOut",
+    opacity: [0, 1],
+    offset: [[0, 3], [0, 0]],
+  }),
+);
+
+const status = defineHud({
+  id: "status", anchor: "top_left",
+  state: { label: "就绪" },
+  render: ({ label }) => Badge(label),
+});
+const info = defineScreen({
+  id: "info", title: "工作台",
+  render: () => Badge("选择配方"),
+});
+const station = defineContainerScreen({
+  slots: [Slot(0, 0, 18)],
+  render: () => Badge("放入材料"),
+});
+```
+
+- `animate(组件, 动画)` 随控件播放。编译器把透明度、位移和循环交给客户端处理。容器槽位与装饰分开，移动装饰不会移动物品的点击区域。
+- `animate(数值, { duration, easing, delay })` 用于有持续数据更新的运行时 HUD 和容器。新目标从当前可见值继续，`delay` 可以写成 `(from, to) => from - to > 0.5 ? 20 : 0`。各玩家或方块独立计时。
+- 独立界面在构建时生成布局，按压等状态由客户端切换。容器省略 `state` 时也生成静态布局。需要数据绑定时，提供与方块数据一致的初值。基岩旧版表单只能在收到新表单时读取新值，已打开的界面仍可播放本地动画。网易规则模式不运行持续的 TS 回调。
+
+可直接查看 [Reveal](../examples/shared/reveal.mts) 在 [能量条](../examples/hud/src/overlay.mts)、[九宫格按压提示](../examples/hud-gestures/src/lock.mts)、[酿造进度](../examples/container-ui/src/brewing.mts) 和 [储物箱](../examples/ui-data/src/screen.mts) 中的用法。
+
+## 带状态的玩家组件
+
+用 `definePlayerHud` 把玩法读数和组件写在同一个函数里。只需调用一次 `hud.mount`。返回的函数可以卸载界面并释放状态。
+
+```ts
+import { hud } from "@dec-development/rimeweave/runtime";
+import {
+  animate, Clip, component, definePlayerHud, Rect,
+} from "@dec-development/rimeweave/ui";
+
+const Bar = component((fraction: number) => {
+  const visible = animate(fraction, { duration: 6, easing: "outCirc" });
+  return Clip(visible, Rect("#e96585", 96, 6));
+});
+
+const vitals = definePlayerHud({
+  id: "vitals",
+  anchor: "top_left",
+  preview: { hp: 16, max: 20 },
+  render(player) {
+    const hp = player.health ?? 0;
+    const max = player.maxHealth ?? 20;
+    return Bar(hp / Math.max(1, max));
+  },
+});
+
+const unmount = hud.mount(vitals);
+```
+
+编译器把直接读取玩家属性的局部常量和 `const value = helper(player)` 提取到游戏脚本，把剩余表达式留给组件。使用只读的玩法函数，返回可序列化的数据。复杂的游戏条件可放进该函数，避免在界面重绘时执行扣血、写数据等操作。`preview` 可省略，字段名对应局部常量。没有提供预览值时使用 `??` 后的字面量或 0。预览不会连接游戏。
+
+`component` 给每次调用独立的记忆空间。按固定顺序调用 `remember`、`onChange` 和动画函数。可重排的兄弟组件用 `key(id, () => ...)` 绑定身份，移出组件树后记忆会释放。`onChange` 首次显示时不执行。
+
+```ts
+const flash = rememberAnimation(0);
+onChange(health, (next, previous) => {
+  if (next < previous) flash.snapTo(1).wait(2).thenTo(0, tween(6));
+});
+return Opacity(flash.value, Image("textures/ui/flash.png", 80, 9));
+```
+
+`animateTo` 从当前画面打断旧动画，`thenTo` 追加一段。时长用游戏刻表示，`tween(8, t => t * t)` 可自定义缓动。`Opacity` 作用于整棵子树，`Clip` 从指定边裁切图片或色块，保持纹理和布局尺寸不变。
+
+在 `component` 和 `definePlayerHud` 的内联函数中，编译器会把两边均为简单控件的三元表达式和相邻的 `if (...) return Text(...); return Text(...);` 转换成互斥显示的固定布局。含副作用的调用不会被展开到两个分支中。复杂布局仍用 `When`、`Visible` 或 `List` 显式保留位置。
+
+每个项目同时挂载一个玩家 HUD。通过 `Stack` 组合多个面板。默认每 2 刻读取游戏数据，`interval` 可调整频率。动画期间按游戏刻重绘，静止时仅在读数变化或平台要求保活时发送。当前支持 Fabric、NeoForge 和国际基岩的 runtime 模式。网易规则模式不执行这些 TS 回调。基岩的原生控件与数据绑定由打包器自动生成。
+
+完整示例见 [冬诗动态 HUD](../examples/winter-hud/README.md)。
+
 ## 交互界面
 
 `defineScreen` 定义界面的内容与交互。打开时机由玩法代码决定，同一界面可以从多个入口打开。用 `Row`、`Column`、`Stack` 布局，`Pressable` 在按住期间展示另一份内容，松开恢复。两种状态共享命中区域。可以独立给 HUD 或界面里的文字、图片、布局添加 `Animated`，动画时长以游戏刻为单位。
 
 ```ts
 import { defineMod } from "@dec-development/rimeweave";
-import { Animated, Animate, defineScreen, FadeIn, Pressable, Text } from "@dec-development/rimeweave/ui";
+import { animate, defineScreen, Pressable, Text } from "@dec-development/rimeweave/ui";
 
 export const map = defineScreen({
   id: "trail",
   title: "雪山路线",
-  body: Pressable(Text("按住查看下一站"), {
-    pressed: Animated(Text("沿河向北，穿过石拱门"), Animate(5, FadeIn())),
+  render: () => Pressable(Text("按住查看下一站"), {
+    pressed: animate(Text("沿河向北，穿过石拱门"), { duration: 5, opacity: [0, 1] }),
   }),
 });
 

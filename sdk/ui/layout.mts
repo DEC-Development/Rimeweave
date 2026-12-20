@@ -1,7 +1,8 @@
 import type { HudDefinition, HudNode, HudState, HudValue, Value, Anchor, Color, HudPointerEvent } from "./index.mts";
+import { Composition, type ClipRegion } from "./composition.mts";
 import type { UiAnimation } from "./animation.mts";
 export const progressSteps = 20;
-type Rect = { x: number; y: number; width: number; height: number; animation?:UiAnimation };
+type Rect = { clip?: ClipRegion; opacity?: number; x: number; y: number; width: number; height: number; animation?:UiAnimation };
 type Visibility = readonly Value<HudState, boolean>[];
 export type HudPrimitive = Rect & { visible: Visibility } & (
     | { kind: "rect"; color: Color }
@@ -62,9 +63,10 @@ export function valueOf<T>(value: T | { readonly field: string }, state: HudStat
 export function materializeHud(
   definition: HudDefinition,
   state: HudState = definition.state,
+  composition = new Composition(), ticks = 0,
 ): HudNode {
   const root = definition.render
-    ? definition.render(Object.freeze(structuredCloneState(state)))
+    ? composition.render(ticks, () => definition.render!(Object.freeze(structuredCloneState(state))))
     : definition.root;
   if (!root) throw Error("HUD needs root or render");
   return root;
@@ -73,14 +75,16 @@ export function layoutHud(
   definition: HudDefinition,
   state: HudState = definition.state,
   collect?: (node: HudNode, x: number, y: number) => boolean,
+  composition?: Composition, ticks = 0,
 ): HudLayout {
-  const root = materializeHud(definition, state);
+  const root = materializeHud(definition, state, composition, ticks);
   const primitives: HudPrimitive[] = [];
-  function visit(node: HudNode, x: number, y: number, inherited: Visibility, parentAnimation?:UiAnimation) {
+  function visit(node: HudNode, x: number, y: number, inherited: Visibility, parentAnimation?:UiAnimation, parentOpacity?: number) {
     if (collect?.(node, x, y)) return;
     const visible = node.visible === undefined ? inherited : [...inherited, node.visible];
     const animation = node.interaction?.kind === 'animation' ? node.interaction.animation : parentAnimation;
-    const bounds = { x, y, width: node.width, height: node.height, visible, ...(animation ? { animation } : {}) };
+    const opacity = node.opacity === undefined ? parentOpacity : node.opacity * (parentOpacity ?? 1);
+    const bounds = { x, y, ...(opacity === undefined ? {} : {opacity}), ...(node.clip ? {clip:node.clip} : {}), width: node.width, height: node.height, visible, ...(animation ? { animation } : {}) };
     switch (node.kind) {
       case "row":
       case "column":
@@ -91,7 +95,7 @@ export function layoutHud(
         let cx = x + pad + (node.offset?.[0] ?? 0),
           cy = y + pad + (node.offset?.[1] ?? 0);
         for (const child of node.children) {
-          visit(child, cx, cy, visible, animation);
+          visit(child, cx, cy, visible, animation, opacity);
           if (node.kind === "row") cx += child.width + gap;
           if (node.kind === "column") cy += child.height + gap;
         }
@@ -186,7 +190,7 @@ export function resolveHud(layout: HudLayout, state: HudState): HudFrame {
   for (const primitive of layout.primitives) {
     if (!primitive.visible.every((v) => valueOf<boolean>(v, state))) continue;
     const { x, y, width, height } = primitive,
-      bounds = { x, y, width, height, ...(primitive.animation ? { animation:primitive.animation } : {}) };
+      bounds = { x, y, width, height, ...(primitive.clip ? {clip:primitive.clip} : {}), ...(primitive.opacity === undefined ? {} : {opacity:primitive.opacity}), ...(primitive.animation ? { animation:primitive.animation } : {}) };
     switch (primitive.kind) {
       case "text":
         draw.push({
@@ -239,6 +243,8 @@ export function hudGeometrySignature(layout: HudLayout): string {
     animation: layout.animation,
     primitives: layout.primitives.map((p) => {
       const { visible, ...rest } = p;
+      if (rest.opacity !== undefined) rest.opacity = 1;
+      if (rest.clip) rest.clip = {...rest.clip, fraction:1};
       if (rest.kind === "text") {
         const { text, prefix, suffix, ...geometry } = rest;
         return geometry;

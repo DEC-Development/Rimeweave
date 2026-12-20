@@ -7,6 +7,7 @@ import {
   type ScriptData,
 } from "./script.mts";
 import type { BlockSource } from "./content-plan.mts";
+import { Composition } from "./ui/composition.mts";
 import { screenRenderer, type ContainerScreen } from "./ui/container.mts";
 import type { BlockView } from "./block.mts";
 import type { Entity, Player, system, world } from "./runtime.d.mts";
@@ -29,7 +30,16 @@ export function createScriptRuntime(
     spawn: typeof world.spawnParticle,
     items: ItemAPI;
   const tasks = new Map<string, Map<string, Task>>();
+  // Only blocks with a transition in flight retain a composition or a timer.
+  const transitions = new Map<string, { composition: Composition; tick: number; timer: number }>();
+  function stopTransition(key: string) {
+    const entry = transitions.get(key);
+    if (!entry) return;
+    clock.clearRun(entry.timer);
+    transitions.delete(key);
+  }
   function cancelOwner(key: string) {
+    stopTransition(key);
     for (const task of [...(tasks.get(key)?.values() ?? [])]) task.cancel();
   }
   const canceled = Symbol("action canceled");
@@ -174,9 +184,31 @@ export function createScriptRuntime(
         const { dimension, position, typeId } = source;
         const self = locate(Object.create(source) as BlockSource);
         const current = () => dimension.getBlock(position);
-        function refresh(field?: string) {
-          if (draw && (!field || Object.hasOwn(screen!.state!, field)))
-            source.data!.set("rw_screen_values", draw(data));
+        function refreshScreen(field?: string, previous?: ScriptData[string]) {
+          if (!draw || (field && !Object.hasOwn(screen!.state!, field))) return;
+          const publish = (values: string[]) => source.data!.set("rw_screen_values", values);
+          if (!draw.animated || !field) return publish(draw(data));
+          const active = transitions.get(owner);
+          const composition = active?.composition ?? new Composition();
+          if (!active) draw({ ...data, [field]: previous! }, composition);
+          publish(draw(data, composition, active?.tick));
+          if (!composition.running) return stopTransition(owner);
+          if (active) return;
+          const entry = { composition, tick: 0, timer: 0 };
+          entry.timer = clock.runInterval(() => {
+            try {
+              if (current()?.typeId !== typeId) return stopTransition(owner);
+              publish(draw(data, composition, ++entry.tick));
+            } catch (error) {
+              stopTransition(owner);
+              throw error;
+            }
+            if (!composition.running) stopTransition(owner);
+          }, 1);
+          transitions.set(owner, entry);
+        }
+        function refresh(field?: string, previous?: ScriptData[string]) {
+          refreshScreen(field, previous);
           if (!views) return;
           const view = def.render!({ data });
           const index = views.findIndex((v) => JSON.stringify(v) === JSON.stringify(view));
@@ -278,6 +310,7 @@ export function createScriptRuntime(
       items = api;
     },
     dispose() {
+      for (const key of transitions.keys()) stopTransition(key);
       for (const key of [...tasks.keys()]) cancelOwner(key);
     },
   };

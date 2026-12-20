@@ -11,6 +11,7 @@ export const titlePacket = {
   lengthDigits: 2,
   textMarker: "r",
   progressBase: 65,
+  ratioBytes: 4,
   maxBytes: 1024,
   stayTicks: 40,
 } as const;
@@ -77,6 +78,9 @@ export function encodeHud(namespace: string, layout: HudLayout, state: HudState)
     data += p.visible.every((v) => valueOf<boolean>(v, state))
       ? titlePacket.visible
       : titlePacket.hidden;
+    // Keep the numeric payload fixed width, with a non-numeric prefix for native string slicing.
+    if (p.clip) data += "_" + (100 + Math.round(100 * (1 - p.clip.fraction)));
+    if (p.opacity !== undefined) data += "_" + (100 + Math.round(100 * p.opacity));
     if (p.kind === "text" && hasTitleTextSlot(layout, p)) {
       data += encodeText(p.prefix + String(valueOf(p.text, state)) + p.suffix);
     }

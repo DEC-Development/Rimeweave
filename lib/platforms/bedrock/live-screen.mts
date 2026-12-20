@@ -63,7 +63,9 @@ export const liveScreenSource = `
       const next=[...readItems(storage,storage.size),...readItems(personal,personal.size)];
       if(previous!==raw||!displayed.length){
         const values=raw?JSON.parse(raw):plan.display;
-        for(const update of updates)update(values.length===plan.display.length?values:plan.display);
+        const fields=(values.length===plan.display.length?values:plan.display).slice();
+        for(const node of nodes)if(node.style)fields[node.index]=fields[node.index].slice(node.style);
+        for(const update of updates)update(fields);
         previous=raw;
       }
       displayed=next;

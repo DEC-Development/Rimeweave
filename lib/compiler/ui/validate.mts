@@ -33,6 +33,11 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
     if (!hud || !/^[a-z][a-z0-9_]{0,31}$/.test(hud.id) || ids.has(hud.id))
       throw Error("Invalid or duplicate HUD id: " + hud?.id);
     ids.add(hud.id);
+    if ("read" in hud) {
+      if(c.mode!=="runtime") throw Error("definePlayerHud requires runtime mode");
+      const interval = (hud as { interval?:number }).interval ?? 2;
+      if (!Number.isInteger(interval) || interval<1) throw Error("Invalid HUD interval");
+    }
     validateAnimation(hud.animation);
     if (!anchors.has(hud.anchor)) throw Error("Invalid HUD anchor: " + hud.id);
     if (

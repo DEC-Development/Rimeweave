@@ -126,6 +126,20 @@ public final class ContainerClient {
       for(int i=0;i<decoration.size();i++){
         String value=values.get(i).getAsString();if(value.isEmpty())continue;
         JsonObject node=decoration.get(i).getAsJsonObject().deepCopy();
+        if(node.has("clip") || node.has("opacity")){
+          int styleLength=(node.has("clip")?4:0)+(node.has("opacity")?4:0);
+          if(value.length()<styleLength)return current;
+          try{
+            if(node.has("clip")){
+              node.getAsJsonObject("clip").addProperty("fraction",1-(Integer.parseInt(value.substring(1,4))-100)/100.0);
+              value=value.substring(4);
+            }
+            if(node.has("opacity")){
+              node.addProperty("opacity",(Integer.parseInt(value.substring(1,4))-100)/100.0);
+              value=value.substring(4);
+            }
+          }catch(NumberFormatException incomplete){return current;}
+        }
         switch(node.get("kind").getAsString()){
           case "text" -> node.addProperty("text",value);
           case "progress" -> {
@@ -145,7 +159,7 @@ public final class ContainerClient {
     @Override protected void renderBg(GuiGraphics graphics,float partialTick,int mouseX,int mouseY){
       int x=leftPos,y=topPos;graphics.fill(x,y,x+imageWidth,y+imageHeight,0xff29313a);graphics.renderOutline(x,y,imageWidth,imageHeight,0xff66717e);
       graphics.fill(x+4,y+16,x+imageWidth-4,y+18+menu.spec.rows()*18,0xff1d242c);
-      UiMotion.draw(graphics,frame(),x+8,y+18,UiMotion.sample(animation,start));
+      UiMotion.draw(graphics,frame(),x+8,y+18,UiMotion.sample(animation,start),start);
       for(var slot:menu.slots){int sx=x+slot.x,sy=y+slot.y;graphics.fill(sx-1,sy-1,sx+17,sy+17,0xff101820);graphics.renderOutline(sx-1,sy-1,18,18,0xff5a6875);}
     }
     @Override protected void renderLabels(GuiGraphics graphics,int mouseX,int mouseY){graphics.drawString(font,title,titleLabelX,titleLabelY,0xffe6edf3,false);graphics.drawString(font,playerInventoryTitle,inventoryLabelX,inventoryLabelY,0xffe6edf3,false);}

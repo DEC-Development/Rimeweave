@@ -1,5 +1,5 @@
 import { solidTexture } from "../../compiler/ui/png.mts";
-import { bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
+import { animatedControl, bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
 import type { ScreenPlan } from "../../compiler/ui/screen.mts";
 import type { Color } from "../../../sdk/ui/index.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -36,7 +36,11 @@ export function screenWidgets(files: Files, rp: string, namespace: string, prefi
             offset: [d.x, d.y],
           };
           return {
-            ["part_" + j]:
+            ["part_" + j]: animatedControl(
+              namespace,
+              [prefix, scope, key, j].join("_"),
+              d,
+              animations,
               d.kind === "text"
                 ? {
                     ...base,
@@ -55,6 +59,7 @@ export function screenWidgets(files: Files, rp: string, namespace: string, prefi
                     fill: true,
                     texture: d.kind === "rect" ? solid(d.color) : d.texture.replace(/\.png$/, ""),
                   },
+            ),
           };
         }),
       },

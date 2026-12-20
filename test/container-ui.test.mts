@@ -386,6 +386,10 @@ test("native container live preview uses vanilla chest geometry", async () => {
     })).json();
     const halfway = await brew(60);
     assert.equal(halfway.animatedDraw.find((n: any) => n.color === "#65e7ed").width, 72);
+    const gauge = halfway.animatedDraw.find((n: any) => n.color === "#65e7ed");
+    assert.equal(gauge.motion[0].opacity, 0);
+    assert.equal(gauge.motion[16].opacity, 0.75);
+    assert.equal(gauge.motion[32].opacity, 1);
     assert.ok(halfway.animatedDraw.some((n: any) => n.text === "60%"));
     assert.ok(halfway.foregroundDraw.some((n: any) => n.texture === "textures/item/frost_alembic.png"));
     const ready = await brew(100);

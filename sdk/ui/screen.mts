@@ -9,6 +9,7 @@ import {
   type HudNode,
   type UiAnimation,
 } from "./index.mts";
+import { Composition } from "./composition.mts";
 import { layoutHud, resolveHud, type HudDraw } from "./layout.mts";
 import {
   PatternGrid,
@@ -37,16 +38,21 @@ export type ScreenComponent =
   | { kind: "press"; pressed: HudNode }
   | { kind: "animation"; animation: UiAnimation }
   | { kind: "path"; options: PathLayout };
-export interface ScreenOptions {
+interface ScreenHeader {
   readonly id: string;
   readonly title: string;
-  readonly body: HudNode;
 }
+
+export type ScreenOptions = ScreenHeader &
+  (
+    | { render(): HudNode; readonly body?: never }
+    | { readonly body: HudNode; readonly render?: never }
+  );
 export type ScreenState = PatternState & { held: number; unlocked: boolean; failed: boolean };
 type Position = { x: number; y: number };
 type Face = { draw: HudDraw[]; animation?: UiAnimation };
 type Widget = Position & { width: number; height: number; idle: Face; pressed?: Face };
-export interface ScreenLayout extends Omit<ScreenOptions, "body"> {
+export interface ScreenLayout extends ScreenHeader {
   width: number;
   height: number;
   widgets: Widget[];
@@ -126,16 +132,20 @@ const staticHud = (root: HudNode): HudDefinition => ({
 export function screenFace(node: HudNode): Face {
   const effect = node.interaction;
   const layout = layoutHud(staticHud(node), {}, (child) => {
-    if (child.interaction && (child !== node || effect?.kind !== "animation"))
+    if (child.interaction && child.interaction.kind !== "animation")
       throw Error("Place separate controls beside a button or animation, not inside its face");
     return false;
   });
   return {
-    draw: resolveHud(layout, {}).draw.map(({ animation, ...item }) => item),
+    draw: resolveHud(layout, {}).draw.map(({ animation, ...item }) =>
+      animation && !(effect?.kind === "animation" && animation === effect.animation)
+        ? { ...item, animation }
+        : item,
+    ),
     animation: effect?.kind === "animation" ? effect.animation : undefined,
   };
 }
-function arrange({ id, title, body }: ScreenOptions) {
+function arrange({ id, title, body }: ScreenHeader & { body: HudNode }) {
   if (!/^[a-z][a-z0-9_]{0,31}$/.test(id) || !title || /[\x00-\x1f§]/.test(title))
     throw Error("Invalid screen options");
   const screen: ScreenLayout = {
@@ -181,7 +191,8 @@ function arrange({ id, title, body }: ScreenOptions) {
 export type ScreenDefinition = HudDefinition<ScreenState> & { readonly screen: ScreenLayout };
 
 export function defineScreen(options: ScreenOptions): ScreenDefinition {
-  const { screen, locations } = arrange(options);
+  const body = options.render ? new Composition().render(0, options.render) : options.body;
+  const { screen, locations } = arrange({ ...options, body });
   const { grid, widgets } = screen;
   return {
     id: options.id,
@@ -265,7 +276,7 @@ export function defineScreen(options: ScreenOptions): ScreenDefinition {
             : screen.title;
       return Stack(
         [
-          render(options.body),
+          render(body),
           At(
             0,
             screen.height + 2,

@@ -8,7 +8,8 @@ import { progressSteps } from "../../../sdk/ui/layout.mts";
 import { amountControls, bedrockContainerTitle, legacyFormCells, usesGridForm } from "./storage.mts";
 import { nativeBlockEntities } from "./version.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
-import { bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
+import { styleBytes } from "../../../sdk/ui/container.mts";
+import { clipStyle, animatedControl, bedrockUiAnimation, type JsonControl } from "./ui-animation.mts";
 
 const at = (x: number, y: number) => ({
   anchor_from: "top_left",
@@ -36,23 +37,37 @@ export function containerArea(
     return texture;
   }
   const start = form ? legacyFormCells(block)!.length : 0;
+  const decorate = (index: number, node: (typeof layout.decoration)[number] | NonNullable<typeof layout.live>["primitives"][number], control: JsonControl) =>
+    animatedControl(namespace, name + "_part_" + index, node, definitions, control);
   const decorations = form && layout.live ? layout.live.primitives.map((node, index) => {
     const size = [node.width, node.height];
+    const bytes = styleBytes(node);
+    const field = bytes ? "#rw_value" : "#form_button_text";
+    const prefix = (length: number) => "(%." + length + "s * #form_button_text)";
+    const view = (source: string, target: string) =>
+      ({ binding_type: "view", source_property_name: source, target_property_name: target });
+    const channel = (end: number) => {
+      const value = end === 4 ? prefix(4) : "(" + prefix(8) + " - " + prefix(4) + ")";
+      return "(((" + value + " - '_') - 100) * 0.01)";
+    };
     const bindings = (condition = "(not (#form_button_text = ' '))") => [
       formBinding("#form_button_text"),
-      { binding_type: "view", source_property_name: condition, target_property_name: "#visible" },
+      ...(bytes ? [view("(#form_button_text - " + prefix(bytes) + ")", field)] : []),
+      ...(node.clip ? [view(channel(4), "#clip_ratio")] : []),
+      ...(node.opacity !== undefined ? [view(channel(bytes), "#alpha")] : []),
+      view(condition, "#visible"),
     ];
     const controls: JsonControl[] = [];
     if (node.kind === "text") {
       const hex = node.color.slice(1);
       controls.push({ label: {
-        type: "label", size, text: "#form_button_text", localize: false, shadow: node.shadow,
+        type: "label", size, text: field, localize: false, shadow: node.shadow,
         text_alignment: node.align, bindings: bindings(),
         color: [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255),
         alpha: hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1,
       } });
     } else {
-      const base = { type: "image", ...at(0, 0), keep_ratio: false, fill: true };
+      const base = { type: "image", ...clipStyle(node.clip), ...at(0, 0), keep_ratio: false, fill: true };
       const texture = node.kind === "image" ? node.texture.slice(0, -4)
         : textureFor(node.kind === "progress" ? node.background : node.color);
       controls.push({ base: { ...base, size, texture, bindings: bindings() } });
@@ -61,23 +76,23 @@ export function containerArea(
           const width = Math.round(node.width * level / progressSteps);
           if (width) controls.push({ ["fill_" + level]: {
             ...base, layer: 1, size: [width, node.height], texture: textureFor(node.color),
-            bindings: bindings("(#form_button_text = '" + level + "')"),
+            bindings: bindings("(" + field + " = '" + level + "')"),
           } });
         }
       }
     }
     // Like the inventory rows, only a child of a collection owns collection_index.
-    return { ["display_" + index]: {
+    return { ["display_" + index]: decorate(index, node, {
       type: "stack_panel", orientation: "horizontal", collection_name: formCollection,
       ...at(node.x, node.y), size, layer: index + 1,
       controls: [{ value: { type: "panel", collection_index: start + index, size, controls } }],
-    } };
+    }) };
   }) : layout.decoration.map((node, index) => {
     const base = { ...at(node.x, node.y), size: [node.width, node.height], layer: index + 1 };
     if (node.kind === "text") {
       const hex = node.color.slice(1);
       return {
-        ["decoration_" + index]: {
+        ["decoration_" + index]: decorate(index, node, {
           type: "label",
           ...base,
           text: node.text,
@@ -86,7 +101,7 @@ export function containerArea(
           text_alignment: node.align,
           color: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255),
           alpha: hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1,
-        },
+        }),
       };
     }
     let texture: string;
@@ -95,7 +110,7 @@ export function containerArea(
       texture = textureFor(node.color);
     }
     return {
-      ["decoration_" + index]: { type: "image", ...base, texture, keep_ratio: false, fill: true },
+      ["decoration_" + index]: decorate(index, node, { type: "image", ...base, texture, keep_ratio: false, fill: true }),
     };
   });
   const slots = form ? [] : layout.slots.map((slot) => ({

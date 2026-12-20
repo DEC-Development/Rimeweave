@@ -75,7 +75,7 @@ export const system = {
   clearRun(handle) { nativeSystem.clearRun(handle); }
 };
 export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},system,{
-  refresh:true,players:()=>nativeWorld.getAllPlayers(),
+  refresh:true,players:()=>nativeWorld.getAllPlayers(),livePlayers:()=>world.getPlayers(),
   ${screens ? "open(id,screen){nativeSystem.run(()=>openScreen(nativeWorld.getAllPlayers().find(player=>player.id===id),screen));}," : ""}
   send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:${titlePacket.stayTicks},fadeOutDuration:0});}
 });

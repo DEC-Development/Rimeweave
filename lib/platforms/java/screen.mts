@@ -120,7 +120,7 @@ export function clientScreen(namespace: string, plans: ScreenPlan[]) {
         JsonObject widget=el.getAsJsonObject();
         JsonObject face=widget.getAsJsonObject(held==widget?"pressed":"idle");
         UiMotion.draw(g,face.getAsJsonArray("draw"),left()+number(widget,"x"),top()+number(widget,"y"),
-          UiMotion.sample(face.getAsJsonObject("animation"),held==widget?pressedAt:openedAt));
+          UiMotion.sample(face.getAsJsonObject("animation"),held==widget?pressedAt:openedAt),held==widget?pressedAt:openedAt);
       }
       for(int i=1;i<path.size();i++){
         JsonObject line=edge(path.get(i-1),path.get(i));
@@ -133,7 +133,7 @@ export function clientScreen(namespace: string, plans: ScreenPlan[]) {
         JsonObject dot=plan.getAsJsonArray("dots").get(id-1).getAsJsonObject();
         JsonObject face=dot.getAsJsonObject(active?"selected":"idle");
         UiMotion.draw(g,face.getAsJsonArray("draw"),left()+number(p,"x")-number(face,"width")/2,
-          top()+number(p,"y")-number(face,"height")/2,UiMotion.sample(face.getAsJsonObject("animation"),active?selectedAt[id]:openedAt));
+          top()+number(p,"y")-number(face,"height")/2,UiMotion.sample(face.getAsJsonObject("animation"),active?selectedAt[id]:openedAt),active?selectedAt[id]:openedAt);
       }
 
     }

@@ -1,3 +1,5 @@
+import type { Player } from "../runtime.d.mts";
+export { animate, type Transition, component, key, remember, onChange, rememberAnimation, animateAsState, tween, Clip, Opacity, type Tween, type Easing, type ClipEdge } from "./composition.mts";
 import type { HudPointerEvent } from "./pointer.mts";
 export { createLookPointer, tracePoints, type HudPoint, type HudPointerEvent } from "./pointer.mts";
 export { defineScreen, DragPath, Pressable, Animated, type ScreenDefinition, type ScreenOptions, type ScreenState, type PatternDot, type DotState, type DragPathOptions } from "./screen.mts";
@@ -28,6 +30,8 @@ export interface HudStyle<S extends HudState> {
   readonly width: number;
   readonly height: number;
   readonly visible?: Value<S, boolean>;
+  readonly opacity?: number;
+  readonly clip?: import("./composition.mts").ClipRegion;
   readonly interaction?: import("./screen.mts").ScreenComponent;
 }
 export type HudNode<S extends HudState = HudState> = HudStyle<S> &
@@ -89,7 +93,21 @@ type Widen<T> = T extends string
           ? { [K in keyof T]: Widen<T[K]> }
           : T;
 export type HudPatch<S extends HudState> = { [K in keyof S]?: Widen<S[K]> };
+export interface PlayerHud {
+  readonly id: string;
+  readonly anchor: Anchor;
+  readonly offset?: readonly [number, number];
+  readonly interval?: number;
+  readonly preview?: Readonly<Record<string, number | string | boolean>>;
+  readonly render: (player: Player) => HudNode;
+}
+
+/** The project compiler lifts gameplay reads into a player-specific state provider. */
+export function definePlayerHud(definition: PlayerHud): PlayerHud {
+  return definition;
+}
 export interface HudAPI {
+  mount(hud: PlayerHud): () => void;
   open(player: { readonly id: string }, screen: import("./screen.mts").ScreenDefinition): void;
   show<S extends HudState>(
     player: { readonly id: string },

@@ -112,7 +112,8 @@ test("Bedrock generated HUD injects native title bindings and real bundled TS se
   const files = unzipSync(readFileSync(artifact));
   const ui = JSON.parse(strFromU8(files["winter_hud_RP/ui/hud_screen.json"]));
   assert.equal(ui.namespace, "hud");
-  assert.deepEqual(Object.keys(ui).sort(), ["hud_title_text", "namespace", "root_panel"]);
+  assert.deepEqual(Object.keys(ui).sort(), ["hud_title_text", "namespace", "root_panel", "rw_winter_hud_expedition_part_5_alpha"]);
+  assert.equal(ui.rw_winter_hud_expedition_part_5_alpha.duration, 0.3);
   assert.equal(ui.root_panel.modifications[0].operation, "insert_front");
   assert.equal(ui.hud_title_text.modifications[0].array_name, "bindings");
   const defs = JSON.parse(strFromU8(files["winter_hud_RP/ui/_ui_defs.json"]));
@@ -233,7 +234,11 @@ test("Preview discovers a HUD even outside the game entry, hot compiles changes 
   );
   writeFileSync(join(project, "src", "main.mts"), "export {};\n");
   const path = join(project, "src", "standalone.mts");
-  const source = readFileSync(join(root, "src", "overlay.mts"), "utf8");
+  const source = readFileSync(join(root, "src", "overlay.mts"), "utf8")
+    .replace("../../shared/reveal.mts", "../reveal.mts");
+  const sharedPath = join(project, "reveal.mts");
+  const shared = readFileSync(resolve("examples/shared/reveal.mts"), "utf8");
+  writeFileSync(sharedPath, shared);
   writeFileSync(path, source);
   writeFileSync(
     join(project, "src", "component.mts"),
@@ -272,6 +277,13 @@ test("Preview discovers a HUD even outside the game entry, hot compiles changes 
         (n: { kind: string; text?: string }) => n.kind === "text" && n.text === "LOW ENERGY",
       ),
     );
+    writeFileSync(sharedPath, shared.replace("duration = 6", "duration = 11"));
+    await until(s => s.revision > first.revision && !s.error);
+    const changed = await (await fetch(service.url + "/api/frame", {
+      method: "POST",
+      body: JSON.stringify({ id: "expedition", state: {} }),
+    })).json();
+    assert.ok(changed.draw.some((n: { animation?: { duration: number } }) => n.animation?.duration === 11));
     writeFileSync(path, source.replace("energy: 72", "energy: 32"));
     const next = await until(
       (s) =>

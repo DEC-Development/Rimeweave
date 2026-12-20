@@ -8,6 +8,7 @@ import { previewFunctions, uiModule } from "../../project/preview-syntax.mts";
 import { compileScreens, screenTextures } from "../../compiler/ui/screen.mts";
 import { validateHuds } from "../../compiler/ui/validate.mts";
 import { config } from "../../project/config.mts";
+import { Composition } from "../../../sdk/ui/composition.mts";
 import { animationFrame, type HudDefinition, type HudPointerEvent, type HudState } from "../../../sdk/ui/index.mts";
 import {
   applyHudPointer,
@@ -21,7 +22,7 @@ import {
 import { encodeHud } from "../../../sdk/ui/title-packet.mts";
 import { compileContainerPreviews, type ContainerPreview } from "./container-preview.mts";
 
-export async function compileHudPreviews(root: string): Promise<HudDefinition[]> {
+export async function compileHudPreviews(root: string, inputs?: Set<string>): Promise<HudDefinition[]> {
   const c = config(root),
     result = new Map<string, HudDefinition>();
   const files: string[] = [];
@@ -58,7 +59,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
         for (const item of bindings.elements) {
           const name = (item.propertyName ?? item.name).text;
           if (name === "Preview") direct.add(item.name.text);
-          if (name === "defineScreen") screenImports.add(item.name.text);
+          if (name === "defineScreen" || name === "definePlayerHud") screenImports.add(item.name.text);
           if (name === "defineHud") hudImports.add(item.name.text);
         }
     }
@@ -72,7 +73,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
         const callee = node.expression;
         const screenCall = ts.isIdentifier(callee) ? screenImports.has(callee.text)
           : ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) &&
-            namespaces.has(callee.expression.text) && callee.name.text === "defineScreen";
+            namespaces.has(callee.expression.text) && ["defineScreen","definePlayerHud"].includes(callee.name.text);
         if (screenCall) {
           const id = node.arguments[0].properties.find(p => ts.isPropertyAssignment(p) && p.name.getText(source) === "id");
           if (id && ts.isPropertyAssignment(id) && ts.isStringLiteral(id.initializer)) ids.push(id.initializer.text);
@@ -191,7 +192,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
         `\nimport {defineHud as __rw_define_preview} from ${JSON.stringify(uiModule)};\n` +
         standalone.join("\n")
       : undefined;
-    const declared = await discoverDeclarations({ ...c, entry: path }, previewSource);
+    const declared = await discoverDeclarations({ ...c, entry: path }, previewSource, inputs);
     for (const id of ids) {
       const hud = declared.huds.find((h) => h.id === id);
       if (!hud) throw Error("@Preview does not resolve to a HUD: " + id);
@@ -220,6 +221,10 @@ export async function startHudPreview(
     revision = 0,
     busy = false,
     pending = false;
+  // Keep independent clocks and remembered component state for each preview tab.
+  const sessions = new Map<string,{id:string; composition:Composition; tick:number}>();
+  let shared = new Set<string>();
+  let watcher: ReturnType<typeof watch> | undefined;
   async function compile() {
     if (busy) {
       pending = true;
@@ -229,23 +234,33 @@ export async function startHudPreview(
     do {
       pending = false;
       try {
+        const inputs = new Set<string>();
         const [nextHuds, nextContainers] = await Promise.all([
-          compileHudPreviews(root),
-          compileContainerPreviews(config(root), !!vanillaRoot),
+          compileHudPreviews(root, inputs),
+          compileContainerPreviews(config(root), !!vanillaRoot, inputs),
         ]);
         generated=screenTextures(compileScreens(nextHuds));
+        // Imported components may live outside this example's src directory.
+        const next = new Set([...inputs].filter(path => {
+          const rel = relative(join(root, "src"), path);
+          return rel.startsWith("..") || isAbsolute(rel);
+        }));
+        for (const path of next) if (!shared.has(path)) watcher?.add(path);
+        for (const path of shared) if (!next.has(path)) watcher?.unwatch(path);
+        shared = next;
         previews = nextHuds;
         containers = nextContainers;
         error = "";
       } catch (e) {
         error = String(e);
       }
+      sessions.clear();
       revision++;
     } while (pending);
     busy = false;
   }
   await compile();
-  const watcher = watch([join(root, "src"), join(root, "assets"), join(root, "rimeweave.json")], {
+  watcher = watch([...shared, join(root, "src"), join(root, "assets"), join(root, "rimeweave.json")], {
     ignoreInitial: true,
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -297,26 +312,38 @@ export async function startHudPreview(
           data += chunk;
           if (data.length > 65536) throw Error("Request too large");
         }
-        const { id, state, events = [] } = JSON.parse(data) as {
-          id: string; state: HudState; events?: HudPointerEvent[];
+        const { id, state, events = [], session, tick=0 } = JSON.parse(data) as {
+          id: string; state: HudState; events?: HudPointerEvent[]; session?:string; tick?:number;
         };
         if (!Array.isArray(events) || events.length > 32) throw Error("Invalid pointer batch");
+        let clock;
+        if(session!==undefined){
+          if(typeof session!=="string"||session.length>80||!Number.isSafeInteger(tick)||tick<0)throw Error("Invalid preview clock");
+          clock=sessions.get(session);
+          if(!clock||clock.id!==id||clock.tick>tick){
+            if(sessions.size>=32)sessions.delete(sessions.keys().next().value!);
+            clock={id,composition:new Composition(),tick};
+            sessions.set(session,clock);
+          }
+          clock.tick=tick;
+        }
         const container = containers.find((value) => value.id === id);
         if (container) {
-          json(previewMotion({ ...container.frame, animatedDraw: container.render(state ?? {}) }));
+          const animatedDraw = container.render(state ?? {}, clock?.composition, tick);
+          json(previewMotion({ ...container.frame, animatedDraw, running: clock?.composition.running }));
           return;
         }
         const hud = previews.find((h) => h.id === id);
         if (!hud) throw Error("Preview not found");
         let merged = mergeHudState(hud, hud.state, state);
         for (const event of events) merged = applyHudPointer(hud, merged, event);
-        const layout = layoutHud(hud, merged);
+        const layout = layoutHud(hud, merged, undefined, clock?.composition, tick);
         if (hud.render) assertHudGeometry(layout, hudGeometrySignature(layoutHud(hud)));
         const c = config(root);
         if (!hud.screen && c.targets.some((t) => t === "bedrock" || t === "netease"))
           encodeHud(c.id, layout, merged);
         const frame = previewMotion(resolveHud(layout, merged));
-        json(events.length ? { ...frame, state: merged } : frame);
+        json({...frame,...(events.length?{state:merged}:{}),...(clock?.composition.running?{running:true}:{})});
         return;
       }
       if (req.method === "GET" && url.pathname === "/asset") {
@@ -366,14 +393,14 @@ export async function startHudPreview(
     url: "http://127.0.0.1:" + address.port,
     async close() {
       clearTimeout(timer);
-      await watcher.close();
+      await watcher?.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
 }
 
-function previewMotion<T extends HudFrame>(frame: T) {
-  for (const node of frame.draw) {
+function previewMotion<T extends HudFrame & { animatedDraw?: HudFrame["draw"] }>(frame: T) {
+  for (const node of [...frame.draw, ...(frame.animatedDraw ?? [])]) {
     if (node.animation) Object.assign(node,{motion:samplesFor(node.animation)});
   }
   const animation = frame.animation;
@@ -432,6 +459,11 @@ function drawElements(parent, draw, x, y) {
     const el = document.createElement('div');
     el.className = 'element';
     Object.assign(el.style, {left:x+n.x+'px', top:y+n.y+'px', width:n.width+'px', height:n.height+'px'});
+    if (n.opacity !== undefined) el.style.opacity=String(n.opacity);
+    if (n.clip) {
+      const cut = (1-n.clip.fraction)*100+'%';
+      el.style.clipPath='inset('+({ left:'0 '+cut+' 0 0', right:'0 0 0 '+cut, bottom:cut+' 0 0 0', top:'0 0 '+cut+' 0' })[n.clip.from]+')';
+    }
     if (n.kind === 'rect') el.style.background = n.color;
     else if (n.kind === 'image') {
       const url = (n.vanilla?'/vanilla-asset':'/asset')+'?path='+encodeURIComponent(n.texture)+'&rev='+revision;
@@ -454,8 +486,8 @@ function drawElements(parent, draw, x, y) {
     }
     parent.append(el);
     if(n.motion){
-      el.dataset.track=JSON.stringify([n.x,n.y,n.kind,n.animation,n.text,n.texture]);
-      const effect=el.animate(n.motion.map(p=>({opacity:p.opacity,transform:'translate('+p.offset[0]+'px,'+p.offset[1]+'px)'})),
+      el.dataset.track=JSON.stringify([n.x,n.y,n.kind,n.animation,n.texture,n.color]);
+      const effect=el.animate(n.motion.map(p=>({opacity:p.opacity*(n.opacity??1),transform:'translate('+p.offset[0]+'px,'+p.offset[1]+'px)'})),
         {duration:n.animation.duration*50,iterations:n.animation.repeat==='loop'?Infinity:1,fill:'both'});
       effect.currentTime=running.get(el.dataset.track)??0;
     }
@@ -524,14 +556,19 @@ canvas.onlostpointercapture = canvas.onpointercancel = e => {
 };
 window.addEventListener('blur',cancelDrag);
 window.addEventListener('keydown',e=>{if(e.key==='Escape') cancelDrag()});
+let session, epoch, nextTick;
 async function draw(events=[]) {
+  clearTimeout(nextTick);
+  if(!motionKey){session=Math.random().toString(36).slice(2);epoch=performance.now();}
+  const tick=Math.floor((performance.now()-epoch)/50);
   const token = ++serial;
   if (!select.value) {nodes.replaceChildren();motionKey='';return;}
   try {
-    const response = await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch,events})});
+    const response = await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch,events,session,tick})});
     const frame = await response.json();
     if (token !== serial) return;
     if (!response.ok) {err.textContent=frame.error;return;}
+    if(frame.running)nextTick=setTimeout(()=>draw(),Math.max(1,epoch+(tick+1)*50-performance.now()));
     if (frame.state) {
       patch = frame.state;
       if (!fields.contains(document.activeElement)) inputs();
