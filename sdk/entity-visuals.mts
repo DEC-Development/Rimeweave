@@ -150,6 +150,7 @@ export interface EntityRendering {
 }
 
 export interface EntityClientDefinition {
+  readonly properties?: readonly import("./visual-property.mts").VisualProperty[];
   /** Two-tone spawn egg on Bedrock and NetEase. Colors are #RRGGBB. */
   readonly spawnEgg?: { readonly base: `#${string}`; readonly spots: `#${string}` };
   /** Bones whose animated model cubes are available through entity.model on the server. */

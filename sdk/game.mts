@@ -17,14 +17,16 @@ export const vec = {
   dot(a: Vector3, b: Vector3): number { return a.x*b.x + a.y*b.y + a.z*b.z; },
 };
 
-export type DimensionId = "overworld" | "nether" | "end";
+export type DimensionId = "overworld" | "nether" | "end" | `${string}:${string}`;
 /** Normalize native names once, at the SDK boundary. */
 export function canonicalDimension(id: string): DimensionId {
   switch(id){
     case "minecraft:overworld": case "overworld": return "overworld";
     case "minecraft:nether": case "nether": return "nether";
     case "minecraft:the_end": case "minecraft:end": case "the_end": case "end": return "end";
-    default: throw Error("Unsupported dimension: "+id);
+    default:
+      if (/^(?!minecraft:)[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)) return id as DimensionId;
+      throw Error("Unsupported dimension: "+id);
   }
 }
 export type DataValue = null | boolean | number | string | readonly DataValue[] | { readonly [key: string]: DataValue };
@@ -119,6 +121,7 @@ export interface Rotation {
 }
 
 export interface EntityAccess {
+  readonly visuals: import("./visual-property.mts").EntityVisuals;
   readonly model?: import("./entity-model.mts").EntityModel;
   readonly motion: {
     capture(): import("./spatial.mts").MotionSnapshot;

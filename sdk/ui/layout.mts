@@ -1,7 +1,7 @@
-import type { HudDefinition, HudNode, HudState, HudValue, Value, Anchor, Color } from "./index.mts";
+import type { HudDefinition, HudNode, HudState, HudValue, Value, Anchor, Color, HudPointerEvent } from "./index.mts";
 import type { UiAnimation } from "./animation.mts";
 export const progressSteps = 20;
-type Rect = { x: number; y: number; width: number; height: number };
+type Rect = { x: number; y: number; width: number; height: number; animation?:UiAnimation };
 type Visibility = readonly Value<HudState, boolean>[];
 export type HudPrimitive = Rect & { visible: Visibility } & (
     | { kind: "rect"; color: Color }
@@ -72,12 +72,15 @@ export function materializeHud(
 export function layoutHud(
   definition: HudDefinition,
   state: HudState = definition.state,
+  collect?: (node: HudNode, x: number, y: number) => boolean,
 ): HudLayout {
   const root = materializeHud(definition, state);
   const primitives: HudPrimitive[] = [];
-  function visit(node: HudNode, x: number, y: number, inherited: Visibility) {
+  function visit(node: HudNode, x: number, y: number, inherited: Visibility, parentAnimation?:UiAnimation) {
+    if (collect?.(node, x, y)) return;
     const visible = node.visible === undefined ? inherited : [...inherited, node.visible];
-    const bounds = { x, y, width: node.width, height: node.height, visible };
+    const animation = node.interaction?.kind === 'animation' ? node.interaction.animation : parentAnimation;
+    const bounds = { x, y, width: node.width, height: node.height, visible, ...(animation ? { animation } : {}) };
     switch (node.kind) {
       case "row":
       case "column":
@@ -88,7 +91,7 @@ export function layoutHud(
         let cx = x + pad + (node.offset?.[0] ?? 0),
           cy = y + pad + (node.offset?.[1] ?? 0);
         for (const child of node.children) {
-          visit(child, cx, cy, visible);
+          visit(child, cx, cy, visible, animation);
           if (node.kind === "row") cx += child.width + gap;
           if (node.kind === "column") cy += child.height + gap;
         }
@@ -170,12 +173,20 @@ export function mergeHudState(
 function structuredCloneState<T extends HudState>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
+export function applyHudPointer(def: HudDefinition, state: HudState, event: HudPointerEvent) {
+  if (!def.onPointer) throw Error("HUD has no pointer handler: " + def.id);
+  if (!event || (event.type !== "cancel" &&
+      (!["down", "move", "up"].includes(event.type) || !Number.isFinite(event.x) || !Number.isFinite(event.y))))
+    throw Error("Invalid HUD pointer event");
+  const next = def.onPointer(Object.freeze(structuredCloneState(state)), event);
+  return mergeHudState(def, state, next);
+}
 export function resolveHud(layout: HudLayout, state: HudState): HudFrame {
   const draw: HudDraw[] = [];
   for (const primitive of layout.primitives) {
     if (!primitive.visible.every((v) => valueOf<boolean>(v, state))) continue;
     const { x, y, width, height } = primitive,
-      bounds = { x, y, width, height };
+      bounds = { x, y, width, height, ...(primitive.animation ? { animation:primitive.animation } : {}) };
     switch (primitive.kind) {
       case "text":
         draw.push({

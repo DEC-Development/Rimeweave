@@ -15,10 +15,12 @@
     "./particles": "./sdk/particles.mts",
     "./block": "./sdk/block.mts",
     "./item": "./sdk/item.mts",
+    "./worldgen": "./sdk/worldgen.mts",
     "./creative": "./sdk/creative.mts",
     "./recipe": "./sdk/recipe.mts",
     "./loot": "./sdk/loot.mts",
     "./multiblock": "./sdk/multiblock.mts",
+    "./render": "./sdk/render.mts",
     "./spatial": "./sdk/spatial.mts",
     "./timeline": "./sdk/timeline.mts",
     "./combat": "./sdk/combat.mts",
@@ -54,7 +56,7 @@
   "scripts": {
     "build": "node lib/cli.mts build --project examples/rules",
     "dev": "node lib/cli.mts watch --project examples/rules",
-    "check": "tsc && tsc -p examples/block-machinery && tsc -p examples/blocks-items && tsc -p examples/compiler-backend && tsc -p examples/container-ui && tsc -p examples/creative && tsc -p examples/custom-entity && tsc -p examples/dungeon && tsc -p examples/entity-visuals && tsc -p examples/hud && tsc -p examples/items && tsc -p examples/lanternwake && tsc -p examples/particles && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/status && node lib/cli.mts check --project examples/ui-data && tsc -p examples/winter-crossbows && tsc -p examples/workshop && tsc -p examples/workshop-data",
+    "check": "tsc && tsc -p examples/block-machinery && tsc -p examples/blocks-items && tsc -p docs/compiler-backend && tsc -p examples/container-ui && tsc -p examples/creative && tsc -p examples/worldgen && tsc -p examples/custom-entity && tsc -p examples/dungeon && tsc -p examples/entity-visuals && tsc -p examples/hud && tsc -p examples/hud-gestures && tsc -p examples/items && tsc -p examples/lanternwake && tsc -p examples/particles && tsc -p examples/render && tsc -p examples/rules && tsc -p examples/runtime && tsc -p examples/status && node lib/cli.mts check --project examples/ui-data && tsc -p examples/winter-crossbows && tsc -p examples/workshop && tsc -p examples/workshop-data",
     "test": "npm run check && node --test test/*.test.mts",
     "preview": "node lib/cli.mts preview --project examples/rules",
     "test:plugins": "npm run plugins && node tools/test-agents.mjs",
@@ -72,6 +74,7 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@minecraft/server": "2.8.0",
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.100.0",
     "@vscode/vsce": "^3.9.2",

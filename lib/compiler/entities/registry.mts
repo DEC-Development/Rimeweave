@@ -92,6 +92,15 @@ function validateEntities(c: Config, definitions: EntityPlan[]): EntityPlan[] {
             !/^controller\.render\.[a-z0-9_.-]+$/.test(d.client.renderController)))
       )
         throw Error("Invalid client asset references for " + d.id);
+      const properties = d.client.properties ?? [];
+      if (properties.length && c.mode !== "runtime") throw Error("Viewer visuals require runtime mode");
+      const keys = new Set<string>();
+      for (const property of properties) {
+        if (typeof property !== "function" || !/^[a-z][a-z0-9_]{0,39}$/.test(property.key))
+          throw Error("Expected surface.property on " + d.id);
+        if (keys.has(property.key)) throw Error("Duplicate visual property: " + property.key);
+        keys.add(property.key);
+      }
       const egg = d.client.spawnEgg;
       if (egg !== undefined) {
         if (d.spawnable === false) throw Error("Spawn egg on non-spawnable entity: " + d.id);

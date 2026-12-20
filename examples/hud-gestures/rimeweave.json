@@ -1,0 +1,9 @@
+{
+  "id": "rune_lock",
+  "name": "Rune Lock",
+  "version": "1.0.5",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "minecraft": { "bedrock": "1.26.32" },
+  "targets": ["bedrock", "fabric", "neoforge", "netease"]
+}

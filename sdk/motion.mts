@@ -22,7 +22,24 @@ export interface MotionCue {
   readonly effect: AnimationEffect;
 }
 
+/** Target offset from the upper pivot in the parent frame, measured in model pixels. */
+export interface IKTarget {
+  readonly down: VisualNumber;
+  readonly forward: VisualNumber;
+  readonly bend?: "forward" | "backward";
+  readonly weight?: VisualNumber;
+  /** Counter-rotate the tip to keep its original orientation. */
+  readonly keepLevel?: boolean;
+}
+
+export interface IKChain extends IKTarget {
+  readonly upper: string;
+  readonly lower: string;
+  readonly tip: string;
+}
+
 export interface MotionClip {
+  readonly chains?: readonly IKChain[];
   readonly duration: number;
   readonly repeat: "once" | "loop" | "hold";
   readonly tracks: readonly BoneMotion[];
@@ -97,10 +114,16 @@ export const motion = {
   soundAt(tick: number, sound: string, locator?: string): MotionCue {
     return { tick, effect: { sound, locator } };
   },
-  clip(duration: number, ...steps: (BoneMotion | MotionCue)[]): MotionClip {
+  /** Solve a two-link limb whose rest pose points down (-Y), with forward along -Z. */
+  ik(upper: string, lower: string, tip: string, target: IKTarget): IKChain {
+    return { ...target, upper, lower, tip };
+  },
+  clip(duration: number, ...steps: (BoneMotion | MotionCue | IKChain)[]): MotionClip {
+    const chains = steps.filter((step): step is IKChain => "upper" in step);
     return {
       duration,
       repeat: "once",
+      ...(chains.length ? { chains } : {}),
       tracks: steps.filter((step): step is BoneMotion => "bone" in step),
       cues: steps.filter((step): step is MotionCue => "effect" in step),
     };

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createGameAccess } from "../sdk/game-runtime.mts";
 import { vec } from "../sdk/game.mts";
+import { updateGuide } from "../examples/entity-visuals/src/guide.mts";
 import { createGameEvents } from "../sdk/event-runtime.mts";
 import { build } from "../lib/build/build.mts";
 import { readFileSync } from "node:fs";
@@ -43,6 +44,29 @@ test("shared game handles use native identity, query, inventory and persistent s
   player.dimension.setBlock(player.position,"winter:test",{growth:1});
   assert.throws(()=>player.damage(NaN),/finite/);
   assert.ok(calls.includes("entity.damage"));
+});
+
+test("Sentinel guide follows players into another pack's dimension and back",()=>{
+  const rays:string[]=[];
+  let dimension="minecraft:overworld";
+  const access=createGameAccess((op,args)=>{
+    switch(op){
+      case "entity.find":return {id:"1",typeId:"minecraft:player",name:"Alex"};
+      case "entity.snapshot":return {dimension,viewDirection:vec.of(1,0,0),alive:true};
+      case "entity.eye":return vec.of(0,65,0);
+      case "dimension.raycastBlock":
+      case "dimension.raycastEntities":
+        assert.equal(args.distance,10);
+        rays.push(String(args.dimension));
+        return op==="dimension.raycastBlock"?null:[];
+      default:throw Error(op);
+    }
+  },identity=>({...identity,state:undefined,triggerEvent(){}}));
+  const player=access.getPlayer("1")!;
+  for(dimension of ["minecraft:overworld","winter_realms:winter","minecraft:overworld"]){
+    updateGuide([player]);
+  }
+  assert.deepEqual(rays,["overworld","overworld","winter_realms:winter","winter_realms:winter","overworld","overworld"]);
 });
 
 test("damage hook cancellation remains synchronous",()=>{

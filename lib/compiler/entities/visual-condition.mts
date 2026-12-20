@@ -5,6 +5,7 @@ import type {
   VisualNumber,
   EntityMaterial,
 } from "../../../sdk/entity-visuals.mts";
+import type { VisualProperty } from "../../../sdk/visual-property.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
@@ -12,6 +13,7 @@ import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 type Field = keyof AnimationContext;
 type Value = number | boolean | string | undefined;
 type Expr =
+  | { property: VisualProperty }
   | { field: Field }
   | { value: Value }
   | { not: Expr }
@@ -67,6 +69,7 @@ const operators: Record<number, string> = {
 const equality = new Set(["==", "!="]),
   comparison = new Set(["<", ">", "<=", ">="]);
 function expressionType(expression: Expr): "boolean" | "number" | "behavior" {
+  if ("property" in expression) return typeof expression.property.initial === "boolean" ? "boolean" : "number";
   if ("field" in expression) return fields[expression.field];
   if ("value" in expression)
     return typeof expression.value === "number"
@@ -79,11 +82,17 @@ function expressionType(expression: Expr): "boolean" | "number" | "behavior" {
   if ("condition" in expression) return expressionType(expression.yes);
   return ["&&", "||", ...equality, ...comparison].includes(expression.op) ? "boolean" : "number";
 }
+function isVisualProperty(value: unknown): value is VisualProperty {
+  return typeof value === "function" && "key" in value && "initial" in value;
+}
+
 export function parseVisualPredicate(
   predicate: AnimationPredicate | ((state: AnimationContext) => number),
   resolveConstant?: (name: string) => unknown,
   expected: "boolean" | "number" = "boolean",
+  inputs?: ReadonlyMap<string, Expr>,
 ): Expr {
+  if (isVisualProperty(predicate)) return { property: predicate };
   if ("$action" in predicate && typeof predicate.$action === "string")
     return { op: "==", left: { field: "behavior" }, right: { value: predicate.$action } };
   const source = ts.createSourceFile(
@@ -126,6 +135,8 @@ export function parseVisualPredicate(
   const locals=new Map<string,Expr>();
   function lower(node: ts.Expression): Expr {
     if (ts.isParenthesizedExpression(node)) return lower(node.expression);
+    if (inputs && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+        node.expression.text === objectName) return inputs.get(node.name.text) ?? fail(node);
     if (ts.isNumericLiteral(node)) {
       const value = Number(node.text);
       if (!Number.isFinite(value)) return fail(node);
@@ -196,6 +207,11 @@ export function parseVisualPredicate(
         return args.reduce((left,right)=>({call:name,args:[left,right]}));
       if (arity[name] !== node.arguments.length) return fail(node);
       return { call: name, args };
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.arguments.length === 1
+      && ts.isIdentifier(node.arguments[0]) && node.arguments[0].text === objectName) {
+      const property = resolveConstant?.(node.expression.text);
+      if (isVisualProperty(property)) return { property };
     }
     if (ts.isConditionalExpression(node)) {
       const condition = lower(node.condition),
@@ -289,6 +305,7 @@ export function normalizeVisualPredicates(
       if (typeof predicate !== "function")
         throw Error("Animation condition must be a TS predicate");
       if ("$actionChannel" in predicate && predicate.$actionChannel !== "main") return;
+      if (isVisualProperty(predicate)) return;
       Object.defineProperty(predicate, "$visualExpression", {
         value: parseVisualPredicate(predicate, resolveConstant),
         configurable: true,
@@ -296,7 +313,7 @@ export function normalizeVisualPredicates(
     }
   }
   function numeric(value: VisualNumber | undefined) {
-    if (typeof value === "function")
+    if (typeof value === "function" && !isVisualProperty(value))
       Object.defineProperty(value, "$visualExpression", {
         value: parseVisualPredicate(value, resolveConstant, "number"),
         configurable: true,
@@ -308,8 +325,14 @@ export function normalizeVisualPredicates(
       numeric(value);
   }
   for (const value of Object.values(entity.client?.parameters ?? {})) numeric(value);
-  for (const clip of Object.values(entity.client?.clips ?? {}))
+  for (const clip of Object.values(entity.client?.clips ?? {})) {
+    for (const chain of clip.chains ?? []) {
+      numeric(chain.forward);
+      numeric(chain.down);
+      numeric(chain.weight);
+    }
     for (const track of clip.tracks) for (const key of track.keys) for (const value of [...key.value,...(key.before??[])]) numeric(value);
+  }
   const poses = [
     ...Object.values(entity.stateMachine?.states ?? {}).map((state) => state.animation),
     ...Object.values(entity.parallelActions ?? {}).map(action => action.state.animation),
@@ -335,6 +358,79 @@ export function normalizeVisualPredicates(
     compileMaterial(layer.material);
     for (const variant of layer.variants ?? []) compile(variant.when);
   }
+}
+
+/** Inline existing animation inputs into a compiler-owned formula. Fold static poses for server rigs. */
+export function visualFormula<K extends string>(
+  inputs: Record<K, VisualNumber>,
+  formula: (values: Record<K, number>) => number,
+): VisualNumber {
+  const expressions = new Map<string, Expr>();
+  let constant = true;
+  for (const key of Object.keys(inputs) as K[]) {
+    const input = inputs[key];
+    if (typeof input === "number") {
+      if (!Number.isFinite(input)) throw Error("Invalid visual input: " + key);
+      expressions.set(key, { value: input });
+    } else {
+      if (typeof input !== "function") throw Error("Missing visual input: " + key);
+      constant = false;
+      expressions.set(key, (input as CachedPredicate).$visualExpression ?? parseVisualPredicate(input, undefined, "number"));
+    }
+  }
+  if (constant) return formula(inputs as Record<K, number>);
+  const expression = parseVisualPredicate(formula as unknown as (state: AnimationContext) => number,
+    undefined, "number", expressions);
+  return Object.assign((state: AnimationContext) => {
+    const values = {} as Record<K, number>;
+    for (const key of Object.keys(inputs) as K[]) {
+      const input = inputs[key];
+      values[key] = typeof input === "number" ? input : input(state);
+    }
+    return formula(values);
+  }, { $visualExpression: expression });
+}
+
+/** Server hit tests may depend on the shared clip clock, never on a viewer's state. */
+export function clockSampler(value: VisualNumber): (elapsed: number) => number {
+  if (typeof value === "number") return () => value;
+  const expression = (value as CachedPredicate).$visualExpression ?? parseVisualPredicate(value, undefined, "number");
+  function compile(node: Expr): (t: number) => number {
+    if ("value" in node && typeof node.value === "number") {
+      const n = node.value;
+      return () => n;
+    }
+    if ("field" in node && node.field === "elapsed") return t => t;
+    if ("call" in node) {
+      const fn = Math[node.call as keyof Math] as (...args: number[]) => number;
+      const args = node.args.map(compile);
+      return t => fn(...args.map(arg => arg(t)));
+    }
+    if ("condition" in node) {
+      const condition = compile(node.condition), yes = compile(node.yes), no = compile(node.no);
+      return t => condition(t) ? yes(t) : no(t);
+    }
+    if ("op" in node) {
+      const a = compile(node.left), b = compile(node.right);
+      switch (node.op) {
+        case "+": return t => a(t) + b(t);
+        case "-": return t => a(t) - b(t);
+        case "*": return t => a(t) * b(t);
+        case "/": return t => a(t) / b(t);
+        case "%": return t => a(t) % b(t);
+        case "==": return t => Number(a(t) === b(t));
+        case "!=": return t => Number(a(t) !== b(t));
+        case "&&": return t => a(t) && b(t);
+        case "||": return t => a(t) || b(t);
+        case "<": return t => Number(a(t) < b(t));
+        case ">": return t => Number(a(t) > b(t));
+        case "<=": return t => Number(a(t) <= b(t));
+        case ">=": return t => Number(a(t) >= b(t));
+      }
+    }
+    throw Error("Model hitboxes only support constants and elapsed clip time");
+  }
+  return compile(expression);
 }
 
 /** The same checked condition lowers to native Molang or Java. No JS runs on clients. */
@@ -450,6 +546,14 @@ function emitVisualExpression(
         targetYaw: "query.target_y_rotation",
       };
   function emit(node: Expr): string {
+    if ("property" in node) {
+      const { key, initial } = node.property;
+      if (!entity.client?.properties?.includes(node.property))
+        throw Error("Undeclared visual property for " + entity.id + ": " + key);
+      if (!java) return `query.property('${namespace}:rw_view_${key}')`;
+      const read = `((rimeweave.mod_${namespace}.GameAccess.ViewerVisuals)(Object)entity).rwVisual("${key}")`;
+      return typeof initial === "boolean" ? `(${read} != 0)` : read;
+    }
     if ("field" in node) {
       if (node.field === "behavior") throw Error("Compare behavior with a state name");
       if (!inController && (node.field === "elapsed" || node.field === "finished" || node.field === "anyFinished"))

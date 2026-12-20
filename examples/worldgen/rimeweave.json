@@ -1,0 +1,10 @@
+{
+  "$schema": "../rules/rimeweave.schema.json",
+  "id": "winter_realms",
+  "name": "Winter Realms",
+  "version": "1.0.1",
+  "mode": "rules",
+  "entry": "src/main.mts",
+  "targets": ["fabric", "neoforge", "bedrock", "netease"],
+  "minecraft": {"bedrock":"1.26.32"}
+}

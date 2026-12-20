@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { resolve, join } from "node:path";
 import { create } from "./project/create.mts";
 import { spawnSync } from "node:child_process";
+import { worldPreview } from "./compiler/world-preview.mts";
 import { watch } from "chokidar";
 import { build } from "./build/build.mts";
 import { startHudPreview } from "./dev/ui/preview.mts";
@@ -71,6 +72,7 @@ async function main() {
     allowPositionals: true,
     options: {
       id: { type: "string" },
+      seed: { type: "string" },
       rules: { type: "boolean" },
       design: { type: "boolean" },
       stdin: { type: "boolean" },
@@ -93,7 +95,7 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev | levilamina-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge|forge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
+      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | world-preview [dimension] [--seed <text>] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev | levilamina-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge|forge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
     );
   if (extra.length) throw Error("Unexpected arguments");
   if (values.agent) process.env.RIMEWEAVE_AGENT = agentChoice(values.agent);
@@ -122,6 +124,8 @@ async function main() {
         revision: values.revision,
       });
     }
+    case "world-preview":
+      return console.log(await worldPreview(config(root),arg,values.seed));
     case "create":
       if (!arg) throw Error("Missing directory");
       return create(resolve(arg), values.id, values.rules, values.design);
@@ -201,7 +205,7 @@ async function main() {
       });
       if (cmd === "profile") throw Error("Profile requires runtime mode");
       const ir = await compile(c);
-      for (const target of c.targets) lower(c.id, ir, target==="fabric"||target==="neoforge"||target==="forge",target==="forge");
+      for (const target of c.targets) lower(c.id, ir, target);
       if (cmd === "preview") console.log(preview(ir, Number(arg ?? 200)).join("\n"));
       else console.log("Checked " + ir.rules.length + " rules");
       return;

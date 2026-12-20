@@ -2,6 +2,7 @@ import type { HudAPI, HudDefinition, HudState } from "./index.mts";
 import {
   layoutHud,
   mergeHudState,
+  applyHudPointer,
   resolveHud,
   hudGeometrySignature,
   assertHudGeometry,
@@ -9,6 +10,7 @@ import {
 } from "./layout.mts";
 import { encodeHud, hideTitle } from "./title-packet.mts";
 interface Transport {
+  open?(player: string, screen: string): void;
   send(player: string, frame: HudFrame | null, wire?: string): void;
   players(): readonly { id: string }[];
   refresh?: boolean;
@@ -66,6 +68,11 @@ export function createHudRuntime(
     start();
   }
   return {
+    open(player, definition) {
+      if (!definition.screen) throw Error("Expected a screen defined with defineScreen");
+      if (!transport.open) throw Error("This runtime does not support interactive screens");
+      transport.open(player.id, definition.id);
+    },
     show(player, definition, state = {}) {
       const def = definition as unknown as HudDefinition;
       set(player.id, def, mergeHudState(def, def.state, state as HudState));
@@ -75,6 +82,14 @@ export function createHudRuntime(
       if (!previous || previous.def !== (definition as unknown as HudDefinition))
         throw Error("HUD is not active for this player");
       set(player.id, previous.def, mergeHudState(previous.def, previous.state, state as HudState));
+    },
+    pointer(player, definition, event) {
+      const entry = active.get(player.id);
+      if (!entry || entry.def !== (definition as unknown as HudDefinition))
+        throw Error("HUD is not active for this player");
+      const state = applyHudPointer(entry.def, entry.state, event);
+      set(player.id, entry.def, state);
+      return JSON.parse(JSON.stringify(state));
     },
     hide(player) {
       if (active.delete(player.id)) transport.send(player.id, null, hideTitle(namespace));

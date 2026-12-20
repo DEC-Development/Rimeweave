@@ -18,6 +18,7 @@ export interface ModelHit extends RaycastHit {
 export interface EntityModel {
   readonly state?: string;
   readonly tick: number;
+  readonly parts: ReadonlyMap<string, ModelPart>;
   bone(name: string): ModelPart | undefined;
   /** World position of a locator on a sampled bone at this animation frame. */
   locator(name: string): Vector3 | undefined;
@@ -119,7 +120,7 @@ export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined
     parts.set(bone.name,{position:frame.origin,cubes});
   }
   return {
-    tick,state,
+    tick,state,parts,
     bone: name=>parts.get(name),
     locator(name) {
       if (!rig.locators || !Object.hasOwn(rig.locators, name)) return;

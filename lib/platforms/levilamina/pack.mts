@@ -36,7 +36,8 @@ export async function leviArtifact(
       content.items.some((i) => i.food?.effects?.length)
     )
       throw Error("LeviLamina projectile and food effect callbacks are unavailable");
-    for (const e of declarations.entities)
+    for (const e of declarations.entities) {
+      if (e.client?.properties?.length) throw Error("LeviLamina Node host lacks viewer visuals: " + e.id);
       if (
         e.controller ||
         e.stateMachine ||
@@ -44,6 +45,7 @@ export async function leviArtifact(
         Object.values(e.events ?? {}).some((event) => event.run)
       )
         throw Error("LeviLamina entity controller and state callbacks unavailable: " + e.id);
+    }
     if (
       declarations.huds.length ||
       declarations.playerAnimations?.length ||
@@ -86,7 +88,7 @@ export async function leviArtifact(
         "levilamina",
       ));
   } else {
-    const { timers } = lower(c.id, program, false);
+    const { timers } = lower(c.id, program, "levilamina");
     main =
       "let tick=0; const timers=" +
       JSON.stringify(timers) +

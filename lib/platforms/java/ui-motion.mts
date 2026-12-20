@@ -24,8 +24,17 @@ final class UiMotion {
   static int color(JsonObject node,float opacity){String hex=node.get("color").getAsString().substring(1);long value=Long.parseLong(hex,16);int rgba=hex.length()==6?(int)(0xff000000L|value):(int)((value&255)<<24|value>>>8);return (rgba&0xffffff)|(Math.round(((rgba>>>24)&255)*opacity)<<24);}
   static int number(JsonObject node,String key){return node.get(key).getAsInt();}
   static void draw(GuiGraphics g,JsonArray nodes,int ox,int oy,Frame motion){
+    draw(g,nodes,ox,oy,motion,0L);
+  }
+  static void draw(GuiGraphics g,JsonArray nodes,int ox,int oy,Frame parent,long startedAt){
     var font=Minecraft.getInstance().font;
-    for(JsonElement element:nodes){JsonObject n=element.getAsJsonObject();int x=ox+motion.x()+number(n,"x"),y=oy+motion.y()+number(n,"y"),w=number(n,"width"),h=number(n,"height");
+    for(JsonElement element:nodes){JsonObject n=element.getAsJsonObject();
+      Frame motion=parent;
+      if(startedAt!=0L && n.has("animation")){
+        Frame local=sample(n.getAsJsonObject("animation"),startedAt);
+        motion=new Frame(parent.opacity()*local.opacity(),parent.x()+local.x(),parent.y()+local.y());
+      }
+      int x=ox+motion.x()+number(n,"x"),y=oy+motion.y()+number(n,"y"),w=number(n,"width"),h=number(n,"height");
       if(motion.opacity()<=0)continue;
       switch(n.get("kind").getAsString()){
         case "rect" -> g.fill(x,y,x+w,y+h,color(n,motion.opacity()));

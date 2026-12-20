@@ -41,13 +41,97 @@ for (const player of world.getPlayers()) {
 
 组件宽高采用逻辑像素，颜色支持 RGB 或 RGBA 十六进制格式，贴图保存在共享 `assets/textures/`。每个玩家同时显示一个 SDK HUD，`show` 初始化，`update` 局部修改，`hide` 隐藏。进度条统一量化为 20 级。
 
+## 指针和手势
+
+为 `defineHud` 添加纯函数 `onPointer(state, event)`，返回下一帧状态。坐标原点在 HUD 左上角，向右和向下为正。按下、移动、松开分别是带有 `x`、`y` 的 `down`、`move`、`up`，取消为 `{ type: "cancel" }`。未按下时也可收到移动事件，用来显示悬停。回调和渲染函数都要能脱离游戏执行。
+
+例如下面的进度条可以拖动。预览器自动将鼠标和触屏位置换算到 HUD 坐标，指针移出控件仍可松开。按 Esc 或失去焦点取消拖动。
+
+```ts
+import { createLookPointer, defineHud, Preview, Progress } from "@dec-development/rimeweave/ui";
+
+const VolumeBar = Preview(({ value }: { value: number }) =>
+  Progress(value, { width: 100, height: 14 }),
+);
+
+export const volume = defineHud({
+  id: "volume",
+  anchor: "center",
+  state: { value: 0.5, dragging: false },
+  render: VolumeBar,
+  onPointer(state, event) {
+    if (event.type === "cancel") return { ...state, dragging: false };
+    if (event.type !== "down" && !state.dragging) return state;
+    return { value: Math.max(0, Math.min(1, event.x / 100)), dragging: event.type !== "up" };
+  },
+});
+```
+
+游戏中先调用 `hud.show(player, volume)`。为每位玩家各创建一个 `const cursor = createLookPointer({ width: 100, height: 14 })`，在每 tick 采样，默认视角每变化一度移动两个逻辑像素。
+
+```ts
+const event = cursor(player.rotation, player.movement.sneaking);
+if (event) {
+  const state = hud.pointer(player, volume, event);
+  if (event.type === "up") player.sendMessage(String(state.value));
+}
+```
+
+`hud.pointer` 接受任意来源的逻辑坐标，返回该玩家更新后的状态。基岩普通 HUD 使用视角模拟光标，不能直接读取屏幕触点。切换界面前可发送 `cancel` 来清除未提交的输入。
+
+## 交互界面
+
+`defineScreen` 定义界面的内容与交互。打开时机由玩法代码决定，同一界面可以从多个入口打开。用 `Row`、`Column`、`Stack` 布局，`Pressable` 在按住期间展示另一份内容，松开恢复。两种状态共享命中区域。可以独立给 HUD 或界面里的文字、图片、布局添加 `Animated`，动画时长以游戏刻为单位。
+
+```ts
+import { defineMod } from "@dec-development/rimeweave";
+import { Animated, Animate, defineScreen, FadeIn, Pressable, Text } from "@dec-development/rimeweave/ui";
+
+export const map = defineScreen({
+  id: "trail",
+  title: "雪山路线",
+  body: Pressable(Text("按住查看下一站"), {
+    pressed: Animated(Text("沿河向北，穿过石拱门"), Animate(5, FadeIn())),
+  }),
+});
+
+export default defineMod(({ onItemUseOnBlock }) => {
+  onItemUseOnBlock("minecraft:compass", player => {
+    player.whenTagged("explorer", explorer => explorer.openScreen(map));
+  });
+});
+```
+
+规则模式下，`onItemUseOnBlock` 在对方块使用指定物品时触发。上例仅向有 `explorer` 标签的玩家展示地图。使用 `player.tag("explorer")` 授予标签，或去掉条件直接调用 `player.openScreen(map)`。也可以从 `firstSeen` 等其他规则调用。切换手持物品不会触发。
+
+在 Fabric、NeoForge 和国际基岩的 runtime 项目中，从 `@dec-development/rimeweave/runtime` 导入 `hud`，在任意游戏回调中调用 `hud.open(player, map)`。这不会替换已显示的 HUD。
+
+`DragPath` 的 `dot` 接受点编号和选中状态，返回普通 UI 组件。构建时会为九个点分别计算两种状态。可以直接组合文字和底色，不需要准备方向贴图。
+
+```ts
+import { DragPath, Rect, Stack } from "@dec-development/rimeweave/ui";
+
+const grid = DragPath({
+  sequence: [1, 5, 9],
+  dot: ({ id, selected }) => Stack([
+    Rect(selected ? "#206955" : "#203042", 18, 18),
+    Text(id, { width: 18, height: 18, align: "center" }),
+  ]),
+  line: { color: "#68EBD3", width: 3 },
+});
+```
+
+[九宫格示例](../examples/hud-gestures/README.md) 在提示按钮上方放置 `DragPath`。一个界面可以有多个按钮、一个九宫格。全部九点均可起笔，答案仅用于提交判定。Fabric、NeoForge 和网易在松开时提交，国际基岩用原生表单释放指针，首点按下后经过的点都会被记录，需要点提交。客户端的解谜反馈不能作为服务端授权依据。
+
+自定义指针界面可以用 `drawPattern` 累积路径，用 `PatternGrid` 画点和连线。命中半径和间距由渲染与输入共享。自定义轨迹可直接调用 `tracePoints(targets, from, to, radius)`，它会按划过的顺序返回线段触及的目标，并保留目标上的自定义字段。
+
 ## 平台机制
 
 - Fabric 1.21.1 与 NeoForge 1.21.1 使用 V8 服务端 SDK，通过对应加载器注册的客户端自定义网络包刷新 HUD，使用原生 GuiGraphics 绘制。仅变更状态时发送新画面。
 - 国际基岩 1.21.50 使用 `Player.onScreenDisplay.setTitle`。通过 `root_panel.modifications` 注入项目专属控件，每个组件从 `#hud_title_text_string` 全局绑定持续提取数据，并通过 view binding 更新文字和可见性。`hud_title_text` 仅过滤本项目协议数据，保留原版普通标题。编译器为每个组件生成可见性和固定长度数据槽，进度条采用多级原生图片显示。SDK 每 20 tick 刷新已显示的 HUD。动态字符串支持 BMP Unicode，包括中文，每槽最多 48 UTF-8 字节，完整包最多 1024 字节。普通 title 会暂时占用此通道。
 - 网易使用相同的 JSON UI 编译后端。rules 模式可调用 `player.showHud(definition, state)`、`player.hideHud()`，通过原生指令下发数据。数据型 HUD 的生成 Python ModSDK 系统也提供 `self.hud.show(playerId, hudId, state)`、`update`、`hide`，用于已有网易 Python 逻辑。普通 TS render 函数在规则构建时求值，网易完整 TS 游戏运行时仍待接入，因此网易 Python 端无法直接执行任意 TS render。
 
-HUD 当前为只读叠加界面。自定义按钮和互动窗口需另行接入各平台的屏幕或表单 API。基岩生成器会合并项目已有的 UI 文件索引及 HUD 修改项；同一控件存在冲突属性时报告明确的构建错误。跨平台字体来自各自游戏，与浏览器预览的字体存在差异。
+常驻 HUD 使用叠加层，需要自由指针的交互界面使用 `defineScreen`。基岩生成器会合并项目已有的 UI 文件索引及 HUD 修改项；同一控件存在冲突属性时报告明确的构建错误。跨平台字体来自各自游戏，与浏览器预览的字体存在差异。
 
 ## 统一布局与平台传输
 

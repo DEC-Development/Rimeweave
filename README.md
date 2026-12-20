@@ -192,6 +192,8 @@ Forge 和 LeviLamina 已加入现有 runtime 与 rules 示例的构建配置，�
 
 ## 开发参考
 
+[世界渲染](docs/render.md) · [视差窗口示例](examples/render/README.md) · [示例源码](examples/render/src/main.mts)
+
 <details>
 <summary><strong>运行时 API、定时任务与规则模式</strong></summary>
 

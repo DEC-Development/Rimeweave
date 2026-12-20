@@ -1,6 +1,7 @@
 import { javaStatusOperations } from "./status.mts";
 /** Compiled with each loader's actual game dependencies, then called by the V8 host. */
-export function javaGameSource(modId: string, playerMotions=false) { return `package rimeweave.mod_${modId};
+import { captureBlocksSource } from "./render-source.mts";
+export function javaGameSource(modId: string, playerMotions=false, rendering=false) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -23,6 +24,10 @@ import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 public final class GameAccess {
+  public interface ViewerVisuals {
+    float rwVisual(String key);
+    void rwOverride(ServerPlayer viewer, String key, Float value);
+  }
   public interface Animated { long rimeweaveStateAge(); }
   private static final Gson GSON = new Gson();
   private static final String DATA_ID = "${modId}_rimeweave_data";
@@ -40,8 +45,8 @@ public final class GameAccess {
   private static Vec3 vector(JsonObject a){return new Vec3(num(a,"x"),num(a,"y"),num(a,"z"));}
   private static Map<String,Double> point(Vec3 v){return Map.of("x",v.x,"y",v.y,"z",v.z);}
   private static Map<String,Integer> point(BlockPos p){return Map.of("x",p.getX(),"y",p.getY(),"z",p.getZ());}
-  private static ServerLevel level(MinecraftServer server,String id){return Objects.requireNonNull(server.getLevel(switch(id){case "overworld"->Level.OVERWORLD;case "nether"->Level.NETHER;case "end"->Level.END;default->throw new IllegalArgumentException("Unknown dimension: "+id); }));}
-  private static String dimension(Level level){if(level.dimension().equals(Level.OVERWORLD))return "overworld";if(level.dimension().equals(Level.NETHER))return "nether";if(level.dimension().equals(Level.END))return "end";throw new IllegalStateException("Unsupported dimension: "+level.dimension().location());}
+  public static ServerLevel level(MinecraftServer server,String id){return Objects.requireNonNull(server.getLevel(switch(id){case "overworld"->Level.OVERWORLD;case "nether"->Level.NETHER;case "end"->Level.END;default->net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,ResourceLocation.parse(id)); }));}
+  private static String dimension(Level level){if(level.dimension().equals(Level.OVERWORLD))return "overworld";if(level.dimension().equals(Level.NETHER))return "nether";if(level.dimension().equals(Level.END))return "end";return level.dimension().location().toString();}
   private static Entity find(MinecraftServer server,String id){UUID uuid=UUID.fromString(id);for(ServerLevel level:server.getAllLevels()){Entity entity=level.getEntity(uuid);if(entity!=null)return entity;}return null;}
   private static Entity require(MinecraftServer server,String id){return Objects.requireNonNull(find(server,id),"Entity no longer loaded: "+id);}
   static Map<String,String> identity(Entity entity){Map<String,String> result=new HashMap<>();result.put("id",entity.getStringUUID());result.put("typeId",BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());if(entity instanceof ServerPlayer player)result.put("name",player.getGameProfile().getName());return result;}
@@ -109,6 +114,7 @@ public final class GameAccess {
           List<Map<String,String>> result=new ArrayList<>();for(Entity e:entries)if(!e.isRemoved()&&(wanted==null||BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(wanted))&&(radius==null||e.position().distanceToSqr(origin)<=radius*radius))result.add(identity(e));return result;
         }
         case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
+        ${rendering ? captureBlocksSource : ""}
         case "dimension.block":return block(level,BlockPos.containing(vector(a.getAsJsonObject("position"))));
         case "dimension.redstone":return level.getBestNeighborSignal(BlockPos.containing(vector(a.getAsJsonObject("position"))));
         case "dimension.setBlock":{BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));if(!level.hasChunkAt(pos))throw new IllegalStateException("Chunk not loaded");ResourceLocation name=ResourceLocation.parse(str(a,"typeId"));if(!BuiltInRegistries.BLOCK.containsKey(name))throw new IllegalArgumentException("Unknown block: "+name);BlockState state=BuiltInRegistries.BLOCK.get(name).defaultBlockState();if(a.has("states")){for(var entry:a.getAsJsonObject("states").entrySet()){Property<?> property=state.getBlock().getStateDefinition().getProperty(entry.getKey());if(property==null)throw new IllegalArgumentException("Unknown block state: "+entry.getKey());state=withValue(state,property,entry.getValue().getAsString());}}level.setBlockAndUpdate(pos,state);return null;}
@@ -168,6 +174,15 @@ public final class GameAccess {
       if(!(e instanceof ServerPlayer p))throw new IllegalArgumentException("Expected a player");
       return playerOperation(p,op,a);
     }
+    if(op.equals("entity.visual.supported"))return e instanceof ViewerVisuals;
+    if(op.equals("entity.visual.set")){
+      if(!(e instanceof ViewerVisuals visuals))throw new IllegalArgumentException("Entity has no viewer visuals");
+      JsonElement value=a.get("value");
+      Float next=null;
+      if(!value.isJsonNull())next=value.getAsJsonPrimitive().isBoolean()?(value.getAsBoolean()?1f:0f):value.getAsFloat();
+      visuals.rwOverride((ServerPlayer)require(server,str(a,"viewer")),str(a,"key"),next);
+      return null;
+    }
     if(op.equals("entity.eye"))return point(e.getEyePosition());
     if(op.startsWith("attribute.")||op.startsWith("effect.")||op.startsWith("enchantment.")){if(!(e instanceof LivingEntity living))return null;return statusOperation(server,living,op,a);}
     switch(op){
@@ -215,6 +230,7 @@ public final class GameAccess {
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
       case "player.animation.play":{${playerMotions?'PlayerMotionPackets.send(player,str(args,"name"));return null;':'throw new IllegalArgumentException("No player animations registered");'}}
       case "player.animation.stop":{${playerMotions?'PlayerMotionPackets.send(player,"");return null;':'return null;'}}
+      ${rendering ? 'case "player.render":HudPackets.send(player,args.toString());return null;' : ""}
       case "player.actionBar":player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));return null;
       case "player.title":{
         player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(integer(args,"fadeInTicks",10),integer(args,"stayTicks",70),integer(args,"fadeOutTicks",20)));

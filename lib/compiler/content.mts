@@ -1,3 +1,4 @@
+import { validateWorlds } from "./worldgen.mts";
 import type { PlayerAnimation } from "../../sdk/motion.mts";
 import type { BlockPlan, ItemPlan, ProjectilePlan } from "../../sdk/content-plan.mts";
 import { validateStatus } from "./status/validate.mts";
@@ -23,8 +24,12 @@ import { compareVersions } from "../project/versions.mts";
 import { planCreative, type CreativePlan } from "./creative.mts";
 
 export interface ContentDefinitions {
+  dimensions?: import("../../sdk/worldgen.mts").WorldDefinition[];
   creativeSequence?: string[];
   creativePlan?: CreativePlan;
+  rendering?: boolean;
+  itemUses?: { item: string; fn: string }[];
+  screens?: import("./ui/screen.mts").ScreenPlan[];
   modelRigs?: Record<string, import("../../sdk/entity-model.mts").ModelRig>;
   blocks: BlockPlan[];
   items: ItemPlan[];
@@ -326,9 +331,10 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         javaItemElements(geometry);
     }
   }
+  validateWorlds(c.id, definitions.dimensions ?? []);
   validateRecipes(c,definitions);
   validateStatus(c,definitions);
   const creativePlan = [...definitions.blocks, ...definitions.items].some(m => m.creative !== undefined)
     ? planCreative(definitions) : undefined;
-  return { ...(creativePlan ? { creativePlan } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
+  return { ...(definitions.dimensions ? {dimensions:definitions.dimensions}:{}), ...(creativePlan ? { creativePlan } : {}), ...(definitions.rendering ? { rendering: true } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

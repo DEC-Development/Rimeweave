@@ -1,8 +1,8 @@
 import { bedrockStatusOperations } from "./status.mts";
 /** Native Script API operations used by the shared SDK entity handles. */
-export const bedrockGameSource = `
+export function gameSource(render = "", capture = "") { return `
 function nativeDimension(id){return nativeWorld.getDimension(id==='end'?'the_end':id);}
-function dimensionId(value){return value.id.replace('minecraft:','').replace('the_end','end');}
+function dimensionId(value){return value.id.replace(/^minecraft:/,'').replace(/^the_end$/,'end');}
 function identity(value){return {id:value.id,typeId:value.typeId,...(value.typeId==='minecraft:player'?{name:value.name}:{})};}
 function nativeEntity(id){const value=nativeWorld.getEntity(id);if(!value)throw Error('Entity no longer loaded: '+id);return value;}
 function nativeInventory(value){const inventory=value.getComponent('minecraft:inventory')?.container;if(!inventory)throw Error('Entity has no inventory');return inventory;}
@@ -14,6 +14,7 @@ ${bedrockStatusOperations}
 function playerOperation(player,op,a){
   if(player.typeId!=="minecraft:player")throw Error("Expected a player");
   switch(op){
+    ${render}
     case "player.selected.get":return player.selectedSlotIndex;
     case "player.selected.set":player.selectedSlotIndex=a.value;return;
     case "player.mode.get":return player.getGameMode().toLowerCase();
@@ -82,6 +83,7 @@ function gameOperation(op,a){
       case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position,{volume:a.volume??1,pitch:a.pitch??1});return;
       case 'dimension.entities':return dim.getEntities({...a.typeId&&{type:a.typeId},...a.location&&{location:a.location},...a.radius!==undefined&&{maxDistance:a.radius}}).map(identity);
       case 'dimension.spawn':return identity(dim.spawnEntity(a.typeId,a.position));
+      ${capture}
       case 'dimension.block':return blockInfo(dim.getBlock(a.position));
       case 'dimension.redstone':return dim.getBlock(a.position)?.getRedstonePower()??0;
       case 'dimension.setBlock':{const block=dim.getBlock(a.position);if(a.states){const states=Object.fromEntries(Object.entries(a.states).map(([key,value])=>[key.includes(':')?key:"__RIMEWEAVE_MOD_ID__"+':'+key,value]));block.setPermutation(BlockPermutation.resolve(a.typeId,states));}else block.setType(a.typeId);return;}
@@ -146,6 +148,18 @@ function gameOperation(op,a){
   const value=nativeEntity(a.id);if(op.startsWith("player."))return playerOperation(value,op,a);
   const health=()=>value.getComponent('minecraft:health');
   switch(op){
+    case "entity.visual.supported":
+    case "entity.visual.set": {
+      const viewer = nativeEntity(a.viewer);
+      const supported = typeof viewer.setPropertyOverrideForEntity === "function"
+        && typeof viewer.removePropertyOverrideForEntity === "function";
+      if (op === "entity.visual.supported") return supported;
+      if (!supported) throw Error("Viewer visuals require @minecraft/server 1.19.0 or newer");
+      const name = "__RIMEWEAVE_MOD_ID__" + ":rw_view_" + a.key;
+      if (a.value === null) viewer.removePropertyOverrideForEntity(value, name);
+      else viewer.setPropertyOverrideForEntity(value, name, a.value);
+      return;
+    }
     case 'entity.passengers':return (value.getComponent('minecraft:rideable')?.getRiders()??[]).map(identity);
     case 'entity.vehicle':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;return vehicle?identity(vehicle):null;}
     case 'entity.eye':return value.getHeadLocation();
@@ -175,4 +189,6 @@ const gameAccess=createGameAccess(gameOperation,info=>{
     get state(){const state=nativeEntity(initial).getProperty(namespace+':state');return typeof state==='number'?entityStates.get(info.typeId)?.get(state):state;},
     triggerEvent(event){nativeEntity(initial).triggerEvent(event.includes(':')?event:namespace+':'+event);}
   };
-});`;
+});`; }
+
+export const bedrockGameSource = gameSource();

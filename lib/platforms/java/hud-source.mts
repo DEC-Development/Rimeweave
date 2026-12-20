@@ -1,5 +1,10 @@
 import type { Config } from "../../project/types.mts";
-export function javaHudSources(c: Config, target: "fabric" | "neoforge" | "forge") {
+import { ruleEvents } from "./rule-events.mts";
+import { clientScreen } from "./screen.mts";
+import type { ScreenPlan } from "../../compiler/ui/screen.mts";
+import { worldRenderHook, worldRenderSource } from "./render-source.mts";
+export function javaHudSources(c: Config, target: "fabric" | "neoforge" | "forge", rendering=false, screens:ScreenPlan[]=[], uses:{item:string;fn:string}[]=[]) {
+  const events = ruleEvents(c.id,target,uses,screens.length > 0);
   const neo = target === "neoforge",
     forge = target === "forge",
     pkg = "rimeweave.mod_" + c.id;
@@ -21,16 +26,18 @@ public final class HudPackets {
   ${
     forge
       ? `private static final SimpleChannel CHANNEL=ChannelBuilder.named(Frame.TYPE.id()).networkProtocolVersion(1).simpleChannel();
-  public static void register(IEventBus bus){CHANNEL.messageBuilder(Frame.class,NetworkDirection.PLAY_TO_CLIENT).codec(Frame.CODEC).consumerMainThread((packet,context)->receiver.accept(packet.json())).add();CHANNEL.build();net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e)->e.getDispatcher().register(net.minecraft.commands.Commands.literal("rimeweave_${c.id}_hud").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.argument("frame",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx->{send(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frame"));return 1;}))));}
+  public static void register(IEventBus bus){${events.hooks}CHANNEL.messageBuilder(Frame.class,NetworkDirection.PLAY_TO_CLIENT).codec(Frame.CODEC).consumerMainThread((packet,context)->receiver.accept(packet.json())).add();CHANNEL.build();net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e)->e.getDispatcher().register(net.minecraft.commands.Commands.literal("rimeweave_${c.id}_hud").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.argument("frame",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx->{send(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frame"));return 1;}))));}
   public static void send(ServerPlayer player,String frame){CHANNEL.send(new Frame(frame),player.connection.getConnection());}`
       : neo
-      ? `public static void register(IEventBus bus){bus.addListener(HudPackets::payloads);}
+      ? `public static void register(IEventBus bus){${events.hooks}bus.addListener(HudPackets::payloads);}
   private static void payloads(RegisterPayloadHandlersEvent event){event.registrar("1").playToClient(Frame.TYPE,Frame.CODEC,(packet,context)->context.enqueueWork(()->receiver.accept(packet.json())));}
   public static void send(ServerPlayer player,String frame){PacketDistributor.sendToPlayer(player,new Frame(frame));}`
-      : `public static void register(){PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);}
+      : `public static void register(){${events.hooks}PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);}
   public static void send(ServerPlayer player,String frame){if(ServerPlayNetworking.canSend(player,Frame.TYPE))ServerPlayNetworking.send(player,new Frame(frame));}`
   }
+  ${events.methods}
 }`;
+  const reset = rendering ? "{frame=null;surfaces.clear();}" : "frame=null";
   const client = `package ${pkg};
 import com.google.gson.*;
 import net.minecraft.client.Minecraft;
@@ -41,19 +48,24 @@ public final class HudClient {
   private static JsonObject frame;
   private static long opened;
   public static void register(${forge ? "IEventBus bus" : ""}){
+    ${rendering ? worldRenderHook(target) : ""}
     HudPackets.receiver=HudClient::receive;
     ${
       forge ? `bus.addListener((AddGuiOverlayLayersEvent event)->event.getLayeredDraw().add(ResourceLocation.fromNamespaceAndPath("${c.id}","hud"),(graphics,tick)->render(graphics)));
-    MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->frame=null);` : neo
+    MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->${reset});` : neo
         ? `NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event)->render(event.getGuiGraphics()));
-    NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->frame=null);`
+    NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->${reset});`
         : `ClientPlayNetworking.registerGlobalReceiver(HudPackets.Frame.TYPE,(packet,context)->context.client().execute(()->receive(packet.json())));
-    ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->frame=null);
+    ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->${reset});
     HudRenderCallback.EVENT.register((graphics,tick)->render(graphics));`
     }
   }
+  ${rendering ? worldRenderSource : ""}
+  ${screens.length ? clientScreen(c.id, screens) : ""}
   private static void receive(String data){
     JsonElement value=JsonParser.parseString(data);JsonObject next=value.isJsonObject()?value.getAsJsonObject():null;
+    ${screens.length ? 'if(next!=null&&next.has("screen")){openScreen(next.get("screen").getAsString());return;}' : ""}
+    ${rendering ? 'if(next!=null&&next.has("surface")){surface(next);return;}' : ""}
     if(next!=null&&(frame==null||!java.util.Objects.equals(frame.get("id"),next.get("id"))))opened=System.nanoTime();frame=next;
   }
   private static int number(JsonObject obj,String name){return obj.get(name).getAsInt();}
@@ -64,7 +76,7 @@ public final class HudClient {
     int ox=anchor.endsWith("left")?0:anchor.endsWith("right")?graphics.guiWidth()-w:(graphics.guiWidth()-w)/2;
     int oy=anchor.startsWith("top")?0:anchor.startsWith("bottom")?graphics.guiHeight()-h:(graphics.guiHeight()-h)/2;
     JsonArray offset=frame.getAsJsonArray("offset");ox+=offset.get(0).getAsInt();oy+=offset.get(1).getAsInt();
-    UiMotion.draw(graphics,frame.getAsJsonArray("draw"),ox,oy,UiMotion.sample(frame.has("animation")?frame.getAsJsonObject("animation"):null,opened));
+    UiMotion.draw(graphics,frame.getAsJsonArray("draw"),ox,oy,UiMotion.sample(frame.has("animation")?frame.getAsJsonObject("animation"):null,opened),opened);
   }
 }`;
   return { common, client };

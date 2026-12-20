@@ -2,6 +2,7 @@ import type { Config } from "../../project/types.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { AnimationAsset, ModelBone } from "./visuals.mts";
 import type { VisualNumber } from "../../../sdk/entity-visuals.mts";
+import { solveLimb } from "./ik.mts";
 import { visualNumber } from "./visual-condition.mts";
 
 export function clipIdentifier(c: Config, entity: EntityPlan, name: string): string {
@@ -25,7 +26,8 @@ export function motionAssets(
     )
       throw Error("Invalid motion repeat: " + name);
     const channels: NonNullable<AnimationAsset["bones"]> = {};
-    for (const track of clip.tracks) {
+    const solved = (clip.chains ?? []).flatMap(chain => solveLimb(chain, bones));
+    for (const track of [...clip.tracks, ...solved]) {
       if (!bones.has(track.bone)) throw Error("Unknown animated bone: " + track.bone);
       if (!["rotation", "position", "scale"].includes(track.property))
         throw Error("Unknown bone motion property: " + track.property);
@@ -67,7 +69,7 @@ export function motionAssets(
     assets[clipIdentifier(c, entity, name)] = {
       animation_length: clip.duration / 20,
       loop: clip.repeat === "loop" ? true : clip.repeat === "hold" ? "hold_on_last_frame" : false,
-      ...(clip.tracks.length ? { bones: channels } : {}),
+      ...(Object.keys(channels).length ? { bones: channels } : {}),
       motionCues: clip.cues,
     };
   }

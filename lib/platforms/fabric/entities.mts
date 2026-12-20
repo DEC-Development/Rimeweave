@@ -31,7 +31,7 @@ import {
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
 export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
   if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
-  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length):undefined;
+  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
@@ -45,7 +45,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   }
   const pkg = "rimeweave.generated_" + c.id;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
-  const hudSources=hud?javaHudSources(c,"fabric"):undefined;
+  const hudSources=hud||content.rendering?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,false);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
   const projectileClient=javaProjectileSources(c,content,false).client;

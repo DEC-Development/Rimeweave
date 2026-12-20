@@ -3,6 +3,7 @@ import type { ModelRig, ModelTrack } from "../../../sdk/entity-model.mts";
 import type { VisualVector } from "../../../sdk/entity-visuals.mts";
 import type { Config } from "../../project/types.mts";
 import { clipIdentifier } from "./motion.mts";
+import { clockSampler } from "./visual-condition.mts";
 import { keyframes } from "./keyframes.mts";
 import { loadVisuals, vector, zero } from "./visuals.mts";
 
@@ -75,6 +76,19 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
             duration=Math.max(duration,frames.at(-1)!.time);
             if (!required.has(bone)) continue;
             const label=id+"."+bone+"."+channel;
+            // Bake procedural tracks at the server tick rate, keeping scripts out of the rig.
+            if (frames.length === 1 && frames[0].time === 0 && frames[0].post.some(value => typeof value === "function")) {
+              if (duration > 300) fail("procedural hitbox clip exceeds 6000 ticks: " + label);
+              const [x,y,z] = frames[0].post.map(value =>
+                typeof value === "string" ? fail("expected TS motion: " + label) : clockSampler(value));
+              const keys = Array.from({length: Math.ceil(duration * 20) + 1}, (_, tick) => {
+                const time = Math.min(duration, tick / 20);
+                const point = triple([x(time), y(time), z(time)], label);
+                return { time, mode: 0, pre: point, post: point };
+              });
+              tracks.push({bone, channel, keys});
+              continue;
+            }
             const keys=frames.map(({time,pre,post,mode})=>({time,mode,pre:triple(pre,label),post:triple(post,label)}));
             tracks.push({bone,channel,keys});
           }

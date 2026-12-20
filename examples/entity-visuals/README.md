@@ -36,6 +36,10 @@ node lib/cli.mts build bedrock -p examples/entity-visuals
 3. 与紫甲霜卫交互，它会边举盾边蓄力，举盾第 4 刻获得 1 秒抗性提升 II。蓄力时攻击可打断它。生命首次降至一半或以下时触发狂暴，连续施法两次。
 4. 切换第三人称，按下潜行键触发行礼。松开后再次潜行可重播。
 
+## 看程序化步态
+
+观察蓝甲或紫甲巡逻时的侧面。两脚轮流抬起，膝盖向前弯，脚底在完整步幅时保持水平。[行走片段](src/frost.mts)提供脚踝目标，`motion.ik` 从模型的髋、膝、踝三个旋转中心求出角度。这里展示的是平地步态，不包含地形探测。
+
 ## 从哪里改
 
 [训练守卫](src/main.mts) 用 `self.model?.locator("staff_tip")` 读取杖尖的世界坐标。挂点在[共享模型配置](src/frost.mts)中绑定到 [crystal 骨骼](assets/models/entity/sentinel.geo.json)。[守卫决策](src/guards.mts) 组合[施法动作](src/frost.mts)与[粒子](src/particles.mts)。[玩家动作](src/player-animation.mts) 按潜行状态变化触发。

@@ -73,6 +73,7 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
         anchor_to: "top_left",
         bindings: visibleFromTitle(visible),
         layer: i + 1,
+        ...bedrockUiAnimation("hud", "rw_" + c.id + "_" + hud.id + "_part_" + i, p.animation, [p.x,p.y], animations),
       };
       if (p.kind === "rect")
         controls.push(control("node_" + i, image(p.color, p.width, p.height, base)));

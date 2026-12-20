@@ -1,3 +1,4 @@
+import { javaWorldgen } from "./worldgen.mts";
 import { javaCreative } from "./creative.mts";
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import type { Files } from "../../build/artifacts.mts";
 
 export const hasContent = (content: ContentDefinitions) =>
-  !!(content.blocks.length || content.items.length || content.projectiles?.length || content.effects?.length);
+  !!(content.dimensions?.length || content.blocks.length || content.items.length || content.projectiles?.length || content.effects?.length);
 export const emptyContent: ContentDefinitions = { blocks: [], items: [] };
 
 export function javaContentSources(
@@ -112,6 +113,7 @@ export function javaContentSources(
         '");'
       : "";
   return {
+    ...(content.dimensions?.length ? {"ContentTerrain.java":javaWorldgen(c.id,content.dimensions,neo)} : {}),
     "ContentInit.java":
       "package " +
       pkg +
@@ -125,8 +127,8 @@ export function javaContentSources(
       (neo&&content.projectiles?.length?`static final DeferredRegister<EntityType<?>> PROJECTILE_TYPES=DeferredRegister.create(BuiltInRegistries.ENTITY_TYPE,"${c.id}");`:"") +
       fields.join("\n") + declarations +
       (neo
-        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${registration}${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
-        : `public static void register(){${registration}${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
+        ? `public static void register(IEventBus bus){${content.dimensions?.length?"ContentTerrain.register(bus);":""}${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${registration}${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
+        : `public static void register(){${content.dimensions?.length?"ContentTerrain.register();":""}${registration}${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
       (content.blocks.some(block=>block.states)?javaBlockPropertySource:"") + classes.join("\n") +
       "}",
     "ContentEvents.java": "package " + pkg + ";\n" + contentEventsSource.replace("__CONTENT_NAMESPACE__",c.id),

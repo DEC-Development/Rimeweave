@@ -50,7 +50,7 @@ public final class ParticleEffects {
  public static void register(${fabric ? "" : "IEventBus bus"}) {${fabric ? "" : namespaces.map((_, i) => `REG_${i}.register(bus);`).join("")}}
  public static void spawn(Object server, String effect, String dimension, double x, double y, double z,String variables) {
   ParticleEffectType type=switch(effect) {${assets.map((asset, i) => `case ${JSON.stringify(asset.id)} -> TYPE_${i}.get();`).join("\n")} default -> throw new IllegalArgumentException("Unknown particle: "+effect);};
-  var key=switch(dimension){case "overworld" -> Level.OVERWORLD;case "nether" -> Level.NETHER;case "end" -> Level.END;default -> throw new IllegalArgumentException("Invalid particle dimension: "+dimension);};
+  var key=switch(dimension){case "overworld" -> Level.OVERWORLD;case "nether" -> Level.NETHER;case "end" -> Level.END;default -> net.minecraft.resources.ResourceKey.<Level>create(net.minecraft.core.registries.Registries.DIMENSION,net.minecraft.resources.ResourceLocation.parse(dimension));};
   if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z))throw new IllegalArgumentException("Invalid particle position");
   ServerLevel level=((MinecraftServer)server).getLevel(key);
   if(level==null)throw new IllegalStateException("Dimension not loaded: "+dimension);

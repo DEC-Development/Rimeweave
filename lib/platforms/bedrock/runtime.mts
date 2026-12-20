@@ -15,12 +15,14 @@ import type { ContentDefinitions } from "../../compiler/content.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { projectSources } from "../../compiler/source.mts";
 import { entityRuntimePath, eventRuntimePath, particleRuntimePath, particleManagerRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
-import { bedrockGameSource } from "./game-source.mts";
+import { bedrockSurfaces, bedrockCaptureOperation } from "./render.mts";
+import { gameSource } from "./game-source.mts";
 import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
-const adapter = (storageSource: string) => `
+const adapter = (storageSource: string, surfaces?: ReturnType<typeof bedrockSurfaces>, screens=false) => `
+${screens ? 'import {openScreen} from "./screens.js";' : ""}
 __RIMEWEAVE_STORAGE_IMPORT__
 import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
 export {action} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
@@ -28,6 +30,7 @@ import {createGameAccess} from ${JSON.stringify(gameRuntimePath.replaceAll("\\",
 import {createCombat} from ${JSON.stringify(combatRuntimePath.replaceAll("\\", "/"))};
 import {createStatusRuntime} from ${JSON.stringify(statusRuntimePath.replaceAll("\\", "/"))};
 export const combat=createCombat("__RIMEWEAVE_MOD_ID__");
+import {canonicalDimension} from ${JSON.stringify(gameTypesPath.replaceAll("\\", "/"))};
 export {vec} from ${JSON.stringify(gameTypesPath.replaceAll("\\", "/"))};
 import {createEntityBindings,nativeStateId} from ${JSON.stringify(entityRuntimePath.replaceAll("\\", "/"))};
 import {createGameEvents} from ${JSON.stringify(eventRuntimePath.replaceAll("\\", "/"))};
@@ -38,7 +41,7 @@ import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", 
 const entityStates = new Map();
 ${storageSource}
 const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__,__RIMEWEAVE_ITEM_NAMES__);
-${bedrockGameSource}
+${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation) : gameSource()}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
   data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
@@ -48,20 +51,20 @@ export const world = {
   spawnParticle(effect, location, overrides) {
     const {id, variables}=resolveParticle(effect, overrides);
     const {dimension, x, y, z} = location;
-    if (!["overworld", "nether", "end"].includes(dimension) || ![x,y,z].every(Number.isFinite)) throw new Error("Invalid particle location");
+    if (canonicalDimension(dimension)!==dimension || ![x,y,z].every(Number.isFinite)) throw new Error("Invalid particle location");
     const nativeVariables=new MolangVariableMap();
     for (const [name,value] of Object.entries(variables)) nativeVariables.setFloat("variable."+name,value);
     nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnParticle(id, {x,y,z},nativeVariables);
   },
   spawnEntity(typeId, location) {
     const {dimension, x, y, z} = location;
-    if (!["overworld", "nether", "end"].includes(dimension)) throw new Error("Unsupported dimension: " + dimension);
+    canonicalDimension(dimension);
     const value = nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnEntity(typeId, {x, y, z});
     return wrapEntity(value);
   },
   getEntities(typeId) {
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(typeId)) throw Error("Expected a namespaced entity type");
-    return ["overworld", "nether", "the_end"].flatMap(dimension => nativeWorld.getDimension(dimension).getEntities({type:typeId}).map(wrapEntity));
+    return ["overworld", "nether", "the_end",...__RW_DIMENSIONS__].flatMap(dimension => nativeWorld.getDimension(dimension).getEntities({type:typeId}).map(wrapEntity));
   },
   getPlayers() {
     return nativeWorld.getAllPlayers().map(wrapEntity);
@@ -73,6 +76,7 @@ export const system = {
 };
 export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},system,{
   refresh:true,players:()=>nativeWorld.getAllPlayers(),
+  ${screens ? "open(id,screen){nativeSystem.run(()=>openScreen(nativeWorld.getAllPlayers().find(player=>player.id===id),screen));}," : ""}
   send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:${titlePacket.stayTicks},fadeOutDuration:0});}
 });
 export const particles = createParticleManager({spawn:world.spawnParticle},system);
@@ -263,6 +267,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
     ddui ? 'import * as DDUI from "@minecraft/server-ui";' : "",
     !nativeBlockEntities(c) && plans.some(p => p.container) ? 'import {StructureSaveMode} from "@minecraft/server";' : "",
   ].join("\n");
+  const surfaces=content.rendering ? bedrockSurfaces(c) : undefined;
   const result = await build({
     ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
@@ -286,8 +291,11 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
             path: "runtime",
             namespace: "rimeweave-bedrock",
           }));
+          builder.onResolve({ filter: /^\.\/screens\.js$/, namespace: "rimeweave-bedrock" }, () => ({
+            path: "./screens.js", external: true,
+          }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter(storageSource).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
+            contents: adapter(storageSource,surfaces,!!content.screens?.length && !statusOnly).replace("__RW_DIMENSIONS__",JSON.stringify((content.dimensions??[]).map(w=>c.id+":"+w.id))).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));
@@ -309,10 +317,11 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
       { ...part("data"), type: "data" },
       { ...part("script"), type: "script", language: "javascript", entry: "scripts/main.js" },
     ],
-    dependencies: [{ module_name: "@minecraft/server", version: bedrockServerVersion(c, ddui) }],
+    dependencies: [{ module_name: "@minecraft/server", version: bedrockServerVersion(c, ddui, content.rendering) }],
   };
   const prefix = c.id + "_BP/";
   return {
+    ...surfaces?.files,
     [prefix + "manifest.json"]: JSON.stringify(manifest, null, 2),
     [prefix + "scripts/main.js"]: result.outputFiles.find((f) => f.path.endsWith("main.js"))!.text,
     [prefix + "scripts/main.js.map"]: result.outputFiles.find((f) =>

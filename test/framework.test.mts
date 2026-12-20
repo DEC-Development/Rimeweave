@@ -17,7 +17,7 @@ test("dialects, escaped messages, independent tag namespaces and grouped interva
     );
   });
   for (const java of [true, false]) {
-    const { files, timers } = lower("test", ir, java);
+    const { files, timers } = lower("test", ir, java ? "fabric" : "bedrock");
     assert.equal(timers.length, 1);
     assert.match(files["every_5.mcfunction"], /tag=!test.user.seen/);
     assert.equal(files["condition_0.mcfunction"].trim(), java ? "say java" : "say bedrock");
@@ -31,7 +31,7 @@ test("reject invalid ticks and multiline commands", () => {
       lower(
         "demo",
         defineMod((r) => r.every(0, (p) => p.message("bad"))),
-        true,
+        "fabric",
       ),
     /interval/,
   );
@@ -40,7 +40,7 @@ test("reject invalid ticks and multiline commands", () => {
       lower(
         "demo",
         defineMod((r) => r.firstSeen((p) => p.run("say ok\nkill @a"))),
-        false,
+        "bedrock",
       ),
     /single command/,
   );

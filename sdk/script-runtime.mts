@@ -265,6 +265,7 @@ export function createScriptRuntime(
   }
 
   return {
+    get clock() { return clock; },
     actor,
     block,
     item,

@@ -17,7 +17,7 @@ export function uuid(key: string) {
 
 export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease", scheduleRules=true) {
   const cn = target === "netease";
-  const { files, timers } = lower(c.id, ir, false);
+  const { files, timers, uses } = lower(c.id, ir, target);
   const version = c.version.split(".").map(Number);
   const part = (key: string) => ({
     uuid: uuid("rimeweave:" + target + ":" + c.id + ":" + key),
@@ -55,6 +55,18 @@ for (const {interval, fn} of ${JSON.stringify(scheduleRules?timers:[], null, 2)}
   }, interval);
 }
 `;
+    if (uses.length) {
+      const byItem = Object.fromEntries(uses.map(({ item, fn }) => [item, c.id + "/" + fn]));
+      out["scripts/main.js"] += `
+const useOnBlock = ${JSON.stringify(byItem)};
+world.beforeEvents.playerInteractWithBlock.subscribe(event => {
+  if (event.isFirstEvent === false) return;
+  const player = event.player;
+  const fn = useOnBlock[event.itemStack?.typeId];
+  if (fn) system.run(() => player.runCommand("function " + fn));
+});
+`;
+    }
   }
   out["manifest.json"] = JSON.stringify(manifest, null, 2);
   for (const [key, value] of Object.entries(files)) out["functions/" + c.id + "/" + key] = value;

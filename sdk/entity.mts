@@ -1,5 +1,6 @@
+export type { VisualProperty, EntityVisuals, ViewerVisuals } from "./visual-property.mts";
 export { surface } from "./surface.mts";
-export { motion, definePlayerAnimation, type PlayerAnimation, type MotionClip, type MotionCue, type MotionKey, type BoneMotion, type MotionVector } from "./motion.mts";
+export { motion, definePlayerAnimation, type PlayerAnimation, type IKTarget, type IKChain, type MotionClip, type MotionCue, type MotionKey, type BoneMotion, type MotionVector } from "./motion.mts";
 import { lowerEntityActions, type ActionEntity, type SimpleEntity } from "./entity-actions.mts";
 export type { EntityAction, ActionEntity, ActionModel, Locomotion, ActionActor, ActionControl } from "./entity-actions.mts";
 import type { EntityBehavior, EntityBreeding } from "./entity-ai.mts";

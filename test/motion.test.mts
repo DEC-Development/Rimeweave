@@ -189,6 +189,6 @@ test("legacy geometry and native rules use the same SDK motion definitions", () 
   assert.equal(geometries[0].description.texture_width,128);
   const salute=definePlayerAnimation("salute",motion.clip(10,motion.rotate("rightArm",10,0,0)));
   const rules=defineMod(({firstSeen})=>firstSeen(player=>player.playAnimation(salute)));
-  const files=lower("demo",rules,false).files;
+  const files=lower("demo",rules,"bedrock").files;
   assert.match(files["first_seen.mcfunction"],/playanimation @s animation.demo.player.salute/);
 });

@@ -2,6 +2,7 @@ import { Scope } from "./scope.mts";
 import { attachModel } from "./entity-model.mts";
 import { bindActions, registerStaticActions } from "./entity-action-runtime.mts";
 import type { Entity, EntityController } from "./runtime.d.mts";
+import { registerVisuals } from "./visual-property.mts";
 import type { EntityPlan } from "./entity-plan.mts";
 import { animationCueEvent, nativeAnimationCues } from "./entity-timeline.mts";
 import { createGoalRuntime,customGoals,type GoalPhase } from "./goal-runtime.mts";
@@ -186,6 +187,7 @@ export function bindEntityDefinitions(
   rig?: import("./entity-model.mts").ModelRig,
 ) {
   for (const definition of definitions) {
+    if (definition.client?.properties) registerVisuals(namespace + ":" + definition.id, definition.client.properties);
     bindings.defineStates(
       namespace + ":" + definition.id,
       Object.keys(definition.stateMachine?.states ?? {}),

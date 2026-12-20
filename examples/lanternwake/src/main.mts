@@ -6,7 +6,7 @@ import {
   type Entity,
   type Player,
 } from "@dec-development/rimeweave/runtime";
-import { chime, litFins, markFin, whaleId, type Fin } from "./whale.mts";
+import { chime, litFins, markFin, warmth, whaleId, type Fin } from "./whale.mts";
 import { connect, halo } from "./starlight.mts";
 
 const compassRange = 32;
@@ -78,6 +78,8 @@ function summonWhale(player: Player) {
   const whale = dimension.spawnEntity(whaleId, target);
   whale.rotation = { yaw: player.rotation.yaw + 180, pitch: 0 };
   player.data.set("guide", whale.id);
+  const view = whale.visuals.for(player);
+  if (view.supported) view.set(warmth, 0.15);
   halo(dimension.id, target, 3.8);
   whale.playSound(chime, { pitch: 0.5 });
   player.sendMessage("夜航鲸回应了你。用罗盘分别点亮两侧的鳍。");
@@ -92,6 +94,8 @@ function lightFin(player: Player, whale: Entity, side: Fin) {
 
   const first = lit === "dark";
   markFin(whale, first ? side : "both");
+  const view = whale.visuals.for(player);
+  if (view.supported) view.set(warmth, first ? 0.55 : 0.9);
   whale.playSound(chime, { pitch: first ? 0.75 : 1.5 });
   player.sendMessage(first ? "星光已连接 · 还差另一侧" : "双鳍已亮。瞄准额前的金色星核。");
   return true;
@@ -103,6 +107,9 @@ function startVoyage(player: Player, whale: Entity) {
     return false;
   }
   if (!whale.actions?.start("sail")) return false;
+
+  const view = whale.visuals.for(player);
+  if (view.supported) view.reset(warmth);
 
   const voyages = (player.data.get<number>("voyages") ?? 0) + 1;
   player.data.set("voyages", voyages);

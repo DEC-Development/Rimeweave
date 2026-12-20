@@ -338,21 +338,26 @@ public final class ServerAdapter {
                 case "overworld" -> "OVERWORLD";
                 case "nether" -> "NETHER";
                 case "end" -> "END";
-                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
+                default -> null;
             };
             String inter = switch(dim) {
                 case "overworld" -> "field_25179";
                 case "nether" -> "field_25180";
                 case "end" -> "field_25181";
-                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
+                default -> null;
             };
             Class<?> levelType = type("net.minecraft.class_1937", "net.minecraft.world.level.Level");
             try {
-                String fieldName = resolver == null ? field : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
+                Object level;
+                if (field == null) {
+                    level = call(Class.forName("rimeweave.mod_" + id + ".GameAccess"), "level", server, dim);
+                } else {
+                    String fieldName = resolver == null ? field : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
                     .getMethod("mapFieldName", String.class, String.class, String.class, String.class)
                     .invoke(resolver, "intermediary", "net.minecraft.class_1937", inter, "Lnet/minecraft/class_5321;");
-                Object key = levelType.getField(fieldName).get(null);
-                Object level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
+                    Object key = levelType.getField(fieldName).get(null);
+                    level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
+                }
                 if (level == null) throw new IllegalStateException("Dimension not loaded: " + dim);
                 Object entityTypeObject = entityType(entityType);
                 Object entity = call(entityTypeObject, map("net.minecraft.class_1299", "method_5883", "(Lnet/minecraft/class_1937;)Lnet/minecraft/class_1297;", "create"), level);

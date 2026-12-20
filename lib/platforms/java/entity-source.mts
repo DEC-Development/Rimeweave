@@ -2,6 +2,7 @@ import { actionStartEvent, actionStopEvent } from "../../../sdk/entity-action-ru
 import { javaGoals, javaGoalWrapper, javaGoalExtras, foodPredicate } from "./entity-ai.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import {animationCueEvent,nativeAnimationCues} from "../../../sdk/entity-timeline.mts";
+import { javaViewerVisuals } from "./viewer-visuals.mts";
 import { javaResistanceSource } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
 import { existsSync } from "node:fs";
@@ -84,7 +85,8 @@ export function javaEntitySource(
   const targetData=e.client?`private static final EntityDataAccessor<Integer> RW_VISUAL_TARGET=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.INT);
   @Override public void setTarget(LivingEntity target){super.setTarget(target);if(!level().isClientSide){LivingEntity actual=super.getTarget();entityData.set(RW_VISUAL_TARGET,actual==null?-1:actual.getId());}}
   @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}`:"";
-  const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);":"";
+  const viewer = javaViewerVisuals(e.client?.properties ?? [], clazz);
+  const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);"+viewer.defaults:"";
   const stateCode = machine
     ? `
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
@@ -143,7 +145,13 @@ export function javaEntitySource(
     @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
     @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player,net.minecraft.world.phys.Vec3 input){return new net.minecraft.world.phys.Vec3(player.xxa,0,player.zza);}
     @Override protected float getRiddenSpeed(Player player){return (float)getAttributeValue(Attributes.MOVEMENT_SPEED);}`:""}`:"";
-  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${e.client?.hitboxes ? "implements rimeweave.mod_"+namespace+".GameAccess.Animated"+(hasRanged?", net.minecraft.world.entity.monster.RangedAttackMob":"") : hasRanged?"implements net.minecraft.world.entity.monster.RangedAttackMob":""}{
+  const interfaces = [
+    e.client?.hitboxes && "rimeweave.mod_"+namespace+".GameAccess.Animated",
+    viewer.fields && "rimeweave.mod_"+namespace+".GameAccess.ViewerVisuals",
+    hasRanged && "net.minecraft.world.entity.monster.RangedAttackMob",
+  ].filter(Boolean);
+  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${interfaces.length ? "implements "+interfaces.join(", "):""}{
+  ${viewer.fields}
   ${javaGoalWrapper}
   ${javaGoalExtras([...e.behaviors??[],...states.flatMap(state=>state.behaviors)],namespace)}
   private ArrayList<Goal> rimeweaveOwnedGoals;

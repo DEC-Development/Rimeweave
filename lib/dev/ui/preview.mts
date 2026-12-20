@@ -5,10 +5,12 @@ import ts from "typescript";
 import { watch } from "chokidar";
 import { discoverDeclarations } from "../../compiler/declarations.mts";
 import { previewFunctions, uiModule } from "../../project/preview-syntax.mts";
+import { compileScreens, screenTextures } from "../../compiler/ui/screen.mts";
 import { validateHuds } from "../../compiler/ui/validate.mts";
 import { config } from "../../project/config.mts";
-import { animationFrame, type HudDefinition, type HudState } from "../../../sdk/ui/index.mts";
+import { animationFrame, type HudDefinition, type HudPointerEvent, type HudState } from "../../../sdk/ui/index.mts";
 import {
+  applyHudPointer,
   layoutHud,
   mergeHudState,
   resolveHud,
@@ -41,6 +43,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
     const ids: string[] = [];
     const direct = new Set<string>(),
       hudImports = new Set<string>(),
+      screenImports = new Set<string>(),
       namespaces = new Set<string>();
     for (const statement of source.statements) {
       if (
@@ -55,6 +58,7 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
         for (const item of bindings.elements) {
           const name = (item.propertyName ?? item.name).text;
           if (name === "Preview") direct.add(item.name.text);
+          if (name === "defineScreen") screenImports.add(item.name.text);
           if (name === "defineHud") hudImports.add(item.name.text);
         }
     }
@@ -66,6 +70,13 @@ export async function compileHudPreviews(root: string): Promise<HudDefinition[]>
         ts.isObjectLiteralExpression(node.arguments[0])
       ) {
         const callee = node.expression;
+        const screenCall = ts.isIdentifier(callee) ? screenImports.has(callee.text)
+          : ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) &&
+            namespaces.has(callee.expression.text) && callee.name.text === "defineScreen";
+        if (screenCall) {
+          const id = node.arguments[0].properties.find(p => ts.isPropertyAssignment(p) && p.name.getText(source) === "id");
+          if (id && ts.isPropertyAssignment(id) && ts.isStringLiteral(id.initializer)) ids.push(id.initializer.text);
+        }
         if (
           (ts.isIdentifier(callee) && hudImports.has(callee.text)) ||
           (ts.isPropertyAccessExpression(callee) &&
@@ -202,6 +213,7 @@ export async function startHudPreview(
   if (vanillaRoot) for (const file of vanillaFiles) {
     if (!existsSync(join(vanillaRoot, file))) throw Error("Missing vanilla preview asset: " + file);
   }
+  let generated=new Map<string,Uint8Array>();
   let previews: HudDefinition[] = [],
     containers: ContainerPreview[] = [],
     error = "",
@@ -221,6 +233,7 @@ export async function startHudPreview(
           compileHudPreviews(root),
           compileContainerPreviews(config(root), !!vanillaRoot),
         ]);
+        generated=screenTextures(compileScreens(nextHuds));
         previews = nextHuds;
         containers = nextContainers;
         error = "";
@@ -272,7 +285,7 @@ export async function startHudPreview(
           revision,
           error,
           previews: [
-            ...previews.map((h) => ({ id: h.id, state: h.state })),
+            ...previews.map((h) => ({ id: h.id, state: h.state, interactive: !!h.onPointer })),
             ...containers.map(({ id, state }) => ({ id, state })),
           ],
         });
@@ -284,7 +297,10 @@ export async function startHudPreview(
           data += chunk;
           if (data.length > 65536) throw Error("Request too large");
         }
-        const { id, state } = JSON.parse(data) as { id: string; state: HudState };
+        const { id, state, events = [] } = JSON.parse(data) as {
+          id: string; state: HudState; events?: HudPointerEvent[];
+        };
+        if (!Array.isArray(events) || events.length > 32) throw Error("Invalid pointer batch");
         const container = containers.find((value) => value.id === id);
         if (container) {
           json(previewMotion({ ...container.frame, animatedDraw: container.render(state ?? {}) }));
@@ -292,19 +308,27 @@ export async function startHudPreview(
         }
         const hud = previews.find((h) => h.id === id);
         if (!hud) throw Error("Preview not found");
-        const merged = mergeHudState(hud, hud.state, state);
+        let merged = mergeHudState(hud, hud.state, state);
+        for (const event of events) merged = applyHudPointer(hud, merged, event);
         const layout = layoutHud(hud, merged);
         if (hud.render) assertHudGeometry(layout, hudGeometrySignature(layoutHud(hud)));
         const c = config(root);
-        if (c.targets.some((t) => t === "bedrock" || t === "netease"))
+        if (!hud.screen && c.targets.some((t) => t === "bedrock" || t === "netease"))
           encodeHud(c.id, layout, merged);
-        json(previewMotion(resolveHud(layout, merged)));
+        const frame = previewMotion(resolveHud(layout, merged));
+        json(events.length ? { ...frame, state: merged } : frame);
         return;
       }
       if (req.method === "GET" && url.pathname === "/asset") {
         const name = url.searchParams.get("path") ?? "";
         if (!/^textures\/[a-z0-9_./-]+\.png$/.test(name) || name.split("/").includes(".."))
           throw Error("Invalid asset");
+        const texture=generated.get(name);
+        if(texture){
+          res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"no-store"});
+          res.end(texture);
+          return;
+        }
         const assets = realpathSync(join(root, "assets")),
           file = realpathSync(resolve(assets, name)),
           rel = relative(assets, file);
@@ -349,13 +373,18 @@ export async function startHudPreview(
 }
 
 function previewMotion<T extends HudFrame>(frame: T) {
+  for (const node of frame.draw) {
+    if (node.animation) Object.assign(node,{motion:samplesFor(node.animation)});
+  }
   const animation = frame.animation;
   if (!animation) return frame;
   // Sample the shared animation curve, including the end pose before looping.
-  const samples = Array.from({ length: 33 }, (_, i) =>
+  return { ...frame, motion: samplesFor(animation) };
+}
+function samplesFor(animation:NonNullable<HudFrame['animation']>) {
+  return Array.from({ length: 33 }, (_, i) =>
     animationFrame({ ...animation, repeat: "once" }, (animation.duration * i) / 32),
   );
-  return { ...frame, motion: samples };
 }
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rimeweave UI Preview</title>
@@ -397,6 +426,7 @@ function bitmapLabel(el, n) {
   }).catch(()=>{});
 }
 function drawElements(parent, draw, x, y) {
+  const running = new Map([...parent.children].map(el=>[el.dataset.track,el.getAnimations()[0]?.currentTime]));
   parent.replaceChildren();
   for (const n of draw) {
     const el = document.createElement('div');
@@ -423,6 +453,12 @@ function drawElements(parent, draw, x, y) {
       if (n.vanillaText) bitmapLabel(el,n);
     }
     parent.append(el);
+    if(n.motion){
+      el.dataset.track=JSON.stringify([n.x,n.y,n.kind,n.animation,n.text,n.texture]);
+      const effect=el.animate(n.motion.map(p=>({opacity:p.opacity,transform:'translate('+p.offset[0]+'px,'+p.offset[1]+'px)'})),
+        {duration:n.animation.duration*50,iterations:n.animation.repeat==='loop'?Infinity:1,fill:'both'});
+      effect.currentTime=running.get(el.dataset.track)??0;
+    }
   }
 }
 function layer() {
@@ -430,14 +466,76 @@ function layer() {
   el.className = 'preview-layer';
   return el;
 }
-async function draw() {
+const canvas = document.querySelector('#canvas');
+let hitLayer, pointerId, sending = false, queue = [];
+function clearPointer() {
+  const id = pointerId;
+  pointerId = undefined;
+  queue = [];
+  hitLayer = undefined;
+  canvas.style.touchAction = '';
+  if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+}
+function local(event) {
+  const rect = hitLayer.getBoundingClientRect();
+  return {x:(event.clientX-rect.left)*hitLayer.clientWidth/rect.width, y:(event.clientY-rect.top)*hitLayer.clientHeight/rect.height};
+}
+// Serialize batches so a slow frame cannot undo a later press or lose the release.
+async function flush() {
+  if (sending || !queue.length) return;
+  sending = true;
+  try {
+    while (queue.length) await draw(queue.splice(0,32));
+  } finally {sending = false;}
+}
+function enqueue(event) {
+  queue.push(event);
+  if (event.type !== 'move') void flush();
+  else if (!sending && queue.length === 1) requestAnimationFrame(flush);
+}
+canvas.onpointerdown = e => {
+  if (!hitLayer || pointerId !== undefined || !e.isPrimary || e.button !== 0) return;
+  const point = local(e);
+  if (point.x<0 || point.y<0 || point.x>=hitLayer.clientWidth || point.y>=hitLayer.clientHeight) return;
+  pointerId=e.pointerId;
+  canvas.setPointerCapture(pointerId);
+  enqueue({type:'down', ...point});
+};
+canvas.onpointermove = e => {
+  if (!hitLayer || (pointerId !== undefined && pointerId !== e.pointerId) || !e.isPrimary) return;
+  const point = local(e);
+  if (pointerId === undefined && (point.x<0 || point.y<0 || point.x>=hitLayer.clientWidth || point.y>=hitLayer.clientHeight)) return;
+  enqueue({type:'move', ...point});
+};
+canvas.onpointerup = e => {
+  if (pointerId !== e.pointerId) return;
+  pointerId=undefined;
+  enqueue({type:'up', ...local(e)});
+};
+function cancelDrag() {
+  if (pointerId === undefined) return;
+  const id = pointerId;
+  pointerId = undefined;
+  if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  enqueue({type:'cancel'});
+}
+canvas.onlostpointercapture = canvas.onpointercancel = e => {
+  if (pointerId === e.pointerId) cancelDrag();
+};
+window.addEventListener('blur',cancelDrag);
+window.addEventListener('keydown',e=>{if(e.key==='Escape') cancelDrag()});
+async function draw(events=[]) {
   const token = ++serial;
   if (!select.value) {nodes.replaceChildren();motionKey='';return;}
   try {
-    const response = await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch})});
+    const response = await fetch('/api/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:select.value,state:patch,events})});
     const frame = await response.json();
     if (token !== serial) return;
     if (!response.ok) {err.textContent=frame.error;return;}
+    if (frame.state) {
+      patch = frame.state;
+      if (!fields.contains(document.activeElement)) inputs();
+    }
     const x = (frame.anchor.endsWith('left')?0:frame.anchor.endsWith('right')?480-frame.width:(480-frame.width)/2)+frame.offset[0];
     const y = (frame.anchor.startsWith('top')?0:frame.anchor.startsWith('bottom')?270-frame.height:(270-frame.height)/2)+frame.offset[1];
     const key = frame.id+':'+revision;
@@ -454,7 +552,13 @@ async function draw() {
       drawElements(motionLayer, frame.animatedDraw, x, y);
       drawElements(nodes.lastElementChild, frame.foregroundDraw, x, y);
     } else drawElements(motionLayer, frame.draw, x, y);
-    document.querySelector('#crosshair').hidden = !!frame.animatedDraw;
+    if (restart && list.find(h=>h.id===select.value)?.interactive) {
+      hitLayer=document.createElement('div');
+      Object.assign(hitLayer.style,{position:'absolute',left:x+'px',top:y+'px',width:frame.width+'px',height:frame.height+'px'});
+      nodes.append(hitLayer);
+      canvas.style.touchAction='none';
+    }
+    document.querySelector('#crosshair').hidden = !!frame.animatedDraw || !!hitLayer;
     if (restart && frame.motion) {
       motionLayer.animate(frame.motion.map(point=>({opacity:point.opacity,transform:'translate('+point.offset[0]+'px, '+point.offset[1]+'px)'})), {
         duration:frame.animation.duration*50,
@@ -464,6 +568,6 @@ async function draw() {
     }
   } catch (e) {err.textContent=String(e);}
 }
-async function refresh(){try{const data=await(await fetch('/api/previews')).json();if(data.revision===revision)return;revision=data.revision;err.textContent=data.error;status.textContent=data.error?'Compile error':data.previews.length?'Live':'No @Preview';const old=select.value;list=data.previews;select.replaceChildren(...list.map(h=>{const option=document.createElement('option');option.value=option.textContent=h.id;return option}));if(list.some(h=>h.id===old))select.value=old;else patch={};const current=list.find(h=>h.id===select.value);if(current)patch=Object.fromEntries(Object.entries(patch).filter(([key,value])=>Object.hasOwn(current.state,key)&&typeof current.state[key]===typeof value));inputs();draw()}catch(e){status.textContent='Disconnected'}}
-select.onchange=()=>{patch={};motionKey='';inputs();draw()};document.querySelector('#replay').onclick=()=>{motionKey='';draw()};document.querySelector('#reset').onclick=()=>{patch={};inputs();draw()};refresh();setInterval(refresh,500);
+async function refresh(){try{const data=await(await fetch('/api/previews')).json();if(data.revision===revision)return;if(hitLayer)patch={};clearPointer();revision=data.revision;err.textContent=data.error;status.textContent=data.error?'Compile error':data.previews.length?'Live':'No @Preview';const old=select.value;list=data.previews;select.replaceChildren(...list.map(h=>{const option=document.createElement('option');option.value=option.textContent=h.id;return option}));if(list.some(h=>h.id===old))select.value=old;else patch={};const current=list.find(h=>h.id===select.value);if(current)patch=Object.fromEntries(Object.entries(patch).filter(([key,value])=>Object.hasOwn(current.state,key)&&typeof current.state[key]===typeof value));inputs();draw()}catch(e){status.textContent='Disconnected'}}
+select.onchange=()=>{clearPointer();patch={};motionKey='';inputs();draw()};document.querySelector('#replay').onclick=()=>{clearPointer();motionKey='';draw()};document.querySelector('#reset').onclick=()=>{clearPointer();motionKey='';patch={};inputs();draw()};refresh();setInterval(refresh,500);
 </script></body></html>`;

@@ -60,6 +60,12 @@ export function bedrockEntities(
     const property = c.id + ":state";
     const states = effectiveStates(d);
     const customIds=[...new Set([...d.behaviors??[],...states.flatMap(state=>state.behaviors)].flatMap(goal=>goal.kind==="custom"?[goal.id]:[]))];
+    const visuals = d.client?.properties ?? [];
+    if (target === "netease" && visuals.length) throw Error("Viewer visuals require Bedrock Script API or Java");
+    const viewerProperties = Object.fromEntries(visuals.map(({key, initial, range}) => [
+      c.id + ":rw_view_" + key,
+      { type: range ? "float" : "bool", default: initial, range, client_sync: true },
+    ]));
     const customProperties=Object.fromEntries(customIds.map(id=>[c.id+":rw_goal_"+id,{type:"bool",default:false,client_sync:false}]));
     const group = (name: string) => c.id + ":rw_state_" + name;
     const stateIndex = nativeStateId;
@@ -179,9 +185,10 @@ export function bedrockEntities(
             identifier: c.id + ":" + d.id,
             is_spawnable: d.spawnable ?? true,
             is_summonable: true,
-            ...(states.length||customIds.length
+            ...(states.length||customIds.length||visuals.length
               ? {
                   properties: {
+                    ...viewerProperties,
                     ...customProperties,
                     ...actionProperties,
                     ...(states.length?{[property]: {

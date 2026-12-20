@@ -102,6 +102,7 @@ const texturePath = (value: string) =>
 const fileTexture = (value: string) => (value.endsWith(".png") ? value : value + ".png");
 export function hasTypedVisuals(entity: EntityPlan) {
   return !!(
+    entity.client?.properties?.length ||
     entity.client?.importFrom ||
     entity.client?.clips ||
     entity.client?.parameters ||

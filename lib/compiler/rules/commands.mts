@@ -6,13 +6,27 @@ import {
   resolveHud,
 } from "../../../sdk/ui/layout.mts";
 import { encodeHud, hideTitle, titlePacket } from "../../../sdk/ui/title-packet.mts";
-import type { Program, Action } from "../../../sdk/index.mts";
+import type { Program, Action, Target } from "../../../sdk/index.mts";
+export function itemUseBindings(ir: Program) {
+  const groups = new Map<string, Action[]>();
+  for (const rule of ir.rules) {
+    if (rule.event !== "useOnBlock") continue;
+    if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(rule.item)) throw Error("Invalid item: " + rule.item);
+    if (!groups.has(rule.item)) groups.set(rule.item, []);
+    groups.get(rule.item)!.push(...rule.actions);
+  }
+  return Array.from(groups, ([item, actions], index) => ({ item, actions, fn: "use_on_block_" + index }));
+}
+
 // Lower the same rules to Java and Bedrock command dialects.
-export function lower(id: string, ir: Program, java: boolean, forge = false) {
+export function lower(id: string, ir: Program, target: Target) {
+  const forge = target === "forge";
+  const java = forge || target === "fabric" || target === "neoforge";
   const files: Record<string, string> = {};
   const prefix = java ? id + ":" : id + "/";
   const groups = new Map<number, Action[]>();
   for (const rule of ir.rules) {
+    if (rule.event === "useOnBlock") continue;
     const n = rule.event === "first" ? 0 : rule.ticks;
     if (rule.event !== "first" && (!Number.isInteger(n) || n < 1 || n > 2147483647))
       throw Error("Invalid tick interval: " + n);
@@ -27,6 +41,11 @@ export function lower(id: string, ir: Program, java: boolean, forge = false) {
   let branch = 0;
   function emit(a: Action): string {
     switch (a.op) {
+      case "openScreen":
+        if (!/^[a-z][a-z0-9_]{0,31}$/.test(a.id)) throw Error("Invalid screen ID: " + a.id);
+        if (java) return "rimeweave_" + id + "_screen " + a.id;
+        if (target === "netease") return "tag @s add " + id + ".screen." + a.id;
+        return "scriptevent " + id + ":screen " + a.id;
       case "hud":
       case "hideHud": {
         if (java && !forge) throw Error("Java HUD requires runtime mode");
@@ -114,5 +133,7 @@ export function lower(id: string, ir: Program, java: boolean, forge = false) {
     put(dispatch, commands);
     timers.push({ interval, fn: prefix + dispatch });
   }
-  return { files, timers };
+  const uses = itemUseBindings(ir);
+  for (const { fn, actions } of uses) put(fn, actions.map(emit));
+  return { files, timers, uses };
 }

@@ -9,10 +9,10 @@
 在仓库根目录首次运行 `npm ci`，然后构建示例。
 
 ```sh
-node lib/cli.mts build bedrock -p examples/compiler-backend
+node lib/cli.mts build bedrock -p docs/compiler-backend
 ```
 
-产物位于 `examples/compiler-backend/dist/`。基岩版导入 `.mcaddon`，在测试世界启用行为包和资源包。其他目标可将命令里的 `bedrock` 换成上方的目标名，详见[示例总览](../README.md)。
+产物位于 `docs/compiler-backend/dist/`。基岩版导入 `.mcaddon`，在测试世界启用行为包和资源包。其他目标可将命令里的 `bedrock` 换成上方的目标名，详见[编译指南](../compilation.md)。
 
 ## 检查产物
 

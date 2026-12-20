@@ -3,7 +3,7 @@ export type { ParticleLimits, ParticleEstimate } from "./particle-manager.mts";
 export type ParticleId = `${string}:${string}`;
 
 export interface ParticleLocation {
-  readonly dimension: "overworld" | "nether" | "end";
+  readonly dimension: import("./game.mts").DimensionId;
   readonly x: number;
   readonly y: number;
   readonly z: number;

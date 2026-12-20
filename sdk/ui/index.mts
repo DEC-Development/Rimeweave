@@ -1,3 +1,7 @@
+import type { HudPointerEvent } from "./pointer.mts";
+export { createLookPointer, tracePoints, type HudPoint, type HudPointerEvent } from "./pointer.mts";
+export { defineScreen, DragPath, Pressable, Animated, type ScreenDefinition, type ScreenOptions, type ScreenState, type PatternDot, type DotState, type DragPathOptions } from "./screen.mts";
+export { PatternGrid, Crosshair, drawPattern, type PatternState, type PatternOptions } from "./pattern.mts";
 import type { UiAnimation } from "./animation.mts";
 export { Animate, Fade, FadeIn, FadeOut, Slide, SlideIn, SlideOut, EaseIn, EaseOut, EaseInOut, Loop, animationFrame, type AnimationTrack, type UiAnimation, type UiAnimationFrame } from "./animation.mts";
 export { defineContainerScreen, Slot, SlotGrid, type ContainerScreen, type ContainerSlot } from "./container.mts";
@@ -24,6 +28,7 @@ export interface HudStyle<S extends HudState> {
   readonly width: number;
   readonly height: number;
   readonly visible?: Value<S, boolean>;
+  readonly interaction?: import("./screen.mts").ScreenComponent;
 }
 export type HudNode<S extends HudState = HudState> = HudStyle<S> &
   (
@@ -60,7 +65,10 @@ export interface HudDefinition<S extends HudState = HudState> {
   readonly anchor: Anchor;
   readonly offset?: readonly [number, number];
   readonly animation?: UiAnimation;
+  readonly screen?: import("./screen.mts").ScreenLayout;
   readonly root?: HudNode<S>;
+  /** Pure local-coordinate input handler shared by the game and HUD preview. */
+  readonly onPointer?: (state: Readonly<S>, event: HudPointerEvent) => S;
   readonly render?: (state: Readonly<S>) => HudNode;
 }
 export function defineHud<S extends HudState>(
@@ -82,6 +90,7 @@ type Widen<T> = T extends string
           : T;
 export type HudPatch<S extends HudState> = { [K in keyof S]?: Widen<S[K]> };
 export interface HudAPI {
+  open(player: { readonly id: string }, screen: import("./screen.mts").ScreenDefinition): void;
   show<S extends HudState>(
     player: { readonly id: string },
     definition: HudDefinition<S>,
@@ -92,6 +101,11 @@ export interface HudAPI {
     definition: HudDefinition<S>,
     state: HudPatch<NoInfer<S>>,
   ): void;
+  pointer<S extends HudState>(
+    player: { readonly id: string },
+    definition: HudDefinition<S>,
+    event: HudPointerEvent,
+  ): Readonly<S>;
   hide(player: { readonly id: string }): void;
 }
 

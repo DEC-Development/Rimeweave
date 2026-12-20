@@ -16,6 +16,8 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 
 | 想做什么 | 项目 | 从这里读 |
 | --- | --- | --- |
+| 自定义维度、地形、遗迹与跨维度门 | [worldgen](worldgen/README.md) | [生成规则](worldgen/src/main.mts) · [结构模板](worldgen/src/structures.mts) |
+| 双向传送门、模型展示与视差窗口 | [render](render/README.md) | [双向门](render/src/gates.mts) · [模型动画](render/src/turntable.mts) · [世界采集与视差](render/src/looking-glass.mts) |
 | 召来夜航鲸，点亮随动画摆动的双鳍 | [lanternwake](lanternwake/README.md) | [星潮罗盘](lanternwake/src/main.mts) · [模型与飞行](lanternwake/src/whale.mts) · [星光轨迹](lanternwake/src/starlight.mts) |
 | 处理事件与定时任务 | [runtime](runtime/README.md) | [玩家姿态、装备、经验与游戏事件](runtime/src/main.mts) |
 | Forge 与 LeviLamina | [forge-levilamina](forge-levilamina/README.md) | [进入游戏、持久化、方块保护与定时任务](forge-levilamina/src/main.mts) |
@@ -28,6 +30,7 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 | 创建生物 | [custom-entity](custom-entity/README.md) | [直接响应交互](custom-entity/src/listener.mts) · [受惊和恢复](custom-entity/src/entities.mts) · [自定义 AI 与骑乘](custom-entity/src/goals.mts) |
 | 制作 Boss | [entity-visuals](entity-visuals/README.md) | [连招、并行动画、打断和转阶段](entity-visuals/src/guards.mts) · [动画、材质与时间轴](entity-visuals/src/frost.mts) |
 | 制作粒子 | [particles](particles/README.md) | [变量和发射器](particles/src/particles.mts) · [触发效果](particles/src/main.mts) |
+| 九宫格划线 | [hud-gestures](hud-gestures/README.md) | [图案锁](hud-gestures/src/lock.mts) · [进入提示](hud-gestures/src/main.mts) |
 | 绘制 HUD | [hud](hud/README.md) | [布局与预览](hud/src/overlay.mts) · [状态更新](hud/src/main.mts) |
 | 自定义容器界面 | [container-ui](container-ui/README.md) | [寒霜酿造台](container-ui/src/brewing.mts) · [箱子布局](container-ui/src/screen.mts) · [物品变化](container-ui/src/main.mts) · [布局与交互指南](../docs/container-ui.md) |
 
@@ -46,4 +49,3 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 ## 编译与创作工作流
 
 - [design](design/README.md) 用 Markdown 描述雪原驿站，按[项目说明](design/README.md)配置设计编译。
-- [compiler-backend](compiler-backend/README.md) 展示[目标版本范围](compiler-backend/rimeweave.json)和[可替换的编译后端](compiler-backend/compilers)。

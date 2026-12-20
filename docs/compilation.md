@@ -57,7 +57,7 @@ LeviLamina 产物包含 `plugins/<id>/` 和配套 `.mcaddon`。runtime 项目默
 }
 ```
 
-模块 default 导出 `CompilerBackend[]`。下面的例子复用原生生成器，在生成包内增加构建信息；完整可运行项目见 [compiler-backend](../examples/compiler-backend)。
+模块 default 导出 `CompilerBackend[]`。下面的例子复用原生生成器，在生成包内增加构建信息；完整可运行项目见 [compiler-backend](./compiler-backend)。
 
 ```ts
 import { builtinBackends, type CompilerBackend } from "@dec-development/rimeweave/compiler";

@@ -57,7 +57,10 @@ test("typed animation controller uses native behavior state, shared geometry and
   assert.match(model.source, /behaviorAge.applyAsLong\(entity\)/);
   assert.match(model.source, /renderOriginInverse.transformPosition\(locator/);
   assert.match(model.source, /LightTexture.FULL_BRIGHT/);
-  assert.match(model.source, /MESH_6_0/);
+  const core = [...visual.bones.keys()].indexOf("core");
+  assert.ok(core >= 0);
+  assert.ok(model.source.includes(`MESH_${core}_0`));
+  assert.match(model.source, /Math\.acos/);
   assert.match(model.source, /new Cue\("winter_visuals:frost_pulse",null,"staff_tip"\)/);
   assert.match(model.source, /ParticleClient\.attach/);
   assert.match(model.source, /syncAttachments/);

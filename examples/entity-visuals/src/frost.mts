@@ -9,12 +9,37 @@ import type { Entity } from "@dec-development/rimeweave/runtime";
 import { castRadius, frostAura, frostPulse, frostWave } from "./particles.mts";
 import { report, trainingGuardId } from "./guide.mts";
 
+// 一步 16 刻，左右脚相差半个周期。目标相对髋部，单位为模型像素。
+const stride = 2 / 0.8;
+const walk = motion.loop(
+  motion.clip(
+    16,
+    motion.move("left_leg", 0, -0.6, 0),
+    motion.move("right_leg", 0, -0.6, 0),
+    motion.ik("left_leg", "left_shin", "left_foot", {
+      forward: (self) => -3 * Math.cos(self.elapsed * stride * Math.PI),
+      down: (self) => 8.4 - 2 * Math.max(0, Math.sin(self.elapsed * stride * Math.PI)),
+      keepLevel: true,
+    }),
+    motion.ik("right_leg", "right_shin", "right_foot", {
+      forward: (self) => 3 * Math.cos(self.elapsed * stride * Math.PI),
+      down: (self) => 8.4 - 2 * Math.max(0, -Math.sin(self.elapsed * stride * Math.PI)),
+      keepLevel: true,
+    }),
+    motion.move("body", 0, (self) => -0.6 + 0.4 * Math.sin(self.elapsed * stride * Math.PI) ** 2, 0),
+    motion.rotate("body", 2, (self) => -7 * Math.cos(self.elapsed * stride * Math.PI), 0),
+    motion.rotate("arm", (self) => -12 * Math.cos(self.elapsed * stride * Math.PI), 0, 0),
+    motion.rotate("other_arm", (self) => 12 * Math.cos(self.elapsed * stride * Math.PI), 0, 0),
+    motion.rotate("staff", (self) => 15 * Math.cos(self.elapsed * stride * Math.PI), 0, 0),
+    motion.rotate("mantle", (self) => 13 + 9 * Math.sin(self.elapsed * stride * Math.PI) ** 2, 0, 0),
+  ),
+);
+
 export const model = {
   geometry: "geometry.winter_sentinel",
   texture: "textures/entity/sentinel",
   spawnEgg: { base: "#397EAF", spots: "#B8FFFF" },
   animations: {
-    walk: "animation.winter_sentinel.walk",
     cast: "animation.winter_sentinel.cast",
     ward: "animation.winter_sentinel.ward",
     windup: "animation.winter_sentinel.windup",
@@ -24,6 +49,7 @@ export const model = {
     legacy: "animation.winter_sentinel.legacy",
   },
   clips: {
+    walk,
     idle: motion.loop(
       motion.clip(
         40,

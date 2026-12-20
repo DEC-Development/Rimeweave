@@ -50,7 +50,7 @@ export function applyNeoForgeEntities(
 ): void {
   const forge=loader==="forge";
   if (!forge&&!runtime && !entities.length && !particles.length && !hasContent(content) && !hud) return;
-  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length):undefined;
+  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering):undefined;
   const gameEvents=runtime?javaGameEventsSource(c.id,"neoforge"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const e of entities) {
@@ -64,7 +64,7 @@ export function applyNeoForgeEntities(
   }
   const pkg = "rimeweave.mod_" + c.id;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],loader);
-  const hudSources=hud?javaHudSources(c,loader):undefined;
+  const hudSources=hud||content.rendering?javaHudSources(c,loader,content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,true);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
   const projectileClient=javaProjectileSources(c,content,true).client;

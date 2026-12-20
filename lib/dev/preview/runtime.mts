@@ -30,6 +30,9 @@ export async function previewRuntime(c: Config, ticks: number, profile = false) 
     },
   };
   const api = {
+    openScreen(target: { id: string }, screen: { id: string }) {
+      if (!profile) console.log(`[${current}] ${target.id} open screen ${screen.id}`);
+    },
     world: {
       sendMessage(message: string) {
         calls.worldMessage++;
@@ -154,7 +157,7 @@ export async function prepareRuntimePreview(c: Config): Promise<string> {
           }));
           b.onLoad({ filter: /.*/, namespace: "preview" }, () => ({
             contents: `export const world = globalThis.__rimeweavePreview.world;
-export const hud={show(){},update(){},hide(){}};
+export const hud={open:globalThis.__rimeweavePreview.openScreen,show(){},update(){},hide(){}};
 import {createParticleManager} from ${JSON.stringify(particleManagerRuntimePath.replaceAll("\\", "/"))};
 export const system = globalThis.__rimeweavePreview.system;
 export const particles = createParticleManager({spawn:world.spawnParticle},system);

@@ -1,11 +1,12 @@
 import type { PlayerAnimation } from "./motion.mts";
-import type { HudDefinition, HudState, HudPatch } from "./ui/index.mts";
+import type { HudDefinition, ScreenDefinition, HudState, HudPatch } from "./ui/index.mts";
 export type Target = "fabric" | "neoforge" | "forge" | "bedrock" | "netease" | "levilamina";
 export type Command = string | { java: string; bedrock: string };
 export interface Player {
   message(text: string): void;
   showHud<S extends HudState>(definition: HudDefinition<S>, state?: HudPatch<NoInfer<S>>): void;
   hideHud(): void;
+  openScreen(screen: ScreenDefinition): void;
   playAnimation(animation: PlayerAnimation): void;
   stopAnimation(): void;
   give(item: string, count?: number): void;
@@ -16,6 +17,8 @@ export interface Player {
 }
 export type Actions = (player: Player) => void;
 export interface Rules {
+  /** Use a main-hand item on a block. Switching hotbar slots does not fire this rule. */
+  onItemUseOnBlock(item: `${string}:${string}`, actions: Actions): void;
   /** Once per player per world, persisted by a namespaced entity tag. */
   firstSeen(actions: Actions): void;
   /** Run for each online player every N game ticks. */
@@ -35,6 +38,10 @@ function actions(callback: Actions): Action[] {
         definition: definition as unknown as HudDefinition,
         state: state as HudState,
       });
+    },
+    openScreen(definition) {
+      if (!definition.screen) throw Error("Expected a screen defined with defineScreen");
+      list.push({ op: "openScreen", id: definition.id });
     },
     hideHud() {
       list.push({ op: "hideHud" });
@@ -72,6 +79,9 @@ export function defineFeature(setup: Feature): Feature {
 export function defineMod(...features: Feature[]): Program {
   const rules: Rule[] = [];
   const api: Rules = {
+    onItemUseOnBlock(item, callback) {
+      rules.push({ event: "useOnBlock", item, actions: actions(callback) });
+    },
     firstSeen(callback) {
       rules.push({ event: "first", actions: actions(callback) });
     },
@@ -86,6 +96,7 @@ export function defineMod(...features: Feature[]): Program {
 export type Action =
   | { op: "hud"; definition: HudDefinition; state: HudState }
   | { op: "hideHud" }
+  | { op: "openScreen"; id: string }
   | { op: "playerAnimation"; id:string; repeat:"once"|"loop"|"hold" }
   | { op: "stopPlayerAnimation" }
   | { op: "message"; text: string }
@@ -93,7 +104,7 @@ export type Action =
   | { op: "run"; command: Command }
   | { op: "tag"; name: string; enabled: boolean }
   | { op: "if"; name: string; present: boolean; actions: Action[] };
-export type Rule = ({ event: "first" } | { event: "interval"; ticks: number }) & {
+export type Rule = ({ event: "first" } | { event: "interval"; ticks: number } | { event: "useOnBlock"; item: string }) & {
   actions: Action[];
 };
 export interface Program {

@@ -4,6 +4,7 @@ import type { Config } from "../../project/types.mts";
 import type { HudDefinition, HudNode, HudState } from "../../../sdk/ui/index.mts";
 import { layoutHud, materializeHud, validateState } from "../../../sdk/ui/layout.mts";
 import { encodeHud } from "../../../sdk/ui/title-packet.mts";
+import { screenPlan } from "./screen.mts";
 import { validateAnimation } from "./animation.mts";
 
 const anchors = new Set([
@@ -22,7 +23,7 @@ const isColor = (value: unknown) =>
 export function validateHuds(c: Config, huds: HudDefinition[], options: { staticDecoration?: boolean } = {}): HudDefinition[] {
   if (
     !options.staticDecoration &&
-    huds.length &&
+    huds.some(hud => !hud.screen) &&
     c.mode !== "runtime" &&
     c.targets.some((t) => t === "fabric" || t === "neoforge")
   )
@@ -47,6 +48,8 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
       if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) || !validateState(value))
         throw Error("Invalid HUD state: " + key);
     }
+    const generated=new Set(hud.screen?screenPlan(hud.screen).edges.map(edge=>edge.texture+".png"):[]);
+    const limit=hud.screen?512:128;
     let count = 0;
     function binding(value: unknown, types: string[]) {
       if (value && typeof value === "object" && "field" in value) {
@@ -65,11 +68,13 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
     }
     function node(n: HudNode) {
       if (
-        ++count > 128 ||
+        ++count > limit ||
         !n ||
         ![n.width, n.height].every((v) => Number.isInteger(v) && v > 0 && v <= 2048)
       )
-        throw Error("Invalid HUD size or more than 128 nodes");
+        throw Error("Invalid HUD size or more than "+limit+" nodes");
+      if (n.interaction?.kind === "animation") validateAnimation(n.interaction.animation);
+      else if (n.interaction && !hud.screen) throw Error("Interactive components require defineScreen: " + hud.id);
       if (n.visible !== undefined) binding(n.visible, ["boolean"]);
       switch (n.kind) {
         case "row":
@@ -106,7 +111,7 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
           if (
             !/^textures\/[a-z0-9_./-]+\.png$/.test(n.texture) ||
             n.texture.split("/").includes("..") ||
-            !existsSync(join(c.root, "assets", n.texture))
+            (!generated.has(n.texture) && !existsSync(join(c.root, "assets", n.texture)))
           )
             throw Error("Missing HUD texture: " + n.texture);
           break;
@@ -124,7 +129,7 @@ export function validateHuds(c: Config, huds: HudDefinition[], options: { static
       }
     }
     node(materializeHud(hud));
-    if (!options.staticDecoration && c.targets.some((t) => t === "bedrock" || t === "netease"))
+    if (!hud.screen && !options.staticDecoration && c.targets.some((t) => t === "bedrock" || t === "netease"))
       encodeHud(c.id, layoutHud(hud), hud.state);
   }
   return huds;

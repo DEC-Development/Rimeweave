@@ -46,6 +46,25 @@ const sentinel = defineEntity({
 
 普通的数值 TS 回调允许条件表达式、常用 Math 函数和局部 const 计算。编译器生成 Java 原生浮点计算或 Bedrock Molang。动态关键帧在 Java 中使用模型自己的复用缓冲区。常量关键帧使用静态数组。
 
+## 用目标位置驱动关节
+
+`motion.ik` 接受上段、下段、末端三根连续的父子骨骼。编译器根据模型的三个旋转中心计算两段长度。下面让左脚向前迈步，抬脚时自动弯膝，脚底始终平行于父坐标系的地面。
+
+```ts
+const step = motion.loop(motion.clip(16,
+  motion.ik("left_leg", "left_shin", "left_foot", {
+    forward: self => -3 * Math.cos(self.elapsed * 2.5 * Math.PI),
+    down: self => 8.4 - 2 * Math.max(0, Math.sin(self.elapsed * 2.5 * Math.PI)),
+    keepLevel: true,
+  }),
+));
+```
+
+- 静止姿态中，上下两段都沿局部负 Y 轴向下，无预旋转。目标相对于上段枢轴，`forward` 指向负 Z，`down` 指向负 Y，单位是模型像素。超出臂展或离根部过近时，求解器将目标限制在可达边界。
+- `bend` 选 `"forward"` 或 `"backward"`，默认向前弯曲。`weight` 在 0 到 1 之间混合关节旋转。`keepLevel` 为真时，末端抵消两段旋转。同一片段不要再手动旋转已由 IK 控制的骨骼。
+- 这个求解器只处理前后、上下两个方向。落脚点由调用者给定，不会自动探测地形。完整步态见[守卫](../examples/entity-visuals/src/frost.mts)。
+- 要让命中检测和挂点跟随程序化动作，使用固定值或只依赖 `self.elapsed` 的单帧表达式。编译器按每秒 20 刻采样，单个片段最多 6000 刻。仅客户端可见的值不能决定服务端命中骨骼。
+
 ## 多阶段动画控制器
 
 控制器将动画组织成具有独立播放进度的状态机。下面的蓄力、出招、收招可以作为一个动作播放，也可以被另一个控制器使用。
@@ -105,6 +124,45 @@ const magicGlow = surface.material(
 材质可应用在实体表面或指定骨骼的渲染层。混合、光照、透明度、UV 变换、深度写入和背面裁切统一生成原生渲染状态。渲染层也可以根据实体状态选择贴图和可见骨骼。
 
 任意 GPU 着色程序受游戏渲染引擎限制。国际基岩的普通资源包使用 RenderDragon 提供的原生材质和着色器，不能直接加载跨平台自定义 GLSL。可移植的视觉效果通过上述材质组合和骨骼动画表达。
+
+## 为每位玩家显示不同外观
+
+用 `surface.property` 声明有类型的外观输入。在 `client.properties` 登记后，布尔输入可直接作为图层条件，数字输入可用作颜色、透明度、动画权重或 IK 目标。也可以在表达式里调用 `warmth(self)`。
+
+```ts
+import { surface } from "@dec-development/rimeweave/entity";
+import type { Entity, Player } from "@dec-development/rimeweave/runtime";
+
+const warmth = surface.property("warmth", 1);
+const marked = surface.property("marked", false);
+
+// 合并到 defineEntity 的 client 中
+const lighting = {
+  properties: [warmth, marked],
+  render: {
+    layers: [{
+      texture: "textures/entity/light",
+      when: marked,
+      material: surface.material(surface.glow(), surface.color(warmth, 1, 1)),
+    }],
+  },
+} as const;
+
+function guide(entity: Entity, player: Player) {
+  const view = entity.visuals.for(player);
+  if (!view.supported) return;
+  view.set(marked, true);
+  view.set(warmth, 0.25);
+  return () => {
+    view.reset(warmth);
+    view.reset(marked);
+  };
+}
+```
+
+数字默认范围为 0 至 1，可用 `surface.property("height", 8, [0, 16])` 指定其他范围。传入未登记的属性或越界值会报错。覆盖只影响目标玩家，重置只移除指定字段。把任务进度保存在游戏数据中，玩家重新加入或实体重新加载后按需重新应用外观。
+
+基岩版依赖 `@minecraft/server` 1.19.0 起提供的玩家属性覆盖方法，更新在下一刻生效。旧客户端可用 `view.supported` 判断。Java 使用目标玩家的实体数据包，重新进入跟踪范围时重发覆盖。见[夜航鲸](../examples/lanternwake/src/main.mts)。
 
 ## 玩家动作
 

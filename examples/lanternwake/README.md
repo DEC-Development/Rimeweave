@@ -28,6 +28,10 @@ node lib/cli.mts build bedrock -p examples/lanternwake
 
 如果只收到空地提示，换到头顶和前方没有树叶、屋檐的地方。等待中的鲸在连续加载约两分钟后离场。
 
+## 两人验证个人灯色
+
+让一位玩家召唤鲸，另一位玩家站在旁边观察同一只鲸。召唤者看到偏冷的灯光，每点亮一侧鳍，灯光就变暖一些。旁观者一直看到默认灯色。起航时召唤者的颜色覆盖会清除。两人共享游戏进度和世界粒子，只有灯光材质按玩家变化。旧版基岩脚本环境缺少属性覆盖接口时，两人都看到默认灯色。
+
 ## 从哪里改
 
 [罗盘与个人航次](src/main.mts) 通过 `whale.model.raycast` 找到当前命中的骨骼。对照[鲸的动作](src/whale.mts)、[星光效果](src/starlight.mts)和[模型](assets/models/entity/whale.geo.json)，可以看到每条光带的起点怎样随鳍移动。光带跟随模型里的 `west_light`、`east_light` 和 `crown_light` 三个挂点，调整模型块顺序不会改变挂点。

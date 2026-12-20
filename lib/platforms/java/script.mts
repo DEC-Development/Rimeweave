@@ -21,6 +21,7 @@ import {createGameAccess} from ${path(gameRuntimePath)};
 import {createCombat} from ${path(combatRuntimePath)};
 import {createStatusRuntime} from ${path(statusRuntimePath)};
 export const combat=createCombat(${JSON.stringify(modId)});
+import {canonicalDimension} from ${path(gameTypesPath)};
 export {vec} from ${path(gameTypesPath)};
 const nativeWorld = ${global}.world;
 const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name));
@@ -33,7 +34,7 @@ export const world = {...nativeWorld, data:gameAccess.data,getDimension:gameAcce
   spawnParticle(effect,location,overrides) {
   const {id,variables}=resolveParticle(effect,overrides);
   const {dimension,x,y,z}=location;
-  if (!["overworld","nether","end"].includes(dimension)||![x,y,z].every(Number.isFinite)) throw Error("Invalid particle location");
+  if (canonicalDimension(dimension)!==dimension||![x,y,z].every(Number.isFinite)) throw Error("Invalid particle location");
   nativeWorld.spawnParticle(id,location,variables);
 }};
 const itemSource={
@@ -44,7 +45,7 @@ export const items=createItemAPI(itemSource);
 export const system = ${global}.system;
 export const particles = createParticleManager({spawn:world.spawnParticle},system);
 world.spawnParticle=particles.spawn;
-export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
+export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),open:(player,screen)=>nativeWorld.__hud(player,JSON.stringify({screen})),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
 export const entities = createEntityBindings({world, system}, {watch(typeId) { world.__watchEntityEvents(typeId,true); return {
   drain() { return world.__entityEvents(typeId).map(record => {const [entityId,eventId]=record.split('\\t');return {entityId,eventId};}); },
   dispose() {world.__watchEntityEvents(typeId,false);}

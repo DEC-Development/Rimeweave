@@ -1,9 +1,12 @@
+import { visualProperty } from "./visual-property.mts";
 import type { EntityMaterial, VisualNumber } from "./entity-visuals.mts";
 
 type SurfaceEffect = EntityMaterial;
 
 /** Compose portable render effects. The backends choose their native shader and render state. */
 export const surface = {
+  /** A viewer-specific animation or material input. Numeric values default to [0, 1]. */
+  property: visualProperty,
   material(...effects: readonly SurfaceEffect[]): EntityMaterial {
     let material: EntityMaterial = {};
     for (const effect of effects) {

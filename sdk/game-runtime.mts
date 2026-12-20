@@ -1,10 +1,12 @@
+import { bindRenderHost } from "./render/host.mts";
+import { entityVisuals } from "./visual-property.mts";
 import { currentModel } from "./entity-model.mts";
 import { actionControl } from "./entity-action-runtime.mts";
 import { createScriptRuntime } from "./script-runtime.mts";
 import { captureMotion, restoreMotion } from "./spatial.mts";
 import { createDataStore } from "./data-store.mts";
 export { action } from "./script.mts";
-import { vec } from "./game.mts";
+import { vec, canonicalDimension } from "./game.mts";
 import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, InventoryStack, InventoryItemSnapshot, Rotation, Vector3, WorldBlock } from "./game.mts";
 import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, PlayerExperience } from "./player.mts";
 import type { ItemSnapshot } from "./item.mts";
@@ -110,11 +112,13 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     inventoryLocations.set(handle,location);return handle;
   }
   const scripts = createScriptRuntime(invoke, entity, args => data(undefined, undefined, args));
+  const renderContext = { get clock() { return scripts.clock; }, getPlayer };
   function entity(identity: Identity): Entity {
     const {id}=identity;
     const native=base(identity);
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
     const access: EntityAccess = {
+      get visuals() { return entityVisuals(native, invoke); },
       get model() {
         return currentModel(native, () => call<{position: Vector3; yaw: number; age?: number}>("entity.pose", {id}));
       },
@@ -164,11 +168,13 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     };
     if (identity.typeId === "minecraft:player") Object.defineProperties(native,Object.getOwnPropertyDescriptors(playerAccess(id)));
     Object.defineProperty(native, "actions", { get: () => actionControl(id,native as Entity) });
-    return scripts.actor(Object.defineProperties(native,Object.getOwnPropertyDescriptors(access)) as Entity);
+    const actor = scripts.actor(Object.defineProperties(native,Object.getOwnPropertyDescriptors(access)) as Entity);
+    if (identity.typeId === "minecraft:player") bindRenderHost(actor,invoke,renderContext);
+    return actor;
   }
   const dimensions = new Map<DimensionId, Dimension>();
   function dimension(id: DimensionId): Dimension {
-    if (!["overworld","nether","end"].includes(id)) throw Error("Unsupported dimension: "+id);
+    id=canonicalDimension(id);
     const existing=dimensions.get(id);if(existing)return existing;
     const ray=(origin:Vector3,direction:Vector3,distance:number)=>{
       const unit=vec.normalize(point(direction));if(!vec.length(unit))throw Error("Ray direction cannot be zero");
@@ -197,10 +203,12 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       raycastBlock(origin,direction,distance) { return call<NativeBlockHit | null>("dimension.raycastBlock",ray(origin,direction,distance))??undefined; },
       raycastEntities(origin,direction,distance) { return call<NativeEntityHit[]>("dimension.raycastEntities",ray(origin,direction,distance)).map(hit=>({...hit,entity:entity(hit.entity)})).sort((a,b)=>a.distance-b.distance); },
     };
+    bindRenderHost(value,invoke);
     dimensions.set(id,value);return value;
   }
   function getEntity(id:string) {const identity=call<Identity | null>("entity.find",{id});return identity?entity(identity):undefined;}
-  return { scripts, entity, dimension, data:data(), getEntity, getPlayer(id:string) {
+  function getPlayer(id:string) {
     const value=getEntity(id);return value?.typeId==="minecraft:player"?value as Player:undefined;
-  } };
+  }
+  return { scripts, entity, dimension, data:data(), getEntity, getPlayer };
 }

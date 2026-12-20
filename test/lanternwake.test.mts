@@ -36,6 +36,10 @@ test("the compass can reach both fins and the star through the full idle animati
 test("packaged Bedrock compass summons, rejects early and duplicate hits, sails, then releases the whale",async()=>{
   const [artifact]=await build(root,"bedrock",false);
   const files=unzipSync(readFileSync(artifact));
+  const properties = JSON.parse(strFromU8(files["lanternwake_BP/entities/whale.json"]))["minecraft:entity"].description.properties;
+  assert.deepEqual(properties["lanternwake:rw_view_warmth"], {type:"float", range:[0,1], default:1, client_sync:true});
+  const renders = strFromU8(files["lanternwake_RP/render_controllers/rw_whale.json"]);
+  assert.match(renders, /query\.property\('lanternwake:rw_view_warmth'\)/);
   const description = JSON.parse(strFromU8(files["lanternwake_RP/entity/whale.entity.json"]))["minecraft:client_entity"].description;
   assert.equal(description.spawn_egg, undefined);
   assert.deepEqual(description.materials, {default:"entity_alphatest",layer_1:"entity_beam_additive"});
@@ -59,7 +63,10 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
       getDynamicProperty:(key:string)=>data.get(key),
       setDynamicProperty:(key:string,value:string)=>data.set(key,value)};
   }
+  const changes: unknown[][] = [];
   const player={...handle("p","minecraft:player"),name:"Player",getRotation:()=>({x:0,y:0}),
+    setPropertyOverrideForEntity(target: {id:string}, key:string, value:number) {changes.push([target.id,key,value]);},
+    removePropertyOverrideForEntity(target: {id:string}, key:string) {changes.push([target.id,key,null]);},
     getHeadLocation:()=>eye,sendMessage:(text:string)=>messages.push(text)};
   const whale={...handle("w","lanternwake:whale"),state:"idle",rotation:{x:0,y:0},
     getRotation:()=>whale.rotation,setRotation:(r:{x:number;y:number})=>{whale.rotation=r;},
@@ -115,6 +122,7 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
     assert.equal(whale.data.get("lanternwake:lit"), "3");
     aim(0,3.55,7.3);
     assert.equal(whale.state,"sail");
+    assert.deepEqual(changes,[0.15,0.55,0.9,null].map(value=>["w","lanternwake:rw_view_warmth",value]));
     assert.equal(player.data.get("lanternwake:voyages"),"1");
     advance(125);
     assert.equal(spawned,false);

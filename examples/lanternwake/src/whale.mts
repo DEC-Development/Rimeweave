@@ -5,6 +5,9 @@ import { connect, halo, light, trail } from "./starlight.mts";
 export const chime = { java: "minecraft:block.note_block.chime", bedrock: "note.chime" };
 export const whaleId = "lanternwake:whale";
 
+// 只有引航人看见灯光从冷蓝逐渐转为暖金。
+export const warmth = surface.property("warmth", 1);
+
 const updateTicks = 2;
 const idleTimeout = 120 * 20;
 const flightDuration = 120;
@@ -30,6 +33,7 @@ export const whale = defineEntity({
   gravity: false,
   navigation: "fly",
   client: {
+    properties: [warmth],
     geometry: "geometry.lanternwake.whale",
     texture: "textures/entity/whale",
     hitboxes: ["west", "east", "crown", "body", "tail"],
@@ -40,7 +44,12 @@ export const whale = defineEntity({
           texture: "textures/entity/light",
           material: surface.material(
             surface.glow(),
-            surface.color(1, 1, 1, (self) => 0.72 + 0.26 * Math.sin(self.age * 3)),
+            surface.color(
+              warmth,
+              1,
+              (self) => 1 - 0.6 * warmth(self),
+              (self) => 0.72 + 0.26 * Math.sin(self.age * 3),
+            ),
           ),
         },
       ],

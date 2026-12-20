@@ -1,10 +1,16 @@
 import ts from "typescript";
 import { runInNewContext } from "node:vm";
 import * as ui from "../../../sdk/ui/index.mts";
-import type { HudNode, HudState } from "../../../sdk/ui/index.mts";
+import type { HudNode, HudState, HudPointerEvent } from "../../../sdk/ui/index.mts";
 
 const components = Object.freeze({
+  Animated:ui.Animated, Animate:ui.Animate, Fade:ui.Fade, FadeIn:ui.FadeIn, FadeOut:ui.FadeOut,
+  Slide:ui.Slide, SlideIn:ui.SlideIn, SlideOut:ui.SlideOut, EaseIn:ui.EaseIn, EaseOut:ui.EaseOut, EaseInOut:ui.EaseInOut, Loop:ui.Loop,
   At: ui.At,
+  Crosshair: ui.Crosshair,
+  PatternGrid: ui.PatternGrid,
+  drawPattern: ui.drawPattern,
+  tracePoints: ui.tracePoints,
   Preview: ui.Preview,
   Column: ui.Column,
   Row: ui.Row,
@@ -18,15 +24,18 @@ const components = Object.freeze({
   List: ui.List,
 });
 
-/** Evaluate only the UI render function and its referenced module declarations.
+/** Evaluate only the UI callback and its referenced module declarations.
  * Gameplay entrypoints and runtime imports are not executed during preview/build. */
-export function compileHudRender(
+export const compileHudRender = compileUiCallback<HudNode>;
+export const compileHudPointer = compileUiCallback<HudState>;
+
+function compileUiCallback<T>(
   render: Function,
   source: ts.SourceFile,
   variables: ReadonlyMap<string, ts.Expression | ts.FunctionDeclaration>,
   imports: ReadonlyMap<string, string>,
   namespaces: ReadonlySet<string>,
-): (state: Readonly<HudState>) => HudNode {
+): (state: Readonly<HudState>, event?: HudPointerEvent) => T {
   const code = render.toString();
   const parsed = ts.createSourceFile(
     "ui-render.js",
@@ -69,17 +78,21 @@ export function compileHudRender(
     if (Object.hasOwn(components, exported))
       scope[local] = components[exported as keyof typeof components];
   for (const namespace of namespaces) scope[namespace] = components;
-  const body = declarations.join("\n") + "\n(" + code + ")(__rw_preview_state)";
-  return (state) => {
+  const body = declarations.join("\n") + "\n(" + code + ")(__rw_preview_state, __rw_event)";
+  return (state, event) => {
     try {
       const result = runInNewContext(
         body,
-        { ...scope, __rw_preview_state: JSON.parse(JSON.stringify(state)) },
+        {
+          ...scope,
+          __rw_event: event && { ...event },
+          __rw_preview_state: JSON.parse(JSON.stringify(state)),
+        },
         { timeout: 300, contextCodeGeneration: { strings: false, wasm: false } },
       );
-      return JSON.parse(JSON.stringify(result)) as HudNode;
+      return JSON.parse(JSON.stringify(result)) as T;
     } catch (error) {
-      throw Error("Unable to evaluate HUD render function: " + String(error));
+      throw Error("Unable to evaluate HUD callback: " + String(error));
     }
   };
 }

@@ -1,0 +1,4 @@
+{
+  "extends": "../../examples/rules/tsconfig.json",
+  "include": ["src", "compilers"]
+}

@@ -11,6 +11,7 @@ export function preview(ir: Program, ticks: number) {
       const log = (line: string) => lines.push("[" + tick + "] " + line);
       switch (action.op) {
         case "hud":log("HUD "+action.definition.id+" "+JSON.stringify(action.state));break;
+        case "openScreen": log("open screen " + action.id); break;
         case "hideHud":log("hide HUD");break;
         case "playerAnimation":log("play animation "+action.id);break;
         case "stopPlayerAnimation":log("stop animation");break;
@@ -36,6 +37,7 @@ export function preview(ir: Program, ticks: number) {
   }
   for (let tick = 1; tick <= ticks; tick++) {
     for (const rule of ir.rules) {
+      if (rule.event === "useOnBlock") continue;
       if (rule.event === "first" ? tick === 1 : tick % rule.ticks === 0) run(rule.actions, tick);
     }
   }

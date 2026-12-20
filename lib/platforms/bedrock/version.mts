@@ -10,8 +10,11 @@ export function observableFormsVersion(c: Config) {
     : compareVersions(v, "1.26.50") >= 0 ? "2.2.0"
     : compareVersions(v, "1.26.30") >= 0 ? "2.1.0" : undefined;
 }
-export function bedrockServerVersion(c: Config, observableForms = false) {
+export function bedrockServerVersion(c: Config, observableForms = false, rendering = false) {
   if (compareVersions(bedrockVersion(c), "1.26.70") >= 0) return "2.12.0";
   if (nativeBlockEntities(c)) return "2.10.0";
-  return observableForms && observableFormsVersion(c) ? "2.8.0" : "1.16.0";
+  if (observableForms && observableFormsVersion(c)) return "2.8.0";
+  if (rendering && compareVersions(bedrockVersion(c), "1.21.70") < 0)
+    throw Error("Per-player rendering needs @minecraft/server 1.18+. Build with --minecraft 1.21.120 or newer.");
+  return rendering ? "1.18.0" : "1.16.0";
 }
