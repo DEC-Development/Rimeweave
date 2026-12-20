@@ -1,3 +1,4 @@
+import { neteaseCreative } from "./creative.mts";
 import { neteaseStorageScreen } from "./storage.mts";
 import { neteaseStatusResources } from "./status.mts";
 import { containerSize, containerMarker } from "../../compiler/ui/container.mts";
@@ -21,6 +22,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     icons: Record<string, object> = {},
     blocks: Record<string, unknown> = { format_version: [1, 1, 0] };
   const names: string[] = [];
+  const category = neteaseCreative(c.id, content.creativePlan, names, files);
   for (const block of content.blocks) {
     const identifier = c.id + ":" + block.id,
       alias = c.id + "_" + block.id;
@@ -32,7 +34,13 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     json("behavior_pack/netease_blocks/" + alias + ".json", {
       format_version: "1.19.50",
       "minecraft:block": {
-        description: { identifier, menu_category: { category: "construction" },...(block.container?{base_block:"netease_container",category:"construction"}:{}) },
+        description: {
+          identifier,
+          ...(block.creative !== undefined || content.creativePlan?.byId.has(block.id)
+            ? {category: category(block, "construction")}
+            : {menu_category: {category:"construction"}, ...(block.container ? {category:"construction"} : {})}),
+          ...(block.container ? {base_block:"netease_container"} : {}),
+        },
         components: {
           "minecraft:destructible_by_mining": { seconds_to_destroy: block.destroyTime ?? 1 },
           "minecraft:destructible_by_explosion": {
@@ -113,7 +121,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
       "minecraft:item": {
         description: {
           identifier,
-          category: gear || tool || item.ranged ? "equipment" : item.food ? "nature" : "items",
+          category: category(item, gear || tool || item.ranged ? "equipment" : item.food ? "nature" : "items"),
           ...(armor ? { custom_item_type: "armor" } : tool ? {custom_item_type:"weapon"} : charged?{custom_item_type:"ranged_weapon"}:item.throwable?{custom_item_type:"projectile_item"}:{}),
         },
         components,

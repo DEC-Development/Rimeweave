@@ -1,4 +1,5 @@
 import { surface } from "../../sdk/surface.mts";
+import { creative } from "../../sdk/creative.mts";
 import type { BlockPlan, ItemPlan, ProjectilePlan } from "../../sdk/content-plan.mts";
 import { nativeAttributes } from "../../sdk/attributes.mts";
 import type { AttributeDefinition } from "../../sdk/attributes.mts";
@@ -30,6 +31,7 @@ import type { Config } from "../project/types.mts";
 import { projectSources } from "./source.mts";
 
 export interface Declarations {
+  creativeSequence?: string[];
   huds: HudDefinition[];
   playerAnimations?: PlayerAnimation[];
   entities: EntityPlan[];
@@ -99,6 +101,9 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     true,
     ts.ScriptKind.JS,
   );
+  const creativeImports = new Set<string>();
+  const arrangements: ReturnType<typeof creative.arrange>[] = [];
+  const creativeModule = "@dec-development/rimeweave/creative";
   const surfaceImports=new Set<string>(), motionImports=new Set<string>(), aiImports=new Set<string>(), attributeImports=new Set<string>();
   const uiImports=new Map<string,string>(),uiNamespaces=new Set<string>();
   const direct = new Map<string, DeclarationKind>(),
@@ -129,6 +134,12 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const module = statement.moduleSpecifier.text,
         bindings = statement.importClause?.namedBindings;
+      if (module === creativeModule && bindings) {
+        if (ts.isNamespaceImport(bindings)) namespaces.set(bindings.name.text, module);
+        else for (const binding of bindings.elements)
+          if ((binding.propertyName ?? binding.name).text === "creative") creativeImports.add(binding.name.text);
+        continue;
+      }
       if (![entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,lootModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
       if(module===uiModule&&bindings){
         if(ts.isNamespaceImport(bindings))uiNamespaces.add(bindings.name.text);
@@ -154,6 +165,14 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
       variables.set(statement.name.text, statement);
   }
 
+  function creativeMethod(callee: ts.Expression) {
+    if (!ts.isPropertyAccessExpression(callee) || !Object.hasOwn(creative, callee.name.text)) return;
+    const owner = callee.expression;
+    if ((ts.isIdentifier(owner) && creativeImports.has(owner.text)) ||
+        (ts.isPropertyAccessExpression(owner) && owner.name.text === "creative" &&
+         ts.isIdentifier(owner.expression) && namespaces.get(owner.expression.text) === creativeModule))
+      return callee.name.text as keyof typeof creative;
+  }
   function registration(
     expression: ts.Expression,
     seen = new Set<ts.Node>(),
@@ -360,6 +379,13 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
     }
     if (ts.isCallExpression(node)) {
       const callee=node.expression;
+      const method = creativeMethod(callee);
+      if (method) {
+        const factory = creative[method] as (...args: unknown[]) => unknown;
+        const result = factory(...array(node.arguments));
+        if (method === "arrange") arrangements.push(result as ReturnType<typeof creative.arrange>);
+        return result;
+      }
       const uiName = ts.isIdentifier(callee) ? uiImports.get(callee.text) :
         ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && uiNamespaces.has(callee.expression.text) ? callee.name.text : undefined;
       if(ts.isPropertyAccessExpression(callee)&&isSurface(callee.expression)&&Object.hasOwn(surface,callee.name.text)){
@@ -402,6 +428,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
         }
         if (declaration === "defineBlock" || declaration === "defineItem" || declaration === "defineProjectile") {
           const value: Record<string, unknown> = { ...args[0] as object };
+          if (declaration !== "defineProjectile") creativeSequence.push(value.id as string);
           const kind = declaration === "defineBlock" ? "block" : declaration === "defineItem" ? "item" : "projectile";
           const hooks = scriptHooks(kind, value);
           if (Object.keys(hooks).length) value.events = hooks;
@@ -458,7 +485,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
   }
 
   function visit(node: ts.Node, conditional: boolean) {
-    if (ts.isCallExpression(node) && registration(node.expression)) {
+    if (ts.isCallExpression(node) && (registration(node.expression) || creativeMethod(node.expression) === "arrange")) {
       if (conditional)
         throw Error(
           "Resource definitions must be declared in a statically imported module, outside runtime callbacks: " +
@@ -475,6 +502,17 @@ export async function discoverDeclarations(c: Config, previewSource?: string): P
       ts.isSwitchStatement(node);
     ts.forEachChild(node, (child) => visit(child, nested));
   }
+  const creativeSequence: string[] = [];
   visit(source, false);
-  return { huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  const entries = new Map([...blocks, ...items].map(member => [member.id, member]));
+  for (const {destination, ids} of arrangements) {
+    if (!ids.length) throw Error("Empty creative arrangement");
+    ids.forEach((id, rank) => {
+      const member = entries.get(id);
+      if (!member) throw Error("Unregistered creative member: " + id);
+      if (member.creative !== undefined) throw Error("Duplicate creative placement: " + id);
+      Object.assign(member, { creative: creative.at(destination, rank) });
+    });
+  }
+  return { ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

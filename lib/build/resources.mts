@@ -105,11 +105,11 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
     dest.endsWith("/textures/terrain_texture.json") || dest.endsWith("/textures/item_texture.json");
   const blockTable = dest === "resource_pack/blocks.json";
   const langJson = /^assets\/[^/]+\/lang\/en_us\.json$/.test(dest);
-  const langText = /^resource_pack\/texts\/(zh_CN|en_US)\.lang$/.test(dest);
+  const langText = /^(resource_pack|[^/]+_RP)\/texts\/(zh_CN|en_US)\.lang$/.test(dest);
   const itemTag = /^data\/minecraft\/tags\/item\/((head|chest|leg|foot)_armor|swords|axes|pickaxes|shovels|hoes)\.json$/.test(dest);
   const uiDefs = dest.endsWith("/ui/_ui_defs.json");
-  const hudScreen = dest.endsWith("/ui/hud_screen.json");
-  if (!atlas && !blockTable && !langJson && !langText && !itemTag && !uiDefs && !hudScreen)
+  const uiScreen = dest.endsWith("/ui/hud_screen.json") || dest.endsWith("/ui/inventory_screen.json");
+  if (!atlas && !blockTable && !langJson && !langText && !itemTag && !uiDefs && !uiScreen)
     return false;
   const authored = readFileSync(src, "utf8").replace(/^\uFEFF/, "");
   if (langText) {
@@ -135,22 +135,22 @@ function mergeContentResource(dest: string, src: string, files: Files): boolean 
     );
     return true;
   }
-  if (hudScreen) {
-    if (existing.namespace !== "hud") throw Error("Invalid HUD namespace: " + dest);
+  if (uiScreen) {
+    if (existing.namespace !== generated.namespace) throw Error("Invalid UI namespace: " + dest);
     for (const name of Object.keys(generated)) {
       if (name === "namespace") continue;
       const patch = generated[name];
       const original = existing[name] ?? {};
       if (typeof original !== "object" || Array.isArray(original))
-        throw Error("Invalid HUD control: " + name);
+        throw Error("Invalid UI control: " + name);
       for (const key of Object.keys(patch)) {
         if (key !== "modifications" && Object.hasOwn(original, key))
-          throw Error("Conflicting HUD property: " + name + "." + key);
+          throw Error("Conflicting UI property: " + name + "." + key);
       }
       existing[name] = { ...original, ...patch };
       if (patch.modifications) {
         if (original.modifications !== undefined && !Array.isArray(original.modifications))
-          throw Error("Invalid HUD modifications: " + name);
+          throw Error("Invalid UI modifications: " + name);
         existing[name].modifications = [...(original.modifications ?? []), ...patch.modifications];
       }
     }

@@ -51,6 +51,8 @@ export interface ContainerSlotChangeEvent {
 /** A registered block and its matching inventory item. */
 export interface BlockProperties {
   readonly id: string;
+  /** Applies to the inventory item of this block. */
+  readonly creative?: import("./creative.mts").CreativePlacement;
   readonly displayName?: string;
   readonly texture: `textures/${string}`;
   /** Flat sprite for inventory UIs that cannot draw the block model. */

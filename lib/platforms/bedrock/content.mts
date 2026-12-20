@@ -1,3 +1,4 @@
+import { bedrockCreative } from "./creative.mts";
 import { stationTag,smithingTags } from "../../compiler/recipes/validate.mts";
 import { bedrockStorageSource } from "./legacy-storage.mts";
 import { bedrockStorageResources,storagePlans,bedrockContainerTitle,legacyStorageIcons } from "./storage.mts";
@@ -15,7 +16,7 @@ import { loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 export function bedrockContent(c: Config, content: ContentDefinitions, files: Files) {
   const bp = c.id + "_BP";
   const rp = c.id + "_RP";
-  const format_version = "1.21.50";
+  const creative = bedrockCreative(c, content.creativePlan, files);
   const modern=nativeBlockEntities(c);
   const json = (path: string, data: object) => {
     files[path] = JSON.stringify(data, null, 2);
@@ -65,9 +66,9 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
     }
     if(modern&&components["minecraft:custom_components"]){for(const component of components["minecraft:custom_components"] as string[])components[component]={};delete components["minecraft:custom_components"];}
     json(bp + "/blocks/" + block.id + ".json", {
-      format_version:modern?bedrockVersion(c):block.redstone||block.variants?.some(variant=>variant.redstone)?"1.21.120":"1.21.50",
+      format_version:modern?bedrockVersion(c):block.redstone||block.variants?.some(variant=>variant.redstone)?"1.21.120":creative.format(block),
       "minecraft:block": {
-        description: { identifier, menu_category: { category: "construction" },...(block.states?{states:Object.fromEntries(Object.entries(block.states).map(([key,values])=>[c.id+":"+key,values]))}:{}) },
+        description: { identifier, ...creative.menu(block, "construction", true),...(block.states?{states:Object.fromEntries(Object.entries(block.states).map(([key,values])=>[c.id+":"+key,values]))}:{}) },
         components,
         ...(permutations?.length?{permutations}:{}),
       },
@@ -153,13 +154,11 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
       components["minecraft:custom_components"]=componentsList;
     }
     json(bp + "/items/" + item.id + ".json", {
-      format_version,
+      format_version: creative.format(item),
       "minecraft:item": {
         description: {
           identifier,
-          menu_category: {
-            category: item.equipment || tool || item.ranged ? "equipment" : item.food ? "nature" : "items",
-          },
+          ...creative.menu(item, item.equipment || tool || item.ranged ? "equipment" : item.food ? "nature" : "items"),
         },
         components,
       },

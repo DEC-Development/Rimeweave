@@ -210,6 +210,8 @@ export interface ItemEvents {
 /** Registered inventory item, with optional game-backed use and combat hooks. */
 export interface ItemProperties {
   readonly id: string;
+  /** Leave unset for automatic placement. Set false to hide from creative inventory. */
+  readonly creative?: import("./creative.mts").CreativePlacement;
   readonly displayName?: string;
   readonly texture: `textures/${string}`;
   readonly maxStackSize?: number;

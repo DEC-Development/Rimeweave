@@ -20,7 +20,11 @@ import { projectAssets } from "../project/assets.mts";
 import { validateContainerScreen } from "./ui/container.mts";
 import { compareVersions } from "../project/versions.mts";
 
+import { planCreative, type CreativePlan } from "./creative.mts";
+
 export interface ContentDefinitions {
+  creativeSequence?: string[];
+  creativePlan?: CreativePlan;
   modelRigs?: Record<string, import("../../sdk/entity-model.mts").ModelRig>;
   blocks: BlockPlan[];
   items: ItemPlan[];
@@ -324,5 +328,7 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
   }
   validateRecipes(c,definitions);
   validateStatus(c,definitions);
-  return { playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
+  const creativePlan = [...definitions.blocks, ...definitions.items].some(m => m.creative !== undefined)
+    ? planCreative(definitions) : undefined;
+  return { ...(creativePlan ? { creativePlan } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

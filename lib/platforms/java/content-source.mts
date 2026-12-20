@@ -1,3 +1,4 @@
+import { javaCreative } from "./creative.mts";
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { toolProfile } from "../../compiler/tools/tool-profile.mts";
@@ -25,11 +26,7 @@ export function javaContentSources(
   const neo = target !== "fabric",
     pkg = "rimeweave.mod_" + c.id;
   const fields: string[] = [],
-    classes: string[] = [],
-    blockEntries: string[] = [],
-    itemEntries: string[] = [],
-    foodEntries: string[] = [],
-    equipmentEntries: string[] = [], toolEntries:string[]=[];
+    classes: string[] = [];
   const projectileSources=javaProjectileSources(c,content,neo);
   fields.push(...javaEffectFields(c,content,neo));
   fields.push(...projectileSources.fields);classes.push(...projectileSources.classes);
@@ -79,7 +76,6 @@ export function javaContentSources(
       (block.dropsSelf === false && !block.loot ? ".noLootTable()" : "")+
       (block.events?.onRandomTick?".randomTicks()":"")+(block.collision!==undefined||block.model||block.variants?.some(variant=>variant.model||variant.collision!==undefined)?".noOcclusion()":"");
     register("Block", field, block.id, "new " + cls + "(" + props + ")");
-    blockEntries.push("BLOCK_ITEM_" + index + (neo ? ".get()" : ""));
     register(
       "Item",
       "BLOCK_ITEM_" + index,
@@ -91,20 +87,11 @@ export function javaContentSources(
   const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
   for (const [index, item] of content.items.entries()) {
     const generated = javaItemSource(c.id, item, index, neo,c.mode==="runtime",target==="forge");
-    const tool=toolProfile(item);
-    const entries = item.equipment||item.ranged||item.throwable||tool?.kind==="sword" ? equipmentEntries : tool ? toolEntries : item.food ? foodEntries : itemEntries;
-    entries.push("ITEM_" + index + (neo ? ".get()" : ""));
     fields.push(...generated.fields);
     register("Item", "ITEM_" + index, item.id, generated.value);
     classes.push(generated.source);
   }
-  const tabEntries = [
-    ["BUILDING_BLOCKS", blockEntries],
-    ["INGREDIENTS", itemEntries],
-    ["FOOD_AND_DRINKS", foodEntries],
-    ["COMBAT", equipmentEntries],
-    ["TOOLS_AND_UTILITIES",toolEntries],
-  ] as const;
+  const {declarations, registration, tabEntries} = javaCreative(c.id, content, neo);
   const hasArmor = content.items.some(
     (item) => item.equipment && item.equipment.slot !== "offhand",
   );
@@ -136,10 +123,10 @@ export function javaContentSources(
       (neo&&content.effects?.length?`static final DeferredRegister<net.minecraft.world.effect.MobEffect> EFFECTS=DeferredRegister.create(BuiltInRegistries.MOB_EFFECT,"${c.id}");`:"") +
       (neo&&storage.fields.length?`static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES=DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE,"${c.id}");`:"") +
       (neo&&content.projectiles?.length?`static final DeferredRegister<EntityType<?>> PROJECTILE_TYPES=DeferredRegister.create(BuiltInRegistries.ENTITY_TYPE,"${c.id}");`:"") +
-      fields.join("\n") +
+      fields.join("\n") + declarations +
       (neo
-        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
-        : `public static void register(){${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
+        ? `public static void register(IEventBus bus){${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${registration}${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
+        : `public static void register(){${registration}${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
       (content.blocks.some(block=>block.states)?javaBlockPropertySource:"") + classes.join("\n") +
       "}",
     "ContentEvents.java": "package " + pkg + ";\n" + contentEventsSource.replace("__CONTENT_NAMESPACE__",c.id),
@@ -404,5 +391,6 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
   }
   for (const [tag, values] of [...armorTags,...toolTags])
     json("data/minecraft/tags/item/" + tag + ".json", { replace: false, values });
+  for (const tab of content.creativePlan?.tabs ?? []) lang["itemGroup." + c.id + "." + tab.id] = tab.title;
   if (Object.keys(lang).length) json(base + "lang/en_us.json", lang);
 }

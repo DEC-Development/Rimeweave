@@ -20,6 +20,7 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 | 处理事件与定时任务 | [runtime](runtime/README.md) | [玩家姿态、装备、经验与游戏事件](runtime/src/main.mts) |
 | Forge 与 LeviLamina | [forge-levilamina](forge-levilamina/README.md) | [进入游戏、持久化、方块保护与定时任务](forge-levilamina/src/main.mts) |
 | 定义方块和物品 | [blocks-items](blocks-items/README.md) | [放置和交互](blocks-items/src/main.mts) · [射线、耐久、飞行攻击](blocks-items/src/combat.mts) |
+| 创造栏顶部分页、自定义大类、混排方块和物品 | [creative](creative/README.md) | [分组与位置](creative/src/main.mts) · [接口说明](../docs/creative.md) |
 | 制作装备和武器 | [items](items/README.md) | [食物、盔甲和模型](items/src/main.mts) · [工具与修复](items/src/tools.mts) · [弓弩和投掷物](items/src/ranged-weapons.mts) |
 | 编写机器 | [block-machinery](block-machinery/README.md) | [信标和多方块结构](block-machinery/src/main.mts) · [熔炉、战利品容器、红石开关](block-machinery/src/machines.mts) |
 | 添加工作台和战斗规则 | [workshop](workshop/README.md) | [配方、伤害类型、抗性和暴击](workshop/src/main.mts) |
