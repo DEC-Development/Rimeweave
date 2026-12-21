@@ -11,11 +11,12 @@ import {
   landmark,
   box,
   template,
+  stamp,
   biome,
   portal,
   type WorldDefinition,
 } from "../sdk/worldgen.mts";
-import { install } from "../lib/platforms/bedrock/worldgen-runtime.mts";
+import { install, settle } from "../lib/platforms/bedrock/worldgen-runtime.mts";
 import { structurePieces, bedrockWorldgen } from "../lib/platforms/bedrock/worldgen.mts";
 import { bedrock } from "../lib/platforms/bedrock/pack.mts";
 import { javaDimensions } from "../lib/platforms/java/worldgen.mts";
@@ -34,7 +35,7 @@ const tiny = defineDimension(
 test("world declarations, region size and portal ambiguity", () => {
   validateWorlds(c.id, [winter]);
   assert.equal(winter.biomes.length, 7);
-  assert.equal(winter.features.length, 5);
+  assert.equal(winter.features.length, 11);
   assert.throws(() => validateWorlds("a", [tiny, tiny]), /duplicate dimension/);
   assert.throws(() => validateWorlds("a", [tiny, { ...tiny, id: "other" }]), /portal/);
   assert.throws(
@@ -58,6 +59,64 @@ test("world declarations, region size and portal ambiguity", () => {
     /budget/,
   );
 });
+test("large climate regions and a reachable village across world seeds", () => {
+  for (const seed of ["winter-01", "623", "-20974"]) {
+    const g = createGenerator(winter, seed);
+    const village = g.sites(3, 3)[0];
+    assert.deepEqual([village.x, village.z, village.template.name], [56, 56, "snowhaven"]);
+    assert.ok(village.y > winter.terrain.sea);
+    let boundaries = 0;
+    for (let z = -2048; z < 2048; z += 256) {
+      let last = "";
+      for (let x = -2048; x < 2048; x += 8) {
+        const biome = g.column(x, z).biome;
+        if (last !== biome) boundaries++;
+        last = biome;
+      }
+    }
+    assert.ok((16 * 4096) / boundaries > 110);
+  }
+});
+
+test("both village layouts have clear spawn pads after rotation and never repopulate on reload", () => {
+  const base = createGenerator(winter, "winter-01").sites(3, 3)[0];
+  for (const section of winter.structures[0].variants)
+    for (const turns of [0, 1, 2, 3] as const) {
+      const cells = new Map<string, string>();
+      for (const b of stamp(section, [base.x, base.y, base.z], turns)) {
+        for (let x = b.from[0]; x <= b.to[0]; x++)
+          for (let y = b.from[1]; y <= b.to[1]; y++)
+            for (let z = b.from[2]; z <= b.to[2]; z++) cells.set([x, y, z].join(), b.block);
+      }
+      const spawned: string[] = [],
+        world = new Store();
+      const dimension = {
+        getBlock(p: P) {
+          return {
+            isAir: (cells.get([p.x, p.y, p.z].join()) ?? "minecraft:air") === "minecraft:air",
+            isLiquid: false,
+          };
+        },
+        spawnEntity(id: string) {
+          spawned.push(id);
+        },
+      };
+      const spawn = () =>
+        settle(
+          dimension as unknown as Parameters<typeof settle>[0],
+          world as unknown as Parameters<typeof settle>[1],
+          "village",
+          { ...base, template: section, turns },
+        );
+      for (let n = 0; n < 7; n++) spawn();
+      assert.equal(spawned.length, 7);
+      assert.equal(spawned.filter((x) => x === "minecraft:villager").length, 4);
+      assert.ok(spawned.includes("minecraft:iron_golem"));
+      for (let n = 0; n < 10; n++) spawn();
+      assert.equal(spawned.length, 7);
+    }
+});
+
 test("merged foundations cover every column once and respect the native write budget", () => {
   const g = createGenerator(winter, "winter-01");
   let calls = 0;
@@ -109,8 +168,8 @@ test("stable seed, negative boundaries, smooth ground and no double writes acros
   assert.notDeepEqual([...createGenerator(winter, "123").plan(5, 4)], plans[3]);
   const labels = new Set<string>();
   let found = 0;
-  for (let x = -24; x < 24; x++)
-    for (let z = -24; z < 24; z++) {
+  for (let x = -96; x < 96; x += 3)
+    for (let z = -96; z < 96; z += 3) {
       labels.add(a.column(x * 16, z * 16).biome);
       for (const p of a.sites(x, z))
         if (p.radius > 8) {
@@ -124,7 +183,10 @@ test("stable seed, negative boundaries, smooth ground and no double writes acros
   assert.ok(found > 0);
 });
 test("noise is continuous at lattice borders and agrees with native ports", () => {
-  const g = createGenerator(winter, "winter-01");
+  const g = createGenerator(
+    { ...winter, terrain: { ...winter.terrain, scale: 1 }, structures: [] },
+    "winter-01",
+  );
   assert.deepEqual(
     [
       [0, 0],
@@ -236,6 +298,7 @@ function harness(def: WorldDefinition) {
   let tick = () => {},
     loaded = true,
     writes = 0,
+    blocksWritten = 0,
     areas = 0,
     boot = "",
     held = true;
@@ -269,7 +332,29 @@ function harness(def: WorldDefinition) {
       const typeId = this.blocks.get([x, y, z].join()) ?? "minecraft:air";
       return { typeId, isAir: typeId === "minecraft:air", isLiquid: false };
     }
+    containsBlock(v: Volume, filter: { excludeTypes: string[] }, allowUnloaded: boolean) {
+      assert.equal(allowUnloaded, false);
+      assert.deepEqual(filter.excludeTypes, ["minecraft:air"]);
+      for (const [key, block] of this.blocks) {
+        const [x, y, z] = key.split(",").map(Number);
+        if (
+          x >= v.a.x &&
+          x <= v.b.x &&
+          y >= v.a.y &&
+          y <= v.b.y &&
+          z >= v.a.z &&
+          z <= v.b.z &&
+          block !== "minecraft:air"
+        )
+          return true;
+      }
+      return false;
+    }
     fillBlocks(v: Volume | Points, b: string) {
+      blocksWritten +=
+        v instanceof Points
+          ? v.points.length
+          : (v.b.x - v.a.x + 1) * (v.b.y - v.a.y + 1) * (v.b.z - v.a.z + 1);
       writes++;
       if (v instanceof Points) for (const p of v.points) this.blocks.set([p.x, p.y, p.z].join(), b);
       else
@@ -378,12 +463,14 @@ function harness(def: WorldDefinition) {
   async function run(n: number) {
     for (let i = 0; i < n; i++) {
       const old = writes;
+      blocksWritten = 0;
       api.system.currentTick++;
       tick();
       for (const f of timers.splice(0)) f();
       await Promise.resolve();
       await Promise.resolve();
       assert.ok(writes - old <= def.terrain.writesPerTick);
+      assert.ok(blocksWritten <= 4096);
     }
   }
   return {
@@ -456,6 +543,47 @@ test("portal waits for chunks, checks headroom, releases loads and round-trips",
   }
   assert.equal(h.player.dimension, h.overworld);
   assert.equal(h.areas(), 0);
+  assert.equal(h.writes(), n);
+});
+test("lost chunks regenerate after reload even when the saved cursor or completion survived", async () => {
+  for (const ticks of [6, 32]) {
+    const h = harness(tiny);
+    h.key(false);
+    h.player.dimension = h.dest;
+    await h.run(ticks);
+    assert.ok(h.writes() > 0);
+    h.dest.blocks.clear();
+    h.start();
+    await h.run(32);
+    assert.equal(h.dest.blocks.get("0,0,0"), "minecraft:stone");
+    assert.equal(h.dest.blocks.get("8,63,7"), "minecraft:stone");
+    assert.equal(h.dest.blocks.get("7,66,8"), "minecraft:obsidian");
+    const n = h.writes();
+    h.dest.blocks.clear();
+    h.dest.blocks.set("15,200,15", "minecraft:diamond_block");
+    h.start();
+    await h.run(32);
+    assert.equal(h.writes(), n);
+    assert.equal(h.dest.blocks.size, 1);
+  }
+});
+test("portal waits for recovery despite stale completion and transient empty reads", async () => {
+  const h = harness(tiny);
+  await h.run(22);
+  assert.equal(h.player.dimension, h.dest);
+  h.player.dimension = h.overworld;
+  h.player.location = { x: 8.5, y: 63, z: 8.5 };
+  h.dest.blocks.clear();
+  await h.run(26);
+  assert.equal(h.player.dimension, h.dest);
+  assert.equal(h.dest.blocks.get("8,63,7"), "minecraft:stone");
+  h.key(false);
+  h.start();
+  const n = h.writes();
+  h.dest.blocks.clear();
+  await h.run(5 - (h.api.system.currentTick % 5));
+  h.dest.blocks.set("0,15,0", "minecraft:stone");
+  await h.run(20);
   assert.equal(h.writes(), n);
 });
 test("partial chunk can resume, completed chunk protects player edits after restart", async () => {

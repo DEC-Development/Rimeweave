@@ -3,6 +3,7 @@ import { progressLevel, valueOf, type HudLayout, type HudPrimitive } from "./lay
 
 /** The fixed-width title protocol shared by Bedrock and NetEase. */
 export const titlePacket = {
+  prefix: "rw:",
   visible: "Y",
   hidden: "N",
   textBytes: 48,
@@ -21,7 +22,7 @@ export const textSlotBytes =
   textHeaderBytes + titlePacket.textMarker.length + titlePacket.textBytes;
 
 export function titlePrefix(namespace: string): string {
-  return "rw:" + namespace + ":";
+  return titlePacket.prefix + namespace + ":";
 }
 
 export function titleHeader(namespace: string, hudId: string): string {

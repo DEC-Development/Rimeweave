@@ -81,7 +81,7 @@ function inverse(f: Frame) {
   return (v: Vector3) => vec.of(vec.dot(v,x)/det,vec.dot(v,y)/det,vec.dot(v,z)/det);
 }
 
-type Pose = {position: Vector3; yaw: number; age?: number};
+type Pose = {rotations?: ReadonlyMap<string,Triple>; position: Vector3; yaw: number; age?: number};
 export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined, tick: number): EntityModel {
   const yaw = pose.yaw*Math.PI/180, c = Math.cos(yaw)/16, s = Math.sin(yaw)/16;
   const root: Frame = { origin: pose.position, x: vec.of(c,0,s), y: vec.of(0,1/16,0), z: vec.of(s,0,-c) };
@@ -102,6 +102,8 @@ export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined
         for (let i=0;i<3;i++) delta[channel][i] += (values[i]-(channel==="scale"?1:0))*clip.weight;
       }
     }
+    const driven = pose.rotations?.get(bone.name);
+    if(driven) for(let i=0;i<3;i++) delta.rotation[i]+=driven[i];
     const frame=child(parent?.frame??root,parent?.pivot??zero,bone,delta.position,delta.rotation,delta.scale);
     frames.set(bone.name,{frame,pivot:bone.pivot});
     const cubes=bone.cubes.map((cube,cubeIndex) => {
@@ -149,7 +151,13 @@ export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined
   };
 }
 
-const models = new Map<string, { typeId: string; sample(pose: Pose): EntityModel }>();
+export function liveRig(entity:Pick<Entity,"id"|"typeId">) {
+ const model=models.get(entity.id);
+ if(!model || model.typeId!==entity.typeId) throw Error("IK requires a loaded model: "+entity.typeId);
+ return model;
+}
+
+const models = new Map<string, { rig: ModelRig; rotations:Map<string,Triple>; typeId: string; sample(pose: Pose): EntityModel }>();
 export function currentModel(entity: Pick<Entity,"id"|"typeId">, read: ()=>Pose) {
   const model=models.get(entity.id);
   return model?.typeId===entity.typeId ? model.sample(read()) : undefined;
@@ -160,9 +168,11 @@ export function attachModel(entity: Entity, rig: ModelRig, now: ()=>number) {
   function change(next: string | undefined) {
     if (next!==state) { state=next; start=now(); }
   }
+  const rotations=new Map<string,Triple>();
   const model={
-    typeId:entity.typeId,
+    rig, rotations, typeId:entity.typeId,
     sample(pose: Pose) {
+      pose = {...pose, rotations};
       if (cue) return sampleModel(rig,pose,cue.state,cue.tick);
       change(entity.state);
       return sampleModel(rig,pose,state,pose.age??now()-start);

@@ -116,6 +116,7 @@ test("Bedrock generated HUD injects native title bindings and real bundled TS se
   assert.equal(ui.rw_winter_hud_expedition_part_5_alpha.duration, 0.3);
   assert.equal(ui.root_panel.modifications[0].operation, "insert_front");
   assert.equal(ui.hud_title_text.modifications[0].array_name, "bindings");
+  assert.equal(ui.hud_title_text.modifications[0].value[1].source_property_name, "(not ((%.3s * #text) = 'rw:'))");
   const defs = JSON.parse(strFromU8(files["winter_hud_RP/ui/_ui_defs.json"]));
   assert.ok(defs.ui_defs.includes("ui/hud_screen.json"));
   const custom = ui.root_panel.modifications[0].value[0].rimeweave_winter_hud_expedition;

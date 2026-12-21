@@ -12,7 +12,8 @@ import { vec, type Vector3 } from "../sdk/game.mts";
 const root = resolve("examples/render");
 const url = (source: string) => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 
-test("the packaged Bedrock window reads native blocks and sends a bounded, per-viewer animated surface", async () => {
+for (const realm of ["overworld", "winter_realms:winter"])
+test("packaged Bedrock window and two-way gates render and teleport in " + realm, async () => {
   const [artifact] = await build(root, "bedrock", false, { minecraft: "1.26.32" });
   const files = unzipSync(readFileSync(artifact));
   const manifest = JSON.parse(strFromU8(files["lookingglass_BP/manifest.json"]));
@@ -40,7 +41,7 @@ test("the packaged Bedrock window reads native blocks and sends a bounded, per-v
   const teleports: Vector3[] = [],
     impulses: Vector3[] = [];
   const dimension = {
-    id: "minecraft:overworld",
+    id: realm === "overworld" ? "minecraft:overworld" : realm,
     getBlock(p: Vector3) {
       reads++;
       if (gates) {
@@ -84,7 +85,8 @@ test("the packaged Bedrock window reads native blocks and sends a bounded, per-v
         messages.push(message);
       },
     },
-    teleport(p: Vector3) {
+    teleport(p: Vector3, options: { dimension: typeof dimension }) {
+      assert.equal(options.dimension, dimension);
       teleports.push(p);
       this.location = p;
     },
@@ -122,7 +124,10 @@ test("the packaged Bedrock window reads native blocks and sends a bounded, per-v
       afterEvents: projectileSignals(),
       getAllPlayers: () => [player],
       getEntity: (id: string) => (id === player.id ? player : mob),
-      getDimension: () => dimension,
+      getDimension: (id: string) => {
+        assert.equal(id, realm);
+        return dimension;
+      },
     },
     system: {
       get currentTick() {
@@ -143,7 +148,8 @@ test("the packaged Bedrock window reads native blocks and sends a bounded, per-v
   const globals = globalThis as Record<string, unknown>;
   globals.__rwRender = mock;
   const api = url(
-    "export const {world,system}=globalThis.__rwRender; export class MolangVariableMap extends Map{setFloat(k,v){this.set(k,v)}} export class ItemStack{} export class BlockPermutation{}",
+    // Give each world a fresh module graph, including its native bindings.
+    "// " + realm + "\nexport const {world,system}=globalThis.__rwRender; export class MolangVariableMap extends Map{setFloat(k,v){this.set(k,v)}} export class ItemStack{} export class BlockPermutation{}",
   );
   try {
     const script = strFromU8(files["lookingglass_BP/scripts/main.js"]).replaceAll(

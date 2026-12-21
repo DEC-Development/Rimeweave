@@ -1,3 +1,4 @@
+import { motion as animation } from "./motion.mts";
 import type { EntityProperties } from "./entity.mts";
 import type { EntityPlan, EntityEvent, EntityState } from "./entity-plan.mts";
 import type { Entity } from "./runtime.d.mts";
@@ -69,11 +70,15 @@ export interface Locomotion {
 
 export interface ActionModel extends Omit<EntityClientDefinition, "controller" | "animate"> {
   locomotion?: Locomotion;
+  /** Live chains use the model pivots and are active throughout all main actions. */
+  ik?: readonly import("./kinematics.mts").JointChain[];
 }
 
 export type ActionEntity<Name extends string> = EntityProperties & {
   actions: Record<Name, EntityAction<NoInfer<Name> | "idle">>;
   on?: {
+    /** Runs on the attacker after a successful native melee hit. */
+    hit?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
     hurt?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
     interact?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
     tick?: Decision<NoInfer<Name> | "idle">;
@@ -86,7 +91,7 @@ export type ActionEntity<Name extends string> = EntityProperties & {
 
 export type SimpleEntity = Omit<ActionEntity<never>, "actions" | "on" | "client"> & {
   actions?: never;
-  client?: Omit<ActionModel, "locomotion">;
+  client?: Omit<ActionModel, "locomotion" | "ik">;
   on?: Partial<Record<"hurt" | "interact" | "tick", (self: Entity) => void>> & {
     load?(self: Entity, resources: import("./scope.mts").EntityResources): void;
     unload?(entity: Entity, reason?: "unload" | "dispose"): void;
@@ -161,7 +166,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
       typeof on !== "object" ||
       Array.isArray(on) ||
       Object.keys(on).some(
-        (key) => !["hurt", "interact", "tick", "change", "load", "unload"].includes(key),
+        (key) => !["hit", "hurt", "interact", "tick", "change", "load", "unload"].includes(key),
       ) ||
       (on.tick !== undefined && typeof on.tick !== "function") ||
       (on.change !== undefined && typeof on.change !== "function") ||
@@ -304,9 +309,14 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
               },
             };
   }
+  const hit = on?.hit;
+  if (typeof hit === "string") known(hit);
   const tick = on?.tick;
   const result: EntityPlan = {
     ...base,
+    ...(hit !== undefined && { onMeleeHit(entity: Entity) {
+      decide(entity, typeof hit === "function" ? hit : () => hit);
+    }}),
     stateMachine: { initial: "idle", states },
     events,
     triggers,
@@ -321,7 +331,19 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
       onStateChange: change && ((previous, current) => change(actor(entity), previous, current)),
     });
   if (client) {
-    const { locomotion: motion, ...model } = client;
+    const { locomotion: motion, ik, ...model } = client;
+    if(ik?.length){
+      const bones=ik.flatMap(chain=>chain.bones);
+      if(new Set(bones).size!==bones.length)throw Error("IK chains cannot share joints");
+      if(model.clips?.rw_ik)throw Error("Reserved IK clip rw_ik");
+      const tracks = ik.flatMap(chain=>chain.bones.map((bone,i)=>animation.rotate(bone,...chain.channels[i])));
+      const properties = ik.flatMap(chain=>chain.channels.flatMap(axes=>[...axes]));
+      model.properties=[...(model.properties??[]),...properties];
+      model.clips={...model.clips,rw_ik: { ...animation.loop(animation.clip(20,...tracks)), drivenChains: ik.map(chain=>chain.bones) }};
+      for(const state of Object.values(states)){
+        state.animation={...state.animation, play:[...(state.animation?.play??[]),"rw_ik"]};
+      }
+    }
     result.client = {
       ...model,
       ...(motion && { controller: locomotion(motion) }),

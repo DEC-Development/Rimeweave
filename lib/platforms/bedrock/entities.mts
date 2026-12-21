@@ -1,3 +1,4 @@
+import { propertyLayout } from "./property-layout.mts";
 import { projectAssets } from "../../project/assets.mts";
 import { createBedrockAI } from "./entity-ai.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
@@ -10,6 +11,13 @@ import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 import {bedrockEntityVisuals} from "./entity-visuals.mts";
 import {bedrockEntityTimeline} from "./entity-timeline.mts";
 import type {ParticleDocument} from "../../compiler/particles/registry.mts";
+
+// Bedrock validates the JSON token type even for integral float defaults and bounds.
+function floatLiteral(value: number) {
+  const token = String(value);
+  if (!/^-?\d+$/.test(token)) return value;
+  return (JSON as JSON & { rawJSON(text: string): unknown }).rawJSON(token + ".0");
+}
 
 /** Emit entity behavior definitions. A resource-pack client entity is supplied separately. */
 export function bedrockEntities(
@@ -26,6 +34,13 @@ export function bedrockEntities(
       "minecraft:health": { value: d.health, max: d.health },
       "minecraft:collision_box": { width: d.size.width, height: d.size.height },
       "minecraft:physics": { has_gravity: d.gravity ?? true, has_collision: true },
+    };
+    if (d.knockbackResistance !== undefined)
+      components["minecraft:knockback_resistance"] = { value: floatLiteral(d.knockbackResistance) };
+    if (d.bossBar) components["minecraft:boss"] = {
+      name: d.bossBar.name,
+      hud_range: d.bossBar.range ?? 32,
+      should_darken_sky: d.bossBar.darkenSky ?? false,
     };
     if(d.loot)components["minecraft:loot"]={table:"loot_tables/entities/"+d.id+".json"};
     if(d.rideable){components["minecraft:rideable"]={seat_count:1,family_types:["player"],interact_text:"action.interact.mount",seats:[{position:d.rideable.seat??[0,d.size.height*0.8,0]}]};if(d.rideable.control!==false)components["minecraft:input_ground_controlled"]={};}
@@ -62,9 +77,12 @@ export function bedrockEntities(
     const customIds=[...new Set([...d.behaviors??[],...states.flatMap(state=>state.behaviors)].flatMap(goal=>goal.kind==="custom"?[goal.id]:[]))];
     const visuals = d.client?.properties ?? [];
     if (target === "netease" && visuals.length) throw Error("Viewer visuals require Bedrock Script API or Java");
-    const viewerProperties = Object.fromEntries(visuals.map(({key, initial, range}) => [
+    const layout = propertyLayout(c.id, d);
+    const viewerProperties = Object.fromEntries(visuals.filter(p => !layout.fields[p.key]).map(({key, initial, range}) => [
       c.id + ":rw_view_" + key,
-      { type: range ? "float" : "bool", default: initial, range, client_sync: true },
+      range && typeof initial === "number"
+        ? { type: "float", default: floatLiteral(initial), range: range.map(floatLiteral), client_sync: true }
+        : { type: "bool", default: initial, client_sync: true },
     ]));
     const customProperties=Object.fromEntries(customIds.map(id=>[c.id+":rw_goal_"+id,{type:"bool",default:false,client_sync:false}]));
     const group = (name: string) => c.id + ":rw_state_" + name;
@@ -177,6 +195,23 @@ export function bedrockEntities(
       (target === "netease" ? "behavior_pack/" : c.id + "_BP/") + "entities/" + d.id + ".json";
     if (Object.keys(files).some((key) => key.toLowerCase() === path.toLowerCase()))
       throw Error("Duplicate entity resource: " + path);
+    const properties = {
+      ...viewerProperties,
+      ...Object.fromEntries(Object.entries(layout.defaults).map(([name, initial]) =>
+        [name, {type:"int", range:[0, 16777215], default:initial, client_sync:true}])),
+      ...customProperties,
+      ...actionProperties,
+      ...(states.length ? {[property]: {
+        type: "int", range: [0, 16777215], default: stateIndex(d.stateMachine!.initial), client_sync: true,
+      }} : {}),
+      ...(timeline.enabled ? {[timeline.property]: {type:"int", range:[0,timeline.maxStage], default:0, client_sync:false}} : {}),
+    };
+    const count = Object.keys(properties).length;
+    if (target === "bedrock" && count > 32)
+      throw Error(c.id + ":" + d.id + " needs " + count + "/32 Bedrock entity properties after packing (" +
+        Object.keys(layout.defaults).length + " packed, " + Object.keys(viewerProperties).length +
+        " individual visuals, " + customIds.length + " goals, " + Object.keys(actionProperties).length +
+        " parallel channels, state=" + Number(!!states.length) + ", timeline=" + Number(timeline.enabled) + ")");
     files[path] = JSON.stringify(
       {
         format_version: target === "netease" ? "1.16.0" : "1.21.0",
@@ -185,22 +220,7 @@ export function bedrockEntities(
             identifier: c.id + ":" + d.id,
             is_spawnable: d.spawnable ?? true,
             is_summonable: true,
-            ...(states.length||customIds.length||visuals.length
-              ? {
-                  properties: {
-                    ...viewerProperties,
-                    ...customProperties,
-                    ...actionProperties,
-                    ...(states.length?{[property]: {
-                      type: "int",
-                      range: [0, 16777215],
-                      default: stateIndex(d.stateMachine!.initial),
-                      client_sync: true,
-                    }}:{}),
-                    ...(timeline.enabled?{[timeline.property]:{type:"int",range:[0,timeline.maxStage],default:0,client_sync:false}}:{}),
-                  },
-                }
-              : {}),
+            ...(count ? {properties} : {}),
           },
           components,
           ...(Object.keys(groups).length ? { component_groups: groups } : {}),

@@ -22,6 +22,7 @@ export function javaViewerVisuals(properties: readonly VisualProperty[], clazz: 
       default -> throw new IllegalArgumentException("Unknown viewer property: "+key);
     };
   }
+  public void rwSetVisual(String key,float value){entityData.set(rwKey(key),value);}
   public float rwVisual(String key){return entityData.get(rwKey(key));}
   private void rwSend(net.minecraft.server.level.ServerPlayer viewer,String key,float value){
     var item=SynchedEntityData.DataValue.create(rwKey(key),value);

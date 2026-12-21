@@ -12,14 +12,15 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
   const result: Record<string,ModelRig> = Object.create(null);
   for (const entity of entities) {
     const client = entity.client;
-    if (!client?.hitboxes) continue;
+    const live = client?.clips?.rw_ik?.drivenChains && client.clips.rw_ik;
+    if (!client || (!client.hitboxes && !live)) continue;
     const fail = (why: string): never => { throw Error("Model hitboxes for " + entity.id + ": " + why); };
     if (c.mode !== "runtime") fail("require runtime mode");
     if (client.controller || client.animate?.length || client.importFrom || entity.parallelActions)
       fail("require main action playback without independent client controllers");
     const { bones, animations, locators } = loadVisuals(c,entity);
     const selected = new Set(client.hitboxes);
-    if (!selected.size || selected.size !== client.hitboxes.length) fail("expected unique bone names");
+    if (client.hitboxes && (!selected.size || selected.size !== client.hitboxes.length)) fail("expected unique bone names");
     const required = new Set<string>(), visiting = new Set<string>();
     function include(name:string) {
       if (required.has(name)) return;
@@ -31,6 +32,7 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
       required.add(name);
     }
     for (const name of selected) include(name);
+    for(const track of live?.tracks??[]) include(track.bone);
     function triple(value: unknown, label: string): VisualVector {
       if (!vector(value,3)) return fail("expected a numeric vector for " + label);
       return [value[0],value[1],value[2]];
@@ -58,7 +60,7 @@ export function compileModelRigs(c: Config, entities: EntityPlan[]) {
     };
     for (const [state, action] of Object.entries(entity.stateMachine?.states??{})) {
       if (action.animation?.blendTicks) fail("cannot reproduce client cross-fades on " + state);
-      rig.states[state]=(action.animation?.play??[]).map(value => {
+      rig.states[state]=(action.animation?.play??[]).filter(value=>!live || value!=="rw_ik").map(value => {
         const play=typeof value==="string"?{clip:value}:value;
         const id=clipIdentifier(c,entity,play.clip);
         const asset=animations[id] ?? fail("expected a clip for " + id);

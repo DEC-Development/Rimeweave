@@ -68,6 +68,19 @@ function validateEntities(c: Config, definitions: EntityPlan[]): EntityPlan[] {
     seen.add(d.id);
     if (!positive(d.health) || !d.size || !positive(d.size.width) || !positive(d.size.height))
       throw Error("Invalid health or dimensions for " + d.id);
+    if (d.knockbackResistance !== undefined && (!Number.isFinite(d.knockbackResistance) ||
+        d.knockbackResistance < 0 || d.knockbackResistance > 1))
+      throw Error("Invalid knockback resistance for " + d.id);
+    if (d.bossBar !== undefined) {
+      const bar = d.bossBar;
+      if (!bar || typeof bar.name !== "string" || !bar.name.trim() ||
+          (bar.range !== undefined && (!Number.isSafeInteger(bar.range) || bar.range <= 0)) ||
+          (bar.darkenSky !== undefined && typeof bar.darkenSky !== "boolean"))
+        throw Error("Invalid boss bar for " + d.id);
+      if (bar.skin !== undefined && (!bar.skin || /['\\\r\n]/.test(bar.name) ||
+          ![bar.skin.frame, bar.skin.fill].every(path => /^textures\/[a-z0-9_/-]+$/.test(path))))
+        throw Error("Invalid boss bar skin or binding name for " + d.id);
+    }
     if (d.movement !== undefined && !positive(d.movement))
       throw Error("Invalid movement for " + d.id);
     if (d.gravity !== undefined && typeof d.gravity !== "boolean")

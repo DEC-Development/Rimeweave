@@ -98,7 +98,8 @@ system.runInterval(() => {
       },
     };
     // Replace only game module imports to exercise the output under Node.
-    const mocked = source.replace(
+    const mocked = source.replace('import * as serverApi from "@minecraft/server";',
+      'const serverApi = globalThis.__rimeweaveBedrockMock;').replace(
       /import \{([^}]+)\} from "@minecraft\/server";/g,
       (_match, names: string) => {
         const entries = names.split(",").map((name) => {

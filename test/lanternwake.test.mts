@@ -33,10 +33,35 @@ test("the compass can reach both fins and the star through the full idle animati
   }
 });
 
-test("packaged Bedrock compass summons, rejects early and duplicate hits, sails, then releases the whale",async()=>{
+for (const realm of ["overworld", "winter_realms:winter"])
+test("packaged Bedrock compass summons, lights and releases the whale in " + realm,async()=>{
   const [artifact]=await build(root,"bedrock",false);
   const files=unzipSync(readFileSync(artifact));
-  const properties = JSON.parse(strFromU8(files["lanternwake_BP/entities/whale.json"]))["minecraft:entity"].description.properties;
+  const flight = JSON.parse(strFromU8(files["lanternwake_RP/animations/rw_star_dragon_motion.json"]))
+    .animations["animation.lanternwake.star_dragon.flight"].bones;
+  const spine = Object.keys(flight).filter(name => name !== "jaw");
+  const updates: string[] = JSON.parse(strFromU8(files["lanternwake_RP/entity/star_dragon.entity.json"]))
+    ["minecraft:client_entity"].description.scripts.pre_animation;
+  assert.equal(updates.length, 29);
+  assert.match(updates[0], /math\.exp\(-30\.0\*query\.delta_time\)/);
+  assert.equal(spine.length, 14);
+  for (const name of spine) {
+    const [pitch, turn, roll] = flight[name].rotation;
+    assert.equal(roll, 0);
+    const targets = [
+      "query.property('lanternwake:rw_view_ik_" + name + "_x')",
+      "-(query.property('lanternwake:rw_view_ik_" + name + "_y'))",
+    ];
+    [pitch, turn].forEach((channel, i) => {
+      const update = updates.find(line => line.startsWith(channel + "=math.lerprotate("));
+      assert.ok(update?.includes("," + targets[i] + ",variable.rw_trail_mix)"));
+    });
+  }
+  const actor = strFromU8(files["lanternwake_BP/entities/whale.json"]);
+  // JSON.parse erases the integer/float distinction that the game enforces.
+  assert.match(actor, /"lanternwake:rw_view_warmth"\s*:\s*\{[^}]*"default"\s*:\s*1\.0\s*,/);
+  assert.match(actor, /"range"\s*:\s*\[\s*0\.0\s*,\s*1\.0\s*\]/);
+  const properties = JSON.parse(actor)["minecraft:entity"].description.properties;
   assert.deepEqual(properties["lanternwake:rw_view_warmth"], {type:"float", range:[0,1], default:1, client_sync:true});
   const renders = strFromU8(files["lanternwake_RP/render_controllers/rw_whale.json"]);
   assert.match(renders, /query\.property\('lanternwake:rw_view_warmth'\)/);
@@ -50,6 +75,7 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
   function advance(count:number){
     for(let i=0;i<count;i++){
       now++;
+      if (flying) dragon.location = vec.add(dragon.location, velocity);
       for(const [id,t] of [...timers]) if(timers.has(id)&&now%t.interval===0)t.fn();
     }
   }
@@ -58,7 +84,7 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
   let direction=vec.of(0,0,1);
   function handle(id:string,typeId:string){
     const data=new Map<string,string>();
-    return {id,typeId,data,isValid:true,location:eye,dimension:{id:"minecraft:overworld"},
+    return {id,typeId,data,isValid:true,location:eye,dimension:{id:realm==="overworld"?"minecraft:overworld":realm},
       getComponent(){},getVelocity:()=>vec.of(0,0,0),getViewDirection:()=>direction,
       getDynamicProperty:(key:string)=>data.get(key),
       setDynamicProperty:(key:string,value:string)=>data.set(key,value)};
@@ -73,17 +99,31 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
     getProperty:()=>nativeStateId(whale.state),
     triggerEvent(id:string){assert.equal(id,"lanternwake:rw_set_state_sail");whale.state="sail";},
     teleport(p:Vector3){moves++;whale.location=p;},remove(){spawned=false;}};
+  let flying=false;
+  let velocity = vec.of(0,0,0), corrections = 0;
+  const angles=new Map<string,number>();
+  const dragon={...handle("d","lanternwake:star_dragon"),rotation:{x:0,y:0},
+    getRotation:()=>dragon.rotation,setRotation:(r:{x:number;y:number})=>{dragon.rotation=r;},
+    getProperty:()=>nativeStateId("idle"),
+    setProperty(key:string,value:number){assert.ok(Number.isFinite(value));angles.set(key,value);},
+    clearVelocity(){velocity=vec.of(0,0,0);},
+    applyImpulse(v:Vector3){velocity=vec.add(velocity,v);},
+    teleport(p:Vector3){corrections++;dragon.location=p;},remove(){flying=false;}};
   const dimension={
     getBlockFromRay:()=>blocked?{block:{location:vec.of(0,70,1),typeId:"minecraft:stone",permutation:{getAllStates:()=>({})}},faceLocation:vec.of(0,0,0)}:undefined,
-    spawnEntity(id:string,p:Vector3){assert.equal(id,whale.typeId);spawned=true;whale.location=p;return whale;},
+    spawnEntity(id:string,p:Vector3){
+      if(id===dragon.typeId){flying=true;dragon.location=p;return dragon;}
+      assert.equal(id,whale.typeId);spawned=true;whale.location=p;return whale;
+    },
     spawnParticle(id:string){assert.equal(id,"lanternwake:starlight");stars++;},
     playSound(_id:string,_pos:Vector3,opts:{pitch:number}){pitches.push(opts.pitch);},
   };
   const mock={
     world:{beforeEvents:{worldInitialize:start},afterEvents:projectileSignals(),getAllPlayers:()=>[player],
-      getEntity:(id:string)=>id==="p"?player:id==="w"&&spawned?whale:undefined,
-      getDimension:(id:string)=>({...dimension,getEntities:()=>spawned&&id==="overworld"?[whale]:[]})},
-    system:{afterEvents:{scriptEventReceive},runInterval(fn:()=>void,interval:number){
+      getEntity:(id:string)=>id==="p"?player:id==="w"&&spawned?whale:id==="d"&&flying?dragon:undefined,
+      getDimension:(id:string)=>({...(id===realm?dimension:{}),getEntities:({type}:{type?:string})=>
+        id===realm?[...(spawned?[whale]:[]),...(flying?[dragon]:[])].filter(actor=>!type||actor.typeId===type):[]})},
+    system:{get currentTick(){return now;},afterEvents:{scriptEventReceive},runInterval(fn:()=>void,interval:number){
       timers.set(++serial,{fn,interval});return serial;
     },clearRun(id:number){timers.delete(id);}},
   };
@@ -92,11 +132,13 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
   const url=(source:string)=>"data:text/javascript;base64,"+Buffer.from(source).toString("base64");
   const api=url("export const {world,system}=globalThis.__rwLantern; export class MolangVariableMap{setFloat(){}} export class ItemStack{} export class BlockPermutation{}");
   try{
-    const script=strFromU8(files["lanternwake_BP/scripts/main.js"]).replaceAll('from "@minecraft/server"','from "'+api+'"');
+    const script=strFromU8(files["lanternwake_BP/scripts/main.js"]).replaceAll('from "@minecraft/server"','from "'+api+'#'+realm+'"');
     await import(url(script));
     let use!:(event:unknown)=>void;
+    let pearl!:typeof use;
     start.fire({itemComponentRegistry:{registerCustomComponent(id:string,callbacks:{onUse:typeof use}){
-      assert.equal(id,"lanternwake:rw_item_compass");use=callbacks.onUse;
+      if (id === "lanternwake:rw_item_compass") use = callbacks.onUse;
+      else {assert.equal(id, "lanternwake:rw_item_dragon_pearl");pearl=callbacks.onUse;}
     }}});
     function aim(x:number,y:number,z:number){
       direction=vec.normalize(vec.of(x,y,z));
@@ -130,6 +172,23 @@ test("packaged Bedrock compass summons, rejects early and duplicate hits, sails,
     assert.ok(whale.location.z<0);
     assert.ok(stars>700);
     assert.ok(pitches.length>=3);
+    assert.equal(timers.size,baseline);
+    const summon=()=>pearl({source:player,itemStack:{typeId:"lanternwake:dragon_pearl",amount:1}});
+    summon();
+    advance(161);
+    assert.ok(flying);
+    assert.ok(Math.abs(dragon.location.y-74)<1);
+    assert.equal(angles.size,28);
+    assert.ok(Math.abs(angles.get("lanternwake:rw_view_ik_comet_y")!)>0.01);
+    advance(160);
+    assert.ok(Math.abs(dragon.location.y-82)<1);
+    assert.equal(corrections,0);
+    dragon.location=vec.add(dragon.location,vec.of(5,0,0));
+    advance(1);
+    assert.equal(corrections,1);
+    summon();
+    advance(10);
+    assert.equal(flying,false);
     assert.equal(timers.size,baseline);
   } finally { delete globals.__rwLantern; }
 });

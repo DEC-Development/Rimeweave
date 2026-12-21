@@ -1,3 +1,4 @@
+import "./dragon.mts";
 import { defineItem } from "@dec-development/rimeweave/item";
 import {
   particles,

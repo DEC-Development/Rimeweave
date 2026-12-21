@@ -195,6 +195,19 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
     "冰斧",
   ]);
   const icons = screen[screen.items_tab.$tab_icon.slice("crafting.".length)].controls;
+  const background = screen[screen.items_tab.$tab_image.slice("crafting.".length)];
+  const [normal, { edge }] = background.controls;
+  assert.equal(edge.bindings.at(-1).source_property_name, "(#is_creative_mode and #rw_next_0)");
+  assert.equal(
+    normal["normal@common_tabs.tab_image"].bindings.at(-1).source_property_name,
+    "(not (#is_creative_mode and #rw_next_0))",
+  );
+  assert.deepEqual(
+    edge.variables.map((v: { $edge_texture: string }) => v.$edge_texture),
+    ["FrontLeftMostHover", "FrontLeftMost", "BackLeftMostHover", "BackLeftMost"].map(
+      (name) => "textures/ui/TabTop" + name,
+    ),
+  );
   assert.ok(icons[0]["original@crafting.items_icon"]);
   assert.equal(
     icons[1]["rw_winter_catalog_page_tab_expedition@common.tab_icon_image"].texture,
@@ -238,6 +251,11 @@ test("Bedrock pages reuse each selection index at most once and keep names out o
   inventoryTabs(c, plan, files);
   const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
   const cell = screen["rw_winter_catalog_page_tab_a_cell@crafting.grid_item_for_recipe_book"];
+  const itemEdge = screen.rw_winter_catalog_page_background_items.controls[1].edge;
+  assert.match(itemEdge.bindings.at(-1).source_property_name, /not #equipment_tab_visible/);
+  const equipmentEdge = screen.rw_winter_catalog_page_background_equipment.controls[1].edge;
+  assert.match(equipmentEdge.bindings.at(-1).source_property_name, /not #construction_tab_visible/);
+  assert.equal(screen.construction_tab.$tab_image, undefined);
   assert.ok(Object.values(cell.property_bag).includes("Frost's Tools"));
   assert.doesNotMatch(JSON.stringify(cell.bindings), /Frost/);
   const arrows = screen.recipe_book.modifications[0].value[0].rw_winter_catalog_page_arrows;

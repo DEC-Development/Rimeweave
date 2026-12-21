@@ -1,7 +1,12 @@
 import { bedrockStatusOperations } from "./status.mts";
 /** Native Script API operations used by the shared SDK entity handles. */
-export function gameSource(render = "", capture = "") { return `
-function nativeDimension(id){return nativeWorld.getDimension(id==='end'?'the_end':id);}
+export function gameSource(render = "", capture = "", packed = false) { return `
+const dimensionIds = new Set(["overworld", "nether", "end"]);
+function nativeDimension(name){
+  const dimension=nativeWorld.getDimension(name==='end'?'the_end':name);
+  if(name.includes(':')) dimensionIds.add(name);
+  return dimension;
+}
 function dimensionId(value){return value.id.replace(/^minecraft:/,'').replace(/^the_end$/,'end');}
 function identity(value){return {id:value.id,typeId:value.typeId,...(value.typeId==='minecraft:player'?{name:value.name}:{})};}
 function nativeEntity(id){const value=nativeWorld.getEntity(id);if(!value)throw Error('Entity no longer loaded: '+id);return value;}
@@ -148,6 +153,9 @@ function gameOperation(op,a){
   const value=nativeEntity(a.id);if(op.startsWith("player."))return playerOperation(value,op,a);
   const health=()=>value.getComponent('minecraft:health');
   switch(op){
+    case "entity.visual.apply":
+      ${packed ? "propertySync.apply(value, a.patch);" : 'for(const [key,angle] of Object.entries(a.patch))value.setProperty("__RIMEWEAVE_MOD_ID__"+":rw_view_"+key,angle);'}
+      return;
     case "entity.visual.supported":
     case "entity.visual.set": {
       const viewer = nativeEntity(a.viewer);
@@ -155,9 +163,9 @@ function gameOperation(op,a){
         && typeof viewer.removePropertyOverrideForEntity === "function";
       if (op === "entity.visual.supported") return supported;
       if (!supported) throw Error("Viewer visuals require @minecraft/server 1.19.0 or newer");
-      const name = "__RIMEWEAVE_MOD_ID__" + ":rw_view_" + a.key;
+      ${packed ? "propertySync.override(value, viewer, a.key, a.value);" : `const name = "__RIMEWEAVE_MOD_ID__" + ":rw_view_" + a.key;
       if (a.value === null) viewer.removePropertyOverrideForEntity(value, name);
-      else viewer.setPropertyOverrideForEntity(value, name, a.value);
+      else viewer.setPropertyOverrideForEntity(value, name, a.value);`}
       return;
     }
     case 'entity.passengers':return (value.getComponent('minecraft:rideable')?.getRiders()??[]).map(identity);
@@ -165,7 +173,7 @@ function gameOperation(op,a){
     case 'entity.eye':return value.getHeadLocation();
     case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
     case 'entity.dismount':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;vehicle?.getComponent('minecraft:rideable')?.ejectRider(value);return;}
-    case 'entity.pose':return {position:value.location,yaw:value.getRotation().y};
+    case 'entity.pose':return {position:value.location,yaw:value.getRotation().y,onGround:value.isOnGround};
     case 'entity.rotation.get':{const r=value.getRotation();return {pitch:r.x,yaw:r.y};}
     case 'entity.rotation.set':value.setRotation({x:a.pitch,y:a.yaw});return;
     case 'entity.tags':return value.getTags().sort();

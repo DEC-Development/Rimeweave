@@ -109,7 +109,28 @@ export function javaEntitySource(
   @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());${timeline.length?'tag.putInt("rimeweave_timeline_tick",rimeweaveTimelineTick);tag.putBoolean("rimeweave_timeline_started",rimeweaveTimelineStarted);':""}}
   @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));${timeline.length?'if(known){rimeweaveTimelineTick=tag.contains("rimeweave_timeline_tick")?Math.max(0,tag.getInt("rimeweave_timeline_tick")):(int)Math.min(Integer.MAX_VALUE,rimeweaveStateAge());rimeweaveTimelineStarted=!tag.contains("rimeweave_timeline_started")||tag.getBoolean("rimeweave_timeline_started");}':""}}
   ${custom?"private final java.util.ArrayDeque<String> rwPendingEvents=new java.util.ArrayDeque<>();":""}
-  @Override public void tick(){super.tick();${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
+  ${e.bossBar ? `
+  private final net.minecraft.server.level.ServerBossEvent rwBoss = new net.minecraft.server.level.ServerBossEvent(
+      net.minecraft.network.chat.Component.literal(${JSON.stringify(e.bossBar.name)}),
+      net.minecraft.world.BossEvent.BossBarColor.RED, net.minecraft.world.BossEvent.BossBarOverlay.PROGRESS);
+  private void updateBossBar() {
+    if (!(level() instanceof net.minecraft.server.level.ServerLevel server)) return;
+    if (!isAlive()) { rwBoss.removeAllPlayers(); return; }
+    rwBoss.setProgress(Math.min(1F, getHealth() / getMaxHealth()));
+    if (tickCount != 1 && tickCount % 5 != 0) return;
+    rwBoss.setDarkenScreen(${e.bossBar.darkenSky ?? false});
+    double range = ${e.bossBar.range ?? 32}D;
+    for (var player : java.util.List.copyOf(rwBoss.getPlayers()))
+      if (player.level() != server || player.isRemoved() || player.isSpectator() || distanceToSqr(player) > range * range)
+        rwBoss.removePlayer(player);
+    for (var player : server.players())
+      if (!player.isSpectator() && distanceToSqr(player) <= range * range) rwBoss.addPlayer(player);
+  }
+  @Override public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
+    rwBoss.removeAllPlayers();
+    super.remove(reason);
+  }` : ""}
+  @Override public void tick(){super.tick();${e.bossBar ? "updateBossBar();" : ""}${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
     ${states
       .filter((s) => s.after)
       .map((s) => `case "${s.name}" -> rimeweaveEvent("${namespace}:${s.after!.event}");`)
@@ -157,7 +178,7 @@ export function javaEntitySource(
   private ArrayList<Goal> rimeweaveOwnedGoals;
   private void rimeweaveGoal(int priority,Goal goal,boolean targeting){if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();rimeweaveOwnedGoals.add(goal);(targeting?targetSelector:goalSelector).addGoal(priority,goal);}
   public ${clazz}(EntityType<? extends ${parent}> type,Level level){super(type,level);${moveControl}${e.gravity === false || navigation==="fly" ? "setNoGravity(true);" : ""}${initial ? `rimeweaveSetState("${initial}");` : ""}}
-  public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
+  public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${e.knockbackResistance !== undefined ? `.add(Attributes.KNOCKBACK_RESISTANCE,${e.knockbackResistance})` : ""}${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
   ${navigationCode}
   ${riding}
   ${navigation==="swim"?"@Override public boolean canBreatheUnderwater(){return true;}":""}

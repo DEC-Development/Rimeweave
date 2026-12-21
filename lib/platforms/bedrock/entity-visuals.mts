@@ -177,10 +177,11 @@ export function bedrockEntityVisuals(
     }
     return [id,{...asset,...(Object.keys(particle_effects).length?{particle_effects}:{}),...(Object.keys(sound_effects).length?{sound_effects}:{})}];
   }));
+  const trailUpdates: string[] = [];
   if (Object.keys(plan.authored).length)
     write(`animations/rw_${entity.id}_motion.json`, {
       format_version: "1.8.0",
-      animations: bedrockMotionAssets(c, entity, authoredAnimations),
+      animations: bedrockMotionAssets(c, entity, authoredAnimations, trailUpdates),
     });
   if (Object.keys(cueAnimations).length)
     write(`animations/rw_${entity.id}_cues.json`, {
@@ -308,7 +309,7 @@ export function bedrockEntityVisuals(
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw Error("Invalid animation parameter: " + name);
     return `variable.${name}=${visualNumber(value,entity,c.id,"bedrock",false)};`;
   });
-  const preAnimation=[...(imports?.preAnimation??[]),...parameters];
+  const preAnimation=[...(imports?.preAnimation??[]),...parameters,...trailUpdates];
   const initialize=imports?.initialize??[];
   return {
     materials,

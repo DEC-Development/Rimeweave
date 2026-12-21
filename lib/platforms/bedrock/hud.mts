@@ -8,7 +8,6 @@ import {
   textSlotBytes,
   titleHeader,
   titlePacket,
-  titlePrefix,
 } from "../../../sdk/ui/title-packet.mts";
 import { solidTexture } from "../../compiler/ui/png.mts";
 import { clipStyle, bedrockUiAnimation } from "./ui-animation.mts";
@@ -36,7 +35,8 @@ const visibleFromTitle = (expression: string) => [titleBinding, view(expression,
 /** Inject persistent controls into the HUD root and bind their values to the native title. */
 export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: string) {
   if (!huds.length) return;
-  const projectPrefix = titlePrefix(c.id);
+  // Suppress transport packets from every SDK pack. Widget bindings still match their own header.
+  const { prefix: wire } = titlePacket;
   const colors = new Set<Color>();
   const animations: Record<string, Control> = {};
   function image(color: Color, width: number, height: number, extra: Control = {}): Control {
@@ -199,7 +199,7 @@ export function bedrockHuds(c: Config, huds: HudDefinition[], files: Files, rp: 
               titleBinding,
               {
                 binding_type: "view",
-                source_property_name: `(not ${equals(prefix(projectPrefix.length), projectPrefix)})`,
+                source_property_name: `(not ${equals(prefix(wire.length), wire)})`,
                 target_property_name: "#visible",
               },
             ],

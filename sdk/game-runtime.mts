@@ -123,6 +123,7 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         return currentModel(native, () => call<{position: Vector3; yaw: number; age?: number}>("entity.pose", {id}));
       },
       motion: {
+        pose: () => call<{ position: Vector3; yaw: number; onGround?: boolean }>("entity.pose",{id}),
         capture: () => captureMotion(access),
         restore: snapshot => restoreMotion(access, snapshot),
       },

@@ -1,3 +1,5 @@
+import { rotate } from "./worldgen/terrain.mts";
+
 /** Static world declarations. All coordinates in templates are inclusive, relative to the bottom centre. */
 export type BlockId = `${string}:${string}`;
 export type Point = readonly [x: number, y: number, z: number];
@@ -77,7 +79,23 @@ export interface Template {
 export function template(name: string, ...boxes: Box[]): Template {
   return { name, boxes };
 }
+/** Compose a reusable section in local coordinates before slicing the full structure. */
+export function stamp(section: Template, offset: Point, turns: 0 | 1 | 2 | 3 = 0): Box[] {
+  const shift = ([x, y, z]: Point): Point => [x + offset[0], y + offset[1], z + offset[2]];
+  return section.boxes.map((b) => {
+    const part = rotate(b, turns);
+    return box(part.block, shift(part.from), shift(part.to));
+  });
+}
+export interface Resident {
+  readonly typeId: BlockId;
+  readonly at: Point;
+}
 export interface Landmark {
+  /** Guaranteed first site at a chunk centre in the positive origin region. */
+  readonly startingSite?: boolean;
+  /** Initial mobs in the central chunk on Bedrock. */
+  readonly residents?: readonly Resident[];
   readonly kind: "landmark";
   readonly id: string;
   readonly spacing: number;
@@ -89,7 +107,12 @@ export interface Landmark {
 }
 export function landmark(
   id: string,
-  options: Partial<Pick<Landmark, "spacing" | "blend" | "chance" | "maxSlope" | "biomes">>,
+  options: Partial<
+    Pick<
+      Landmark,
+      "startingSite" | "residents" | "spacing" | "blend" | "chance" | "maxSlope" | "biomes"
+    >
+  >,
   ...variants: Template[]
 ): Landmark {
   return {

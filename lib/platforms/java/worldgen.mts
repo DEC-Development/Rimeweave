@@ -60,7 +60,7 @@ public final class ContentTerrain extends ChunkGenerator {
  record Terrain(int sea,double scale,double warp,double relief,double caves,String rock,String liquid,String seed){}
  record Climate(String id,double temperature,double moisture,double elevation,String surface,String soil,String ice,String beach,String cliff){}
  record Box(String block,int[] from,int[] to){}
- record Layer(int spacing,int r,int blend,double chance,int maxSlope,List<String> biomes, Box[][][] variants){}
+ record Layer(boolean startingSite,int spacing,int r,int blend,double chance,int maxSlope,List<String> biomes, Box[][][] variants){}
  record Gate(String frame,String key,int cooldown){}
  record Feature(String kind,String block,int attempts,int minY,int maxY,int size,List<String> biomes){}
  record Tree(int r,Box[][] boxes){}
@@ -105,6 +105,7 @@ public final class ContentTerrain extends ChunkGenerator {
  public void addDebugScreenInfo(List<String> lines,RandomState r,BlockPos pos){lines.add(NS+":"+w.id);}
  static BlockState state(String id){
     if(id.equals("minecraft:spruce_leaves"))return Blocks.SPRUCE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);
+    if(id.equals("minecraft:snow_layer"))return Blocks.SNOW.defaultBlockState();
     if(id.equals("minecraft:snow"))return Blocks.SNOW_BLOCK.defaultBlockState();
     return BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(id)).orElseThrow(()->new IllegalArgumentException(id)).defaultBlockState();
  }
@@ -151,6 +152,10 @@ public final class ContentTerrain extends ChunkGenerator {
     Site candidate(int i,int rx,int rz){
       Layer s=w.structures[i];
       int n=s.spacing/16,e=(s.r+s.blend+16)/16,k=100+i*8;
+      if(s.startingSite&&rx==0&&rz==0){
+        int c=(e+1)*16+8;
+        return new Site(c,c,Math.max(t.sea+4,(int)Math.round(raw(c,c))),s.r,s.blend,s.variants[0][0]);
+      }
       int x=(rx*n+e+(int)(hash(rx,rz,k)%(n-2*e)))*16+8,z=(rz*n+e+(int)(hash(rx,rz,k+1)%(n-2*e)))*16+8;
       if(hash(rx,rz,k+2)/4294967296.>=s.chance||dist(x,z,8,8)<=s.r+s.blend+14)return null;
       int h=(int)Math.round(raw(x,z));

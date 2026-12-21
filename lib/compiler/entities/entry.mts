@@ -22,7 +22,7 @@ export {surface} from ${path(fileURLToPath(new URL("../../../sdk/surface.mts",im
 export {motion,definePlayerAnimation} from ${path(fileURLToPath(new URL("../../../sdk/motion.mts",import.meta.url)))};
 import {bindEntityDefinitions} from ${path(entityRuntimePath)};
 import {lowerEntityActions} from ${path(fileURLToPath(new URL("../../../sdk/entity-actions.mts",import.meta.url)))};
-import {entities} from "@dec-development/rimeweave/runtime";
+import {entities,events} from "@dec-development/rimeweave/runtime";
 const registered=new Map();
 const rigs=new Map(Object.entries(${JSON.stringify(rigs??{})}));
 const nativeIds=${nativeEntityIds ? `new Set(${JSON.stringify(nativeEntityIds)})` : "undefined"};
@@ -34,7 +34,7 @@ export function registerEntityDefinitions(definitions) {
     const previous=registered.get(definition.id);
     if(previous===definition) continue;
     if(previous) throw Error("Duplicate entity id: " + definition.id);
-    bindEntityDefinitions(${JSON.stringify(c.id)},[definition],entities,rigs.get(definition.id));
+    bindEntityDefinitions(${JSON.stringify(c.id)},[definition],entities,rigs.get(definition.id),events);
     registered.set(definition.id,definition);
   }
 }

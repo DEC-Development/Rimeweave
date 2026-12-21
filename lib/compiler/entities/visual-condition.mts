@@ -1,3 +1,4 @@
+import { propertyExpression } from "../../platforms/bedrock/property-layout.mts";
 import ts from "typescript";
 import type {
   AnimationContext,
@@ -550,7 +551,7 @@ function emitVisualExpression(
       const { key, initial } = node.property;
       if (!entity.client?.properties?.includes(node.property))
         throw Error("Undeclared visual property for " + entity.id + ": " + key);
-      if (!java) return `query.property('${namespace}:rw_view_${key}')`;
+      if (!java) return propertyExpression(namespace, entity, key);
       const read = `((rimeweave.mod_${namespace}.GameAccess.ViewerVisuals)(Object)entity).rwVisual("${key}")`;
       return typeof initial === "boolean" ? `(${read} != 0)` : read;
     }

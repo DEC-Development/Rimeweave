@@ -68,6 +68,10 @@ class Terrain(object):
         self.cache[key]=None
         s=self.w['structures'][i]
         n,e=s['spacing']//16,(s['r']+s['blend']+16)//16
+        if s.get('startingSite') and rx==0 and rz==0:
+            c=(e+1)*16+8
+            self.cache[key]=(c,c,max(self.sea+4,int(self.raw(c,c)+.5)),s['r'],s['blend'],s['variants'][0]['name'],0)
+            return self.cache[key]
         rng=lambda j:self.rand(rx,rz,100+i*8+j)
         x=(rx*n+e+rng(0)%(n-2*e))*16+8
         z=(rz*n+e+rng(1)%(n-2*e))*16+8

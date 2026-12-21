@@ -124,6 +124,8 @@ export interface EntityAccess {
   readonly visuals: import("./visual-property.mts").EntityVisuals;
   readonly model?: import("./entity-model.mts").EntityModel;
   readonly motion: {
+    /** Body transform and support sampled together for procedural animation. */
+    pose(): { position: Vector3; yaw: number; onGround?: boolean };
     capture(): import("./spatial.mts").MotionSnapshot;
     restore(snapshot: import("./spatial.mts").MotionSnapshot): void;
   };

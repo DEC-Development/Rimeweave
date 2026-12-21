@@ -1,7 +1,7 @@
 {
   "id": "lookingglass",
   "name": "Looking Glass",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "mode": "runtime",
   "entry": "src/main.mts",
   "minecraft": { "bedrock": ">=1.21.120" },

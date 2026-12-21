@@ -11,6 +11,7 @@ export interface Placement {
   y: number;
   z: number;
   template: Template;
+  residents?: import("../worldgen.mts").Landmark["residents"];
   turns: number;
   radius: number;
   blend: number;
@@ -125,6 +126,19 @@ export function createGenerator(world: WorldDefinition, seed: string) {
       n = s.spacing / 16,
       edge = Math.ceil((r + s.blend + 1) / 16);
     const random = (k: number) => hash(key, rx, rz, 100 + i * 8 + k);
+    if (s.startingSite && rx === 0 && rz === 0) {
+      const center = (edge + 1) * 16 + 8;
+      return {
+        x: center,
+        z: center,
+        y: Math.max(t.sea + 4, Math.round(raw(center, center))) + 1,
+        radius: r,
+        blend: s.blend,
+        turns: 0,
+        template: s.variants[0],
+        residents: s.residents,
+      };
+    }
     const x = (rx * n + edge + (random(0) % (n - 2 * edge))) * 16 + 8;
     const z = (rz * n + edge + (random(1) % (n - 2 * edge))) * 16 + 8;
     let result: Placement | null = null;
@@ -143,6 +157,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
             template: s.variants[random(3) % s.variants.length],
             turns: random(4) % 4,
             radius: r,
+            residents: s.residents,
             blend: s.blend,
           };
       }

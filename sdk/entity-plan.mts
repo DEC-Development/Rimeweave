@@ -4,6 +4,7 @@ import type { BehaviorAnimationPose, EntityClientDefinition } from "./entity-vis
 
 /** Native output shared by all backends and the runtime event bridge. */
 export interface EntityPlan extends EntityProperties {
+  onMeleeHit?(entity: Entity): void;
   stateMachine?: EntityStateMachine;
   parallelActions?: Record<string, ParallelActionPlan>;
   events?: Record<string, EntityEvent>;

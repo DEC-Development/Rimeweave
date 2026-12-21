@@ -55,6 +55,8 @@ export interface ViewerVisuals {
   reset(property: VisualProperty): void;
 }
 export interface EntityVisuals {
+  /** Replicate a pose as one batch for all tracking players. */
+  apply(values: ReadonlyMap<VisualProperty<number>, number>): void;
   for(viewer: Player): ViewerVisuals;
 }
 
@@ -68,6 +70,15 @@ export function entityVisuals(
   invoke: (op: string, args: Record<string, unknown>) => unknown,
 ): EntityVisuals {
   return {
+    apply(values) {
+      const patch: Record<string,number> = {};
+      for(const [property,value] of values) {
+        if(!declarations.get(entity.typeId)?.includes(property))throw Error("Undeclared visual property: "+property.key);
+        validateValue(property,value);
+        patch[property.key]=value;
+      }
+      if(values.size)invoke("entity.visual.apply",{id:entity.id,patch});
+    },
     for(viewer) {
       const args = { id: entity.id, viewer: viewer.id };
       function update(property: VisualProperty, value: number | boolean | null) {

@@ -28,6 +28,7 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与�
 | 添加工作台和战斗规则 | [workshop](workshop/README.md) | [配方、伤害类型、抗性和暴击](workshop/src/main.mts) |
 | 添加属性和效果 | [status](status/README.md) | [属性、叠层、附魔](status/src/main.mts) |
 | 创建生物 | [custom-entity](custom-entity/README.md) | [直接响应交互](custom-entity/src/listener.mts) · [受惊和恢复](custom-entity/src/entities.mts) · [自定义 AI 与骑乘](custom-entity/src/goals.mts) |
+| 三维 IK 与地形落脚 | [iron-strider](iron-strider/README.md) | [双阶段战将、拼刀、刀光与地形步态](iron-strider/src/main.mts) |
 | 制作 Boss | [entity-visuals](entity-visuals/README.md) | [连招、并行动画、打断和转阶段](entity-visuals/src/guards.mts) · [动画、材质与时间轴](entity-visuals/src/frost.mts) |
 | 制作粒子 | [particles](particles/README.md) | [变量和发射器](particles/src/particles.mts) · [触发效果](particles/src/main.mts) |
 | 九宫格划线 | [hud-gestures](hud-gestures/README.md) | [图案锁](hud-gestures/src/lock.mts) · [进入提示](hud-gestures/src/main.mts) |

@@ -26,6 +26,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 public final class GameAccess {
   public interface ViewerVisuals {
     float rwVisual(String key);
+    void rwSetVisual(String key,float value);
     void rwOverride(ServerPlayer viewer, String key, Float value);
   }
   public interface Animated { long rimeweaveStateAge(); }
@@ -174,6 +175,11 @@ public final class GameAccess {
       if(!(e instanceof ServerPlayer p))throw new IllegalArgumentException("Expected a player");
       return playerOperation(p,op,a);
     }
+    if(op.equals("entity.visual.apply")){
+      if(!(e instanceof ViewerVisuals visuals))throw new IllegalArgumentException("Entity has no visual channels");
+      for(var entry:a.getAsJsonObject("patch").entrySet())visuals.rwSetVisual(entry.getKey(),entry.getValue().getAsFloat());
+      return null;
+    }
     if(op.equals("entity.visual.supported"))return e instanceof ViewerVisuals;
     if(op.equals("entity.visual.set")){
       if(!(e instanceof ViewerVisuals visuals))throw new IllegalArgumentException("Entity has no viewer visuals");
@@ -186,7 +192,7 @@ public final class GameAccess {
     if(op.equals("entity.eye"))return point(e.getEyePosition());
     if(op.startsWith("attribute.")||op.startsWith("effect.")||op.startsWith("enchantment.")){if(!(e instanceof LivingEntity living))return null;return statusOperation(server,living,op,a);}
     switch(op){
-      case "entity.pose":return Map.of("position",point(e.position()),"yaw",e instanceof LivingEntity living?living.yBodyRot:e.getYRot(),"age",e instanceof Animated animated?animated.rimeweaveStateAge():0L);
+      case "entity.pose":return Map.of("position",point(e.position()),"onGround",e.onGround(),"yaw",e instanceof LivingEntity living?living.yBodyRot:e.getYRot(),"age",e instanceof Animated animated?animated.rimeweaveStateAge():0L);
       case "entity.rotation.get":return Map.of("pitch",e.getXRot(),"yaw",e.getYRot());
       case "entity.rotation.set":{
         float pitch=(float)num(a,"pitch"),yaw=(float)num(a,"yaw");

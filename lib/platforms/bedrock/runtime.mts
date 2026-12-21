@@ -1,3 +1,5 @@
+import { propertyLayout } from "./property-layout.mts";
+import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { enchantmentPlans } from "../../compiler/status/validate.mts";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
@@ -21,9 +23,11 @@ import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
-const adapter = (storageSource: string, surfaces?: ReturnType<typeof bedrockSurfaces>, screens=false) => `
+const adapter = (storageSource: string, surfaces?: ReturnType<typeof bedrockSurfaces>, screens=false, sync="") => `
+${sync}
 ${screens ? 'import {openScreen} from "./screens.js";' : ""}
 __RIMEWEAVE_STORAGE_IMPORT__
+import * as serverApi from "@minecraft/server";
 import { world as nativeWorld, system as nativeSystem, MolangVariableMap, ItemStack, BlockPermutation } from "@minecraft/server";
 export {action} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
 import {createGameAccess} from ${JSON.stringify(gameRuntimePath.replaceAll("\\", "/"))};
@@ -39,9 +43,26 @@ import {createParticleManager} from ${JSON.stringify(particleManagerRuntimePath.
 import {createContentBindings,createItemAPI} from ${JSON.stringify(contentRuntimePath.replaceAll("\\", "/"))};
 import {createHudRuntime} from ${JSON.stringify(hudRuntimePath.replaceAll("\\", "/"))};
 const entityStates = new Map();
+let scannedDimensions = false;
+let lastPlayerScan;
+function loadedDimensions() {
+  // Other packs register their dimensions during startup, after module evaluation.
+  if (!scannedDimensions) {
+    for (const id of __RW_DIMENSIONS__) dimensionIds.add(id);
+    for (const type of serverApi.DimensionTypes?.getAll() ?? []) dimensionIds.add(canonicalDimension(type.typeId));
+    scannedDimensions = true;
+  }
+  // Some Script API versions enumerate only vanilla types. Discover visiting
+  // players' dimensions once per tick, even when a saved whale already exists.
+  if (lastPlayerScan !== nativeSystem.currentTick) {
+    lastPlayerScan = nativeSystem.currentTick;
+    for (const player of nativeWorld.getAllPlayers()) dimensionIds.add(canonicalDimension(player.dimension.id));
+  }
+  return dimensionIds;
+}
 ${storageSource}
 const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__,__RIMEWEAVE_ITEM_NAMES__);
-${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation) : gameSource()}
+${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation, !!sync) : gameSource("", "", !!sync)}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
   data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
@@ -51,20 +72,19 @@ export const world = {
   spawnParticle(effect, location, overrides) {
     const {id, variables}=resolveParticle(effect, overrides);
     const {dimension, x, y, z} = location;
-    if (canonicalDimension(dimension)!==dimension || ![x,y,z].every(Number.isFinite)) throw new Error("Invalid particle location");
+    if (![x,y,z].every(Number.isFinite)) throw new Error("Invalid particle location");
     const nativeVariables=new MolangVariableMap();
     for (const [name,value] of Object.entries(variables)) nativeVariables.setFloat("variable."+name,value);
-    nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnParticle(id, {x,y,z},nativeVariables);
+    nativeDimension(canonicalDimension(dimension)).spawnParticle(id, {x,y,z},nativeVariables);
   },
   spawnEntity(typeId, location) {
     const {dimension, x, y, z} = location;
-    canonicalDimension(dimension);
-    const value = nativeWorld.getDimension(dimension === "end" ? "the_end" : dimension).spawnEntity(typeId, {x, y, z});
+    const value = nativeDimension(canonicalDimension(dimension)).spawnEntity(typeId, {x, y, z});
     return wrapEntity(value);
   },
   getEntities(typeId) {
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(typeId)) throw Error("Expected a namespaced entity type");
-    return ["overworld", "nether", "the_end",...__RW_DIMENSIONS__].flatMap(dimension => nativeWorld.getDimension(dimension).getEntities({type:typeId}).map(wrapEntity));
+    return Array.from(loadedDimensions()).flatMap(id => nativeDimension(id).getEntities({type:typeId}).map(wrapEntity));
   },
   getPlayers() {
     return nativeWorld.getAllPlayers().map(wrapEntity);
@@ -243,7 +263,17 @@ function uuid(key: string) {
 }
 
 /** Bundle a real JavaScript module executed by the Bedrock scripting engine. */
-export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}, statusOnly=false): Promise<Files> {
+export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], content:ContentDefinitions={blocks:[],items:[]}, statusOnly=false, entities: EntityPlan[]=[]): Promise<Files> {
+  const layouts = Object.fromEntries(entities.flatMap(entity => {
+    const layout = propertyLayout(c.id, entity);
+    return Object.keys(layout.defaults).length ? [[c.id + ":" + entity.id, layout]] : [];
+  }));
+  const sync = Object.keys(layouts).length ? `
+import {createPropertySync} from ${JSON.stringify(join(import.meta.dirname,"property-sync.mts").replaceAll("\\","/"))};
+const propertySync = createPropertySync("__RIMEWEAVE_MOD_ID__", ${JSON.stringify(layouts)});
+nativeWorld.afterEvents.entityRemove.subscribe(e => propertySync.remove(e.removedEntityId));
+nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId));
+` : "";
   const registry = entityEntry(c, nativeEntityIds, content.modelRigs);
   const behaviorContent=statusOnly?{blocks:[],items:[]}:content;
   const statusEntry=[
@@ -295,7 +325,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
             path: "./screens.js", external: true,
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter(storageSource,surfaces,!!content.screens?.length && !statusOnly).replace("__RW_DIMENSIONS__",JSON.stringify((content.dimensions??[]).map(w=>c.id+":"+w.id))).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
+            contents: adapter(storageSource,surfaces,!!content.screens?.length && !statusOnly,sync).replace("__RW_DIMENSIONS__",JSON.stringify((content.dimensions??[]).map(w=>c.id+":"+w.id))).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));

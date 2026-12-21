@@ -26,6 +26,7 @@ import { neteaseStorageResources } from "../platforms/netease/storage.mts";
 import { neteaseContent } from "../platforms/netease/content.mts";
 import { bedrockContent } from "../platforms/bedrock/content.mts";
 import { validateHuds } from "../compiler/ui/validate.mts";
+import { bedrockBossBars } from "../platforms/bedrock/boss-bars.mts";
 import { bedrockHuds } from "../platforms/bedrock/hud.mts";
 import { bedrockContainerScreens } from "../platforms/bedrock/container-ui.mts";
 import { bedrockEntities } from "../platforms/bedrock/entities.mts";
@@ -111,7 +112,7 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
             ...java(c, { schema: 1, rules: [] }, t, true),
             ...javaV8Runtime(c, await bundleJavaRuntime(c, nativeEntityIds,content)),
           }
-        : await bedrockRuntime(c, nativeEntityIds,content)
+        : await bedrockRuntime(c, nativeEntityIds,content,false,entities)
       : isJava
         ? java(c, ir!, t)
         : t === "netease"
@@ -152,6 +153,7 @@ async function compileBuiltin({ config: c, target: t, minecraft, declarations, r
   const textureRoot=isJava ? "assets/"+c.id : t==="bedrock" ? c.id+"_RP" : "resource_pack";
   for(const [path,pixels] of screenTextures(screens)) files[textureRoot+"/"+path]=pixels;
   resources(c, t, files);
+  if (t === "bedrock" || t === "netease") bedrockBossBars(c.id, entities, files, textureRoot);
   if(t==="bedrock")bedrockScreens(c,screens,files);
   if(t==="netease")neteaseScreens(c,screens,files);
   return {

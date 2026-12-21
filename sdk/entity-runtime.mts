@@ -120,7 +120,7 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
     defineStates(typeId: string, names: string[]) {
       world.__defineEntityStates?.(typeId, names);
     },
-    bind(typeId: string, factory: (entity: Entity) => EntityController) {
+    bind(typeId: string, factory: (entity: Entity) => EntityController, subscribe?: (active: (id: string) => boolean) => () => void) {
       if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(typeId) || typeof factory !== "function")
         throw Error("Expected a namespaced entity type and controller factory");
       if (bindings.has(typeId)) throw Error("Entity type already bound: " + typeId);
@@ -130,10 +130,13 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
         source: events.watch(typeId),
       };
       bindings.set(typeId, binding);
+      let unsubscribe: (() => void) | undefined;
       try {
+        unsubscribe = subscribe?.(id => binding.instances.has(id));
         timer ??= system.runInterval(tick, 1);
       } catch (error) {
         bindings.delete(typeId);
+        unsubscribe?.();
         binding.source.dispose();
         throw error;
       }
@@ -149,6 +152,7 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
         binding.instances.clear();
         const errors: unknown[] = [];
         try {
+          unsubscribe?.();
           binding.source.dispose();
         } catch (error) {
           errors.push(error);
@@ -185,6 +189,7 @@ export function bindEntityDefinitions(
   definitions: EntityPlan[],
   bindings: ReturnType<typeof createEntityBindings>,
   rig?: import("./entity-model.mts").ModelRig,
+  events?: import("./events.mts").GameEventBus,
 ) {
   for (const definition of definitions) {
     if (definition.client?.properties) registerVisuals(namespace + ":" + definition.id, definition.client.properties);
@@ -193,7 +198,7 @@ export function bindEntityDefinitions(
       Object.keys(definition.stateMachine?.states ?? {}),
     );
     const needsCode =
-      rig || definition.parallelActions || definition.controller ||
+      rig || definition.onMeleeHit || definition.parallelActions || definition.controller ||
       Object.values(definition.events ?? {}).some((event) => event.run) ||
       Object.values(definition.stateMachine?.states ?? {}).some(state =>
         state.run || state.onEnter || state.onExit || state.onTick || nativeAnimationCues(state).length);
@@ -203,7 +208,17 @@ export function bindEntityDefinitions(
       if(definition.stateMachine) bindings.defineStaticActions(namespace+":"+definition.id,definition);
       continue;
     }
-    bindings.bind(namespace + ":" + definition.id, (nativeEntity) => {
+    const type = namespace + ":" + definition.id;
+    // Defer action changes until the next tick, outside native damage dispatch.
+    const pending = new Set<string>();
+    const damage = events?.entity.hurt.after;
+    const subscribe = definition.onMeleeHit && damage?.supported ? (active: (id: string) => boolean) =>
+      damage.subscribe(({source, amount, cause}) => {
+        if (source?.typeId === type && active(source.id) && amount > 0 &&
+            ["entityAttack", "mob", "mob_attack", "entity_attack"].includes(cause))
+          pending.add(source.id);
+      }) : undefined;
+    bindings.bind(type, (nativeEntity) => {
       const actionBinding = definition.stateMachine ? bindActions(nativeEntity, definition, bindings.currentTick) : undefined;
       const entity = actionBinding?.self ?? nativeEntity;
       const scope = new Scope();
@@ -225,6 +240,7 @@ export function bindEntityDefinitions(
           controller.onAttach?.();
         },
         onTick() {
+          if (pending.delete(entity.id)) definition.onMeleeHit?.(entity);
           if (entity.state) states?.[entity.state]?.onTick?.(entity);
           controller.onTick?.();
           actionBinding?.tick();
@@ -254,6 +270,7 @@ export function bindEntityDefinitions(
           controller.onEvent?.(eventId);
         },
         onDetach(reason) {
+          pending.delete(entity.id);
           try { controller.onDetach?.(reason); }
           finally {
             try { actionBinding?.dispose(reason === "dispose"); }
@@ -261,6 +278,6 @@ export function bindEntityDefinitions(
           }
         },
       };
-    });
+    }, subscribe);
   }
 }

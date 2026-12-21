@@ -41,7 +41,7 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
     resource(t.liquid);
     resource(t.defaultBiome);
     const biomes = new Set<string>(),
-      templates = new Set<string>(),
+      templates = new Map<string, string>(),
       structures = new Set<string>();
     check(w.biomes.length, "missing biomes " + w.id);
     for (const b of w.biomes) {
@@ -79,10 +79,31 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
           s.biomes.every((v) => biomes.has(v)),
         "structure " + s.id,
       );
+      if (s.kind === "landmark") {
+        if (s.startingSite) {
+          const edge = Math.ceil((Math.max(...s.variants.map(footprint)) + s.blend + 1) / 16);
+          check(
+            s === w.structures[0] && s.spacing / 16 >= 2 * edge + 2,
+            "starting site must be first and fit its region",
+          );
+        }
+        check((s.residents?.length ?? 0) <= 16, "resident count");
+        for (const p of s.residents ?? []) {
+          resource(p.typeId);
+          check(
+            p.at.length === 3 && p.at.every((n, i) => (i === 1 ? int(n, 0, 126) : int(n, -7, 7))),
+            "resident position",
+          );
+        }
+      }
       for (const v of s.variants) {
         name(v.name);
-        check(!templates.has(v.name) && v.boxes.length, "empty or duplicate template " + v.name);
-        templates.add(v.name);
+        const geometry = JSON.stringify([s.kind, v.boxes]);
+        check(
+          v.boxes.length && (!templates.has(v.name) || templates.get(v.name) === geometry),
+          "empty or conflicting template " + v.name,
+        );
+        templates.set(v.name, geometry);
         for (const b of v.boxes) {
           resource(b.block);
           check(

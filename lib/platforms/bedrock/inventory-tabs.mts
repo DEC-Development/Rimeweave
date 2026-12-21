@@ -314,6 +314,8 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
     activeTabs: string[] = [];
   const hosts = Object.keys(selected) as Host[];
   for (const host of hosts) {
+    const earlier = hosts.slice(0, hosts.indexOf(host));
+    const leftEdges: string[] = [];
     const iconName = prefix + "icon_" + host;
     const icons: JsonControl[] = [
       { ["original@crafting." + host + "_icon"]: { bindings: [...bindings, view(base)] } },
@@ -329,6 +331,12 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
         "",
       );
       available.push(page(i));
+      // Hidden native panels collapse in the stack. The first remaining tab
+      // needs the extra pixels that join the recipe book's rounded corner.
+      const preceding = earlier.filter((name) => slots[name]);
+      leftEdges.push(
+        combine([page(i), ...preceding.map((name) => "(not #" + name + "_tab_visible)")], "and"),
+      );
       icons.push({
         [key + "@common.tab_icon_image"]: {
           texture,
@@ -354,7 +362,51 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
     }
     if (icons.length > 1) {
       ui[iconName] = { type: "panel", size: [17, 17], controls: icons };
-      ui[host + "_tab"] = { $tab_icon: "crafting." + iconName };
+      const control: JsonControl = { $tab_icon: "crafting." + iconName };
+      ui[host + "_tab"] = control;
+      if (host !== "construction") {
+        const background = prefix + "background_" + host;
+        const left = "(#is_creative_mode and " + combine(leftEdges, "or") + ")";
+        const state = [...bindings, ...earlier.map((name) => global("#" + name + "_tab_visible"))];
+        ui[background] = {
+          type: "panel",
+          controls: [
+            {
+              "normal@common_tabs.tab_image": {
+                size: ["100%", "100%"],
+                bindings: [...state, view("(not " + left + ")")],
+              },
+            },
+            {
+              edge: {
+                type: "image",
+                size: ["100%", "100%"],
+                texture: "$edge_texture",
+                variables: [
+                  {
+                    requires: "($is_checked_state and $is_hover_state)",
+                    $edge_texture: "textures/ui/TabTopFrontLeftMostHover",
+                  },
+                  {
+                    requires: "($is_checked_state and not $is_hover_state)",
+                    $edge_texture: "textures/ui/TabTopFrontLeftMost",
+                  },
+                  {
+                    requires: "(not $is_checked_state and $is_hover_state)",
+                    $edge_texture: "textures/ui/TabTopBackLeftMostHover",
+                  },
+                  {
+                    requires: "(not $is_checked_state and not $is_hover_state)",
+                    $edge_texture: "textures/ui/TabTopBackLeftMost",
+                  },
+                ],
+                bindings: [...state, view(left)],
+              },
+            },
+          ],
+        };
+        control.$tab_image = "crafting." + background;
+      }
     }
     const visible = "#" + host + "_tab_visible";
     ui[nav + "/" + host + "_tab_panel"] = {

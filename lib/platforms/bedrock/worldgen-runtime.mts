@@ -1,6 +1,7 @@
 import {
   createGenerator,
   type WorldDefinition,
+  type Placement,
   type Write,
   type Point,
 } from "../../../sdk/worldgen.mts";
@@ -68,7 +69,63 @@ function landing(d: Dimension, from: Pos): Pos {
   }
   throw Error("附近没有安全落脚点，请在平地上使用命令。");
 }
-type Task = { x: number; z: number; priority: number; gen?: Generator<Write>; cursor: number };
+type Task = {
+  x: number;
+  z: number;
+  priority: number;
+  gen?: Generator<Write>;
+  cursor: number;
+  pending?: Write;
+  emptyAt?: number;
+};
+const blockBudget = 4096;
+function cost(op: Write) {
+  // A structure is atomic. Reserve a whole tick for it, even for a small template.
+  if (op.kind === "structure") return blockBudget;
+  if (op.kind === "points") return op.points.length;
+  return (op.to[0] - op.from[0] + 1) * (op.to[1] - op.from[1] + 1) * (op.to[2] - op.from[2] + 1);
+}
+function emptyChunk(api: Native, d: Dimension, x: number, z: number) {
+  const { min, max } = d.heightRange;
+  // A missing sample alone could be a player's mine. Refuse to scan unloaded space.
+  const sample = d.getBlock({ x: x * 16 + 8, y: 1, z: z * 16 + 8 });
+  if (!sample) return undefined;
+  if (!sample.isAir) return false;
+  for (let y = min; y < max; y += 64) {
+    const volume = new api.BlockVolume(
+      { x: x * 16, y, z: z * 16 },
+      { x: x * 16 + 15, y: Math.min(max, y + 64) - 1, z: z * 16 + 15 },
+    );
+    if (d.containsBlock(volume, { excludeTypes: ["minecraft:air"] }, false)) return false;
+  }
+  return true;
+}
+/** Assign each resident a persistent bit, independent of the terrain recovery cursor. */
+export function settle(d: Dimension, world: Native["world"], key: string, site: Placement) {
+  const residents = site.residents ?? [];
+  let mask = Number(world.getDynamicProperty(key) ?? 0);
+  for (const [i, resident] of residents.entries()) {
+    if (mask & (1 << i)) continue;
+    let [x, y, z] = resident.at;
+    for (let j = 0; j < site.turns; j++) [x, z] = [-z, x];
+    x += site.x;
+    y += site.y;
+    z += site.z;
+    const floor = d.getBlock({ x, y: y - 1, z });
+    if (
+      !floor ||
+      floor.isAir ||
+      floor.isLiquid ||
+      !d.getBlock({ x, y, z })?.isAir ||
+      !d.getBlock({ x, y: y + 1, z })?.isAir
+    )
+      continue;
+    d.spawnEntity(resident.typeId, { x: x + 0.5, y, z: z + 0.5 });
+    mask |= 1 << i;
+    world.setDynamicProperty(key, mask);
+    break;
+  }
+}
 function scheduler(api: Native, ns: string, def: WorldDefinition) {
   const { world } = api,
     id = ns + ":" + def.id,
@@ -83,17 +140,19 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
         }),
     ) >>> 0;
   const queue = new Map<string, Task>();
+  // A persisted completion bit is only a hint until the chunk has been read back.
+  const verified = new Map<string, number>();
   let terrain: ReturnType<typeof createGenerator> | undefined;
   const regions = new Map<string, string>();
   const chunk = (x: number, z: number) => ({ x: x * 16 + 8, y: 1, z: z * 16 + 8 });
-  function flag(x: number, z: number, mark = false) {
+  function flag(x: number, z: number, mark?: boolean) {
     const key = prefix + Math.floor(x / 32) + "_" + Math.floor(z / 32);
     const bits = regions.get(key) ?? String(world.getDynamicProperty(key) ?? "");
     if (regions.size >= 256) regions.clear();
     regions.set(key, bits);
     const i = (z & 31) * 32 + (x & 31);
-    if (mark) {
-      const updated = bits.padEnd(i, "0").slice(0, i) + "1" + bits.slice(i + 1);
+    if (mark !== undefined) {
+      const updated = bits.padEnd(i, "0").slice(0, i) + (mark ? "1" : "0") + bits.slice(i + 1);
       world.setDynamicProperty(key, updated);
       regions.set(key, updated);
     }
@@ -103,7 +162,7 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
     const key = x + ":" + z;
     const task = queue.get(key);
     if (task) task.priority = Math.min(task.priority, priority);
-    else if (!flag(x, z)) queue.set(key, { x, z, priority, cursor: 0 });
+    else if (!verified.has(key)) queue.set(key, { x, z, priority, cursor: 0 });
   }
   function write(d: Dimension, op: Write) {
     if (op.kind === "structure")
@@ -116,8 +175,32 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
         op.block,
       );
   }
+  const populated = def.structures.some((s) => s.residents?.length);
+  function populate(players: Player[]) {
+    if (!terrain || !populated) return;
+    const visited = new Set<string>();
+    for (const player of players) {
+      if (player.dimension.id !== id) continue;
+      const p = player.location;
+      for (const site of terrain.sites(Math.floor(p.x / 16), Math.floor(p.z / 16))) {
+        if (!site.residents?.length) continue;
+        const cx = Math.floor(site.x / 16),
+          cz = Math.floor(site.z / 16);
+        const key = prefix + "residents_" + cx + "_" + cz;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        const d = player.dimension;
+        let ready = true;
+        for (let x = cx - 1; x <= cx + 1; x++)
+          for (let z = cz - 1; z <= cz + 1; z++)
+            if (!flag(x, z) || !d.isChunkLoaded(chunk(x, z))) ready = false;
+        if (ready && verified.has(cx + ":" + cz)) settle(d, world, key, site);
+      }
+    }
+  }
   function step(players: Player[], tick: number) {
     if (tick % 5 === 0) {
+      for (const [key, until] of verified) if (tick >= until) verified.delete(key);
       for (const task of queue.values()) if (task.priority >= 0) task.priority = Infinity;
       for (const player of players)
         if (player.dimension.id === id) {
@@ -129,12 +212,21 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
         }
       for (const [key, task] of queue) if (!Number.isFinite(task.priority)) queue.delete(key);
     }
+    if (tick % 10 === 0) {
+      try {
+        populate(players);
+      } catch (e) {
+        console.warn("[Residents] " + id + " " + e);
+      }
+    }
     if (!queue.size) return;
     terrain ??= createGenerator(def, world.seed);
     const d = world.getDimension(id);
-    let left = def.terrain.writesPerTick;
+    let left = def.terrain.writesPerTick,
+      remaining = blockBudget,
+      checks = 6;
     for (const [key, task] of [...queue].sort((a, b) => a[1].priority - b[1].priority)) {
-      if (left <= 0) break;
+      if (left <= 0 || remaining <= 0) break;
       const { x, z } = task;
       if (!d.isChunkLoaded(chunk(x, z))) {
         queue.delete(key);
@@ -144,25 +236,69 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
       try {
         if (!task.gen) {
           const saved = String(world.getDynamicProperty(progress) ?? "").split(":");
-          if (saved[0] && Number(saved[0]) !== signature)
-            throw Error("Incomplete chunk belongs to another terrain version");
-          task.cursor = Number(saved[1] ?? 0);
+          const complete = flag(x, z);
+          if (complete || saved[0]) {
+            if (checks <= 0 || (task.emptyAt !== undefined && tick - task.emptyAt < 3)) continue;
+            checks--;
+            const empty = emptyChunk(api, d, x, z);
+            if (empty === undefined) {
+              task.emptyAt = undefined;
+              continue;
+            }
+            if (empty) {
+              if (task.emptyAt === undefined) {
+                task.emptyAt = tick;
+                continue;
+              }
+              // Repair with the same seed and plan. Clear stale progress before the first write.
+              if (remaining !== blockBudget) break;
+              if (complete) flag(x, z, false);
+              world.setDynamicProperty(progress, undefined);
+            } else if (complete) {
+              verified.set(key, tick + 100);
+              queue.delete(key);
+              continue;
+            } else {
+              if (Number(saved[0]) !== signature)
+                throw Error("Incomplete chunk belongs to another terrain version");
+              task.cursor = Number(saved[1] ?? 0);
+            }
+          }
           task.gen = terrain.plan(x, z);
           for (let i = 0; i < task.cursor; i++) task.gen.next();
         }
-        while (left > 0) {
-          const next = task.gen.next();
+        while (left > 0 && remaining > 0) {
+          const next = task.pending
+            ? { done: false as const, value: task.pending }
+            : task.gen.next();
           if (next.done) {
+            // Never publish completion when the entire write has disappeared.
+            const empty = emptyChunk(api, d, x, z);
+            if (empty !== false) {
+              world.setDynamicProperty(progress, signature + ":" + task.cursor);
+              queue.delete(key);
+              break;
+            }
             flag(x, z, true);
+            verified.set(key, tick + 100);
             world.setDynamicProperty(progress, undefined);
             queue.delete(key);
             break;
           }
+          const blocks = cost(next.value);
+          if (blocks > remaining) {
+            task.pending = next.value;
+            remaining = 0;
+            break;
+          }
           write(d, next.value);
+          task.pending = undefined;
+          remaining -= blocks;
           task.cursor++;
           left--;
         }
-        if (queue.has(key)) world.setDynamicProperty(progress, signature + ":" + task.cursor);
+        if (task.cursor && queue.has(key))
+          world.setDynamicProperty(progress, signature + ":" + task.cursor);
       } catch (e) {
         if (task.cursor) world.setDynamicProperty(progress, signature + ":" + task.cursor);
         queue.delete(key);
@@ -175,8 +311,12 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
     def,
     step,
     ready: (r: number) => {
-      for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) if (!flag(x, z)) return false;
+      for (let x = -r; x <= r; x++)
+        for (let z = -r; z <= r; z++) if (!verified.has(x + ":" + z)) return false;
       return true;
+    },
+    invalidateSpawn: (r: number) => {
+      for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) verified.delete(x + ":" + z);
     },
     spawn: (r: number) => {
       for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) request(x, z, -4 + x * x + z * z);
@@ -261,6 +401,7 @@ export function install(api: Native, ns: string, worlds: WorldDefinition[], regi
     });
     try {
       if (!back) {
+        job.invalidateSpawn(r);
         const start = system.currentTick;
         while (!job.ready(r)) {
           if (
