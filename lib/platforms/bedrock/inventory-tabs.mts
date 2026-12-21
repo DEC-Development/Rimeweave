@@ -1,12 +1,9 @@
 import type { Files } from "../../build/artifacts.mts";
 import type { Config } from "../../project/types.mts";
 import type { CreativeTab } from "../../../sdk/creative.mts";
-import {
-  creativeIcon,
-  tabMembers,
-  type CreativePlan,
-  type CreativeRow,
-} from "../../compiler/creative.mts";
+import { creativeIcon, tabMembers, type CreativePlan } from "../../compiler/creative.mts";
+import { catalogBatches, iconTexture } from "./creative-layout.mts";
+import { catalogPane, catalogIndex, catalogControls, catalogStatus } from "./creative-grid.mts";
 import { categories } from "./creative-sections.mts";
 import type { JsonControl } from "./ui-animation.mts";
 
@@ -33,7 +30,7 @@ const global = (binding_name: string) => ({ binding_type: "global", binding_name
 const visibleWhen = (condition: string) =>
   view(condition.startsWith("#") ? "(" + condition + " = true)" : condition);
 // Bedrock evaluates one binary operation per parenthesized expression.
-function combine(parts: string[], op: "and" | "or"): string {
+function combine(parts: string[], op: "and" | "or" | "+"): string {
   if (parts.length === 1) return parts[0];
   const middle = Math.ceil(parts.length / 2);
   return (
@@ -46,12 +43,6 @@ function combine(parts: string[], op: "and" | "or"): string {
     ")"
   );
 }
-const collection = (binding_name: string) => ({
-  binding_type: "collection",
-  binding_collection_name: "recipe_book",
-  binding_name,
-});
-
 /** One host per native selection index on a page. A repeated index starts a new page. */
 export function inventoryPages(tabs: readonly CreativeTab[]) {
   const pages: Partial<Record<Host, CreativeTab>>[] = [];
@@ -130,175 +121,19 @@ function arrow(name: string, left: boolean, bindings: JsonControl[]) {
   };
 }
 
-// The host collection includes vanilla items and other packs. Let the engine assign
-// each cell's collection index, then collapse the non-matching cells in a stack.
-function rowFilter(labels: string[]) {
-  // Keep display text (including quotes) out of the expression language.
-  const property_bag = Object.fromEntries(
-    [...new Set(labels)].map((label, i) => ["#rw_label_" + i, label]),
-  );
-  // Keep a single running string. Once any label has been removed, later
-  // subtractions cannot restore the original tooltip. Avoid nested OR trees
-  // that lose the first group on the Bedrock client.
-  const tooltip = "#recipe_hover_text";
-  const bindings: JsonControl[] = [collection(tooltip)];
-  const keys = Object.keys(property_bag);
-  let rest = tooltip;
-  for (let start = 0; start < keys.length; start += 8) {
-    rest = keys.slice(start, start + 8).reduce((text, key) => "(" + text + " - " + key + ")", rest);
-    if (start + 8 < keys.length) {
-      const next = "#rw_remaining_" + bindings.length;
-      bindings.push(view(rest, next));
-      rest = next;
-    }
-  }
-  bindings.push(view("(not (" + rest + " = " + tooltip + "))"));
-  return { property_bag, bindings };
-}
-
-// The catalog and the visible cells must agree on which entries share a group header.
-export function tabRows(plan: CreativePlan, tab: CreativeTab) {
-  const rows: CreativeRow[] = [];
-  for (const row of plan.rows) {
-    if (row.tab !== tab) continue;
-    const last = rows.at(-1);
-    if (last && !last.group && !row.group) last.members.push(...row.members);
-    else rows.push({ ...row, members: [...row.members] });
-  }
-  return rows;
-}
-
-function tabGrid(
-  ui: JsonControl,
-  plan: CreativePlan,
-  tab: CreativeTab,
-  key: string,
-  active: JsonControl[],
-) {
-  // Native group headers occupy a slot too. Filter the whole tab in one
-  // pass so a collapsed group never reserves space for its hidden members.
-  const labels = tabRows(plan, tab).flatMap((row) => [
-    row.group ? tab.title + " · " + row.group.title : tab.title,
-    ...row.members.map((member) => member.displayName ?? member.id),
-  ]);
-  const cell = key + "_cell";
-  ui[cell + "@crafting.grid_item_for_recipe_book"] = rowFilter(labels);
-  // A native grid reserves indices even for filtered-out vanilla cells. Keep
-  // the compact stack, but measure whole slots against the real scroll port.
-  const slot = 18;
-  // The classic split pane is 146px before margins, touch inset and scrollbar.
-  // Budget one extra column of shrinkage without cloning a factory per item.
-  const minColumns = 5;
-  const ruler = key + "_ruler";
-  // Measure on the other axis so child percentages never depend on the
-  // stack's own content size. Each complete slot adds exactly 18px of height.
-  ui[ruler] = {
-    type: "stack_panel",
-    orientation: "vertical",
-    ...at,
-    size: ["100%", "100%c"],
-    controls: Array.from({ length: labels.length }, (_, index) => ({
-      ["unit_" + index]: {
-        type: "panel",
-        size: ["100%", slot * 100 + "%x - " + ((index + 1) * slot - 1) * slot + "px"],
-        min_size: [0, 0],
-        max_size: ["100%", slot],
-      },
-    })),
-  };
-  const rows = Array.from({ length: Math.ceil(labels.length / minColumns) }, (_, i) => {
-    const name = key + "_row_" + i;
-    const strip = {
-      type: "stack_panel",
-      orientation: "horizontal",
-      ...at,
-      offset: [i ? -i * 100 + "%" : 0, 0],
-      size: [labels.length * slot, slot],
-      collection_name: "recipe_book",
-      factory: { name: name + "_factory", control_name: "crafting." + cell },
-      bindings: [
-        {
-          ...collection("#recipe_book_total_items"),
-          binding_name_override: "#collection_length",
-          binding_condition: "visible",
-        },
-      ],
-    };
-    // Row i disappears as soon as the preceding i rows fit every slot.
-    const height = i
-      ? Math.ceil(labels.length / i) * slot * slot + "px - " + slot * 100 + "%x"
-      : slot;
-    return {
-      [name]: {
-        type: "panel",
-        ...at,
-        size: ["100%", height],
-        min_size: [0, 0],
-        max_size: ["100%", slot],
-        clips_children: true,
-        controls: [
-          { ["measure@crafting." + ruler]: {} },
-          {
-            span: {
-              type: "panel",
-              ...at,
-              size: ["100%y", "100%sm"],
-              controls: [
-                {
-                  viewport: {
-                    type: "panel",
-                    ...at,
-                    size: ["100%", slot],
-                    clips_children: true,
-                    controls: [{ strip }],
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    };
-  });
-  ui[key + "_content@common.crafting_root_input_panel"] = {
-    type: "input_panel",
-    size: ["100%", "100%c"],
-    ...at,
-    controls: [
-      {
-        rows: {
-          type: "stack_panel",
-          orientation: "vertical",
-          ...at,
-          size: ["100%", "100%c"],
-          controls: rows,
-        },
-      },
-    ],
-  };
-  return {
-    [key + "_pane@crafting.scroll_panel"]: {
-      size: ["100%", "100%"],
-      $scroll_view_name: key + "_scroll",
-      $scrolling_content: "crafting." + key + "_content",
-      $collection_name: "recipe_book",
-      $scroll_view_port_offset: [0, 0],
-      $scroll_view_port_offset_touch: [0, 0],
-      $scroll_view_port_size: ["100%", "100%"],
-      $scroll_view_port_size_touch: ["100% - 16px", "100%"],
-      $view_port_clip_background: false,
-      layer: 3,
-      bindings: active,
-    },
-  };
-}
-
 /** Page the existing navigation buttons. Their toggle indices and slot input handlers stay native. */
-export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
+export function inventoryTabs(
+  c: Config,
+  plan: CreativePlan,
+  files: Files,
+  batches = catalogBatches(plan),
+) {
   const pages = inventoryPages(plan.tabs);
   if (!pages.length) return;
   const prefix = "rw_" + c.id + "_page_";
   const ui: JsonControl = { namespace: "crafting" };
+  catalogControls(ui, prefix);
+  const states: JsonControl[] = [];
   const toggles = pages.map((_, i) => ({
     binding_type: "view",
     source_control_name: prefix + i,
@@ -331,7 +166,7 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
     if (i < pages.length) arrows.push(arrow(prefix + i, false, pageBindings(i)));
   }
   arrows.push({ end: { ...arrowFace(false, false, true), bindings: pageBindings(pages.length) } });
-  ui.recipe_book = insert([
+  const navigation: JsonControl[] = [
     {
       [prefix + "arrows"]: {
         type: "stack_panel",
@@ -345,12 +180,38 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
         controls: arrows,
       },
     },
-  ]);
+  ];
   const panes: JsonControl[] = [],
     titles: JsonControl[] = [],
     activeTabs: string[] = [];
   const hosts = Object.keys(selected) as Host[];
   for (const host of hosts) {
+    const batch = batches.get(host);
+    const indexState = prefix + host + "_index";
+    if (batch) {
+      const activeConditions = pages.flatMap((slots, i) => (slots[host] ? [page(i)] : []));
+      const nativeExtras = plan.rows
+        .filter((row) => !row.tab && categories[row.section] === host)
+        .reduce((sum, row) => sum + row.members.length + 1, 0);
+      states.push(
+        catalogIndex(
+          ui,
+          batch,
+          indexState,
+          [
+            ...bindings,
+            global(selected[host]),
+            view(
+              combine(
+                ["#is_creative_mode", selected[host], combine(activeConditions, "or")],
+                "and",
+              ),
+            ),
+          ],
+          640 + nativeExtras,
+        ),
+      );
+    }
     const earlier = hosts.slice(0, hosts.indexOf(host));
     const leftEdges: string[] = [];
     const iconName = prefix + "icon_" + host;
@@ -360,13 +221,10 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
     const available = [base];
     for (const [i, slots] of pages.entries()) {
       const tab = slots[host];
-      if (!tab) continue;
+      if (!tab || !batch) continue;
       const key = prefix + "tab_" + tab.id;
       const icon = creativeIcon(tab, tabMembers(plan, tab));
-      const texture = (("inventoryIcon" in icon && icon.inventoryIcon) || icon.texture).replace(
-        /\.png$/,
-        "",
-      );
+      const texture = iconTexture(icon);
       available.push(page(i));
       // Hidden native panels collapse in the stack. The first remaining tab
       // needs the extra pixels that join the recipe book's rounded corner.
@@ -383,11 +241,24 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
       const condition = combine(["#is_creative_mode", page(i), selected[host]], "and");
       activeTabs.push(condition);
       const active = [...bindings, global(selected[host]), view(condition)];
-      panes.push(tabGrid(ui, plan, tab, key, active));
+      const catalog = batch.tabs.find((entry) => entry.tab === tab)!;
+      panes.push(
+        catalogPane(
+          ui,
+          catalog,
+          key,
+          active,
+          prefix,
+          indexState,
+          states,
+          "rw_" + c.id + "_" + host[0],
+        ),
+      );
       titles.push({
         [key + "_label"]: {
           type: "label",
           text: tab.title,
+          controls: [{ status: catalogStatus(indexState) }],
           localize: false,
           text_alignment: "right",
           size: ["100% - 5px", 10],
@@ -454,6 +325,7 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
       ],
     };
   }
+  ui.recipe_book = insert([...navigation, ...states]);
   const vanilla = [
     ...bindings,
     ...hosts.map((host) => global(selected[host])),
@@ -464,5 +336,5 @@ export function inventoryTabs(c: Config, plan: CreativePlan, files: Files) {
   ui[heading + "/creative_label"] = { bindings: [global("#tab_label_text"), ...vanilla] };
   ui[body + "/items_panel"] = insert(panes);
   ui[body + "/items_panel/scroll_pane"] = { bindings: vanilla };
-  files[c.id + "_RP/ui/inventory_screen.json"] = JSON.stringify(ui, null, 2);
+  files[c.id + "_RP/ui/inventory_screen.json"] = JSON.stringify(ui);
 }

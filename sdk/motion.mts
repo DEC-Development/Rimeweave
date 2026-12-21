@@ -1,5 +1,5 @@
 import { walker, bindChain } from "./footing.mts";
-import { createMotionTrail } from "./motion-trail.mts";
+import { bindTrail, createMotionTrail } from "./motion-trail.mts";
 import { chain, solveChain } from "./kinematics.mts";
 import type { AnimationController, AnimationEffect, AnimationState, AnimationPredicate, VisualNumber } from "./entity-visuals.mts";
 
@@ -147,6 +147,9 @@ export const motion = {
     const spine = chain(...bones);
     return {
       ...spine,
+      bind(entity: Parameters<typeof bindTrail>[1], length: number | readonly number[], tolerance?: number) {
+        return bindTrail(spine, entity, length, tolerance);
+      },
       properties: spine.channels.flatMap(([x, y]) => [x, y]),
       tracks: bones.map((bone, i) => ({
         ...rotation(bone, spine.channels[i][0], spine.channels[i][1], 0),

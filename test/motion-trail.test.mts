@@ -18,7 +18,25 @@ test("trail tracks the latest bend, pauses and handles vertical links", () => {
   assert.throws(() => motion.trail([0]), RangeError);
 });
 
-test("dragon model pivots reconstruct the recorded 3D trail at varying speeds", () => {
+test("bindings seed each actor independently and skip stationary poses", () => {
+  const spine = motion.trailRig("head", "middle", "end");
+  const writes: number[] = [];
+  const actor = {visuals: {
+    apply(patch: ReadonlyMap<unknown,number>) { writes.push(patch.size); },
+    for() { throw Error("Unexpected viewer override"); },
+  }};
+  const body = spine.bind(actor, [1, 2, 1]);
+  const start = vec.of(0,0,0);
+  body.follow(start);
+  body.follow(start);
+  assert.deepEqual(writes, [6]);
+  spine.bind(actor, 1, 0).follow(start);
+  assert.deepEqual(writes, [6, 6]);
+  assert.throws(() => spine.bind(actor, [1]), RangeError);
+  assert.throws(() => spine.bind(actor, 1, -1), RangeError);
+});
+
+function dragonRig() {
   const file = new URL("../examples/lanternwake/assets/models/entity/star_dragon.geo.json", import.meta.url);
   const source = JSON.parse(readFileSync(file, "utf8"))["minecraft:geometry"][0].bones;
   const rig: ModelRig = {states:{}, bones:[]};
@@ -27,6 +45,11 @@ test("dragon model pivots reconstruct the recorded 3D trail at varying speeds", 
   }
   const tip = rig.bones.length;
   rig.bones.push({name:"tip", parent:"comet", pivot:[0,0,280], rotation:[0,0,0], cubes:[]});
+  return {rig,tip};
+}
+
+test("dragon model pivots reconstruct the recorded 3D trail at varying speeds", () => {
+  const {rig,tip} = dragonRig();
   const trail = motion.trail(Array(tip).fill(1.25));
   const history: Vector3[] = [];
   for (let i=0; i<480; i++) {
@@ -49,4 +72,36 @@ test("dragon model pivots reconstruct the recorded 3D trail at varying speeds", 
       assert.ok(vec.distance(a,joint)+vec.distance(joint,b)-vec.distance(a,b) < 1e-8);
     }
   }
+});
+
+test("one full flight keeps all replicated joints within half a model pixel", context => {
+  const {rig,tip} = dragonRig();
+  const bones = rig.bones.slice(0,tip).map(b => b.name);
+  const spine = motion.trailRig(bones[0], bones[1], bones[2], ...bones.slice(3));
+  const received = new Map<string,number>();
+  let writes = 0, worst = 0, tail = 0;
+  const body = spine.bind({visuals:{
+    apply(patch) {
+      writes += patch.size;
+      for (const [property, value] of patch) received.set(property.key, Math.fround(value));
+    },
+    for() { throw Error("Unexpected viewer override"); },
+  }}, 1.25);
+  for (let i=-160; i<320; i++) {
+    const t = 2 * Math.PI * i / 320;
+    const position = vec.of(14*Math.sin(t), 4*Math.cos(t)+1.4*Math.sin(3*t), 7*Math.sin(2*t));
+    if (i < 0) { body.record(position); continue; }
+    const {points, yaw} = body.follow(position);
+    const model = sampleModel(rig, {position, yaw, rotations: new Map(
+      spine.channels.map(([x,y],j) => [bones[j], [received.get(x.key)!, received.get(y.key)!, 0] as const]),
+    )}, undefined, i);
+    for (let j=1; j<=tip; j++) {
+      const error = vec.distance(model.bone(rig.bones[j].name)!.position, points[j]);
+      worst = Math.max(worst, error);
+      if (j === tip) tail = Math.max(tail, error);
+    }
+  }
+  context.diagnostic(JSON.stringify({writes, baseline:320*tip*2, worst, tail}));
+  assert.ok(worst <= 1/32 + 1e-5);
+  assert.ok(writes < 320*tip);
 });

@@ -32,7 +32,9 @@ node lib/cli.mts build bedrock -p examples/lanternwake
 
 在开阔地执行 `/give @s lanternwake:dragon_pearl`，手持龙珠使用一次召唤，再次使用收回。游龙在召唤点上方沿立体八字飞两圈，约 32 秒后离场。站在侧面看交叉点，两次穿过的高度相差 8 格。
 
-[游龙](src/dragon.mts) 的 `orbit` 只决定龙头位置。每条龙独立记录走过的路线，按模型的 20 像素关节间距依次定位后面 14 节。改航线时只需调整这个函数。改骨长时同步调整 [模型](assets/models/entity/star_dragon.geo.json) 的关节间距和 `motion.trail` 的长度参数，16 像素对应一格。
+[游龙](src/dragon.mts) 的 `orbit` 只决定龙头位置。每条龙独立记录走过的路线，按模型的 20 像素关节间距依次定位后面 14 节。改航线时只需调整这个函数。改骨长时同步调整 [模型](assets/models/entity/star_dragon.geo.json) 的关节间距和 `spine.bind(self, 20 / 16)` 的长度参数，16 像素对应一格。
+
+每个实体只绑定一次。每 tick 调用 `trail.follow(head)`，SDK 自动同步有变化的角度。第三个绑定参数控制关节位置容差，默认 1/32 格，传 0 可关闭近似。返回的 `points` 始终是原始轨迹目标，可用于生成粒子。
 
 ## 两人验证个人灯色
 

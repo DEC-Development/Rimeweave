@@ -48,7 +48,8 @@ test("a runtime project can compose the inventory tabs with authored UI and tran
     assert.deepEqual(screen[control].modifications[0], original);
     assert.equal(screen[control].modifications.length, 2);
     assert.equal(screen.other.type, "panel");
-    assert.match(String(files[c.id + "_RP/texts/zh_CN.lang"]), /原有文本[\s\S]*霜晶/);
+    assert.match(String(files[c.id + "_RP/texts/zh_CN.lang"]), /原有文本/);
+    assert.match(JSON.stringify(screen), /霜晶/);
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
@@ -120,20 +121,12 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
   const categories = Object.fromEntries(
     catalog.categories.map((v: any) => [v.category_name, v.groups]),
   );
-  assert.deepEqual(
-    categories.items.map((g: any) => g.items),
-    [["frost_shard", "frost_ore", "frost_orb"].map(path), ["ice_pick", "ice_axe"].map(path)],
-  );
-  assert.equal(categories.items[0].group_identifier.icon, path("frost_orb"));
+  assert.deepEqual(categories.items, [
+    { items: ["frost_shard", "frost_ore", "frost_orb", "ice_pick", "ice_axe"].map(path) },
+  ]);
   assert.deepEqual(categories.equipment, [
     { group_identifier: { name: "minecraft:itemGroup.name.sword" }, items: [path("ice_sword")] },
   ]);
-  for (const locale of ["zh_CN", "en_US"])
-    assert.ok(
-      strFromU8(files[rp + "texts/" + locale + ".lang"]).includes(
-        categories.items[0].group_identifier.name + "=冬境远征 · 霜晶",
-      ),
-    );
   assert.equal(
     json(bp + "items/frost_orb.json")["minecraft:item"].description.menu_category,
     undefined,
@@ -172,27 +165,22 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
   }
   assert.notEqual(toggle.controls[0].unchecked.texture, toggle.controls[2].unchecked_hover.texture);
   const key = "rw_winter_catalog_page_tab_expedition";
-  const content = screen[key + "_content@common.crafting_root_input_panel"];
-  const rows = content.controls[0].rows.controls;
-  const strip = rows[0][key + "_row_0"].controls[1].span.controls[0].viewport.controls[0].strip;
-  assert.equal(strip.factory.control_name, "crafting." + key + "_cell");
-  const cell = screen[key + "_cell@crafting.grid_item_for_recipe_book"];
-  const filter = cell.bindings.at(-1);
-  assert.equal(filter.target_property_name, "#visible");
-  assert.doesNotMatch(filter.source_property_name, /\bor\b/);
+  const slot = screen["rw_winter_catalog_page_slot@common.button"];
+  assert.equal(slot.property_bag["#collection_name"], "recipe_book");
   assert.deepEqual(
-    filter.source_property_name.match(/#rw_label_\d+/g),
-    Object.keys(cell.property_bag),
+    slot.button_mappings.map((b: any) => b.to_button_id),
+    [
+      "button.recipe_select",
+      "button.recipe_select",
+      "button.recipe_tertiary",
+      "button.recipe_tertiary",
+    ],
   );
-  assert.deepEqual(Object.values(cell.property_bag), [
-    "冬境远征 · 霜晶",
-    "霜晶碎片",
-    "霜晶矿",
-    "凝霜宝珠",
-    "冬境远征 · 远征工具",
-    "冰镐",
-    "冰斧",
-  ]);
+  const getEntry = (id: number) =>
+    screen["rw_winter_catalog_i" + id + "@crafting.rw_winter_catalog_page_slot"];
+  assert.equal(getEntry(0).$rw_icon, "textures/item/shard");
+  assert.equal(getEntry(1).$rw_icon, "textures/block/crystal");
+  assert.equal(getEntry(4).$rw_label, "冰斧");
   const icons = screen[screen.items_tab.$tab_icon.slice("crafting.".length)].controls;
   const background = screen[screen.items_tab.$tab_image.slice("crafting.".length)];
   const [normal, { edge }] = background.controls;
@@ -223,15 +211,34 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
     "#toggle_state",
     "#is_creative_mode",
     "#recipe_book_total_items",
-    "#collection_length",
+    "#collection_index",
     "#recipe_hover_text",
-    "grid_item_for_recipe_book",
+    "#rw_base",
     "霜晶矿",
     "冰镐",
-    "冬境远征 · 霜晶",
+    "霜晶",
   ])
     assert.ok(ui.includes(text), text);
-  assert.doesNotMatch(ui, /addon_offset|collection_index|在末尾展开|guide|search_tab_holder/);
+  assert.doesNotMatch(
+    ui,
+    /addon_offset|在末尾展开|guide|search_tab_holder|grid_item_for_recipe_book|#collection_length|factory|#parity_/,
+  );
+  // Explicit collection indices belong to the shared lookup only.
+  function checkIndices(value: unknown, name = "") {
+    if (!value || typeof value !== "object") return;
+    if ("binding_type" in value && value.binding_type === "view") {
+      assert.ok("source_property_name" in value);
+      assert.match(
+        String(value.source_property_name),
+        /[#$]\w+/,
+        "Bedrock view must read a property: " + value.source_property_name,
+      );
+    }
+    if ("collection_index" in value)
+      assert.ok(name.endsWith("@crafting.rw_winter_catalog_page_items_index_landmark"), name);
+    for (const [child, node] of Object.entries(value)) checkIndices(node, child);
+  }
+  checkIndices(screen);
 });
 
 test("Bedrock pages reuse each selection index at most once and keep names out of UI expressions", () => {
@@ -249,13 +256,17 @@ test("Bedrock pages reuse each selection index at most once and keep names out o
   const files: Files = {};
   inventoryTabs(c, plan, files);
   const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
-  const cell = screen["rw_winter_catalog_page_tab_a_cell@crafting.grid_item_for_recipe_book"];
+  const cell = screen[
+    "tab_content/tab_content_search_bar_panel/creative_label_and_filter_toggle_holder"
+  ].modifications[0].value.find(
+    (x: any) => x.rw_winter_catalog_page_tab_a_label,
+  ).rw_winter_catalog_page_tab_a_label;
   const itemEdge = screen.rw_winter_catalog_page_background_items.controls[1].edge;
   assert.match(itemEdge.bindings.at(-1).source_property_name, /not #equipment_tab_visible/);
   const equipmentEdge = screen.rw_winter_catalog_page_background_equipment.controls[1].edge;
   assert.match(equipmentEdge.bindings.at(-1).source_property_name, /not #construction_tab_visible/);
   assert.equal(screen.construction_tab.$tab_image, undefined);
-  assert.ok(Object.values(cell.property_bag).includes("Frost's Tools"));
+  assert.equal(cell.text, "Frost's Tools");
   assert.doesNotMatch(JSON.stringify(cell.bindings), /Frost/);
   const arrows = screen.recipe_book.modifications[0].value[0].rw_winter_catalog_page_arrows;
   assert.equal(arrows.controls.length, 12);
@@ -279,76 +290,419 @@ test("Bedrock pages reuse each selection index at most once and keep names out o
   }
 });
 
-test("packed rows wrap at the native wide and split widths, including group headers", () => {
-  const tab = creative.tab("mine", "Mine");
-  const ore = creative.group("ore", "Ore", { in: tab });
-  const gems = creative.group("gem", "Gems", { in: tab });
+// Evaluate the small arithmetic subset emitted by the inventory compiler.
+// This checks the generated bindings, not the client's collection lifecycle.
+type Bag = Record<string, string | number | boolean>;
+function evaluate(expression: string, bag: Bag) {
+  const tokens = expression.match(/#\w+|\d+|[a-z]+|[()+*/=<>-]/g)!;
+  let i = 0;
+  function term(): Bag[string] {
+    const t = tokens[i++];
+    if (t === "-") return -Number(tokens[i++]);
+    if (t === "true" || t === "false") return t === "true";
+    if (t.startsWith("#")) {
+      assert.ok(t in bag, t);
+      return bag[t];
+    }
+    if (t !== "(") return Number(t);
+    const result = operation();
+    assert.equal(tokens[i++], ")", expression);
+    return result;
+  }
+  function operation(): Bag[string] {
+    if (tokens[i] === "not") {
+      i++;
+      return !term();
+    }
+    const a = term(),
+      op = tokens[i++],
+      b = term();
+    switch (op) {
+      case "+":
+        return Number(a) + Number(b);
+      case "-":
+        return typeof a === "string" ? a.replace(String(b), "") : Number(a) - Number(b);
+      case "*":
+        return Number(a) * Number(b);
+      case "/":
+        return Math.trunc(Number(a) / Number(b));
+      case "=":
+        return a === b;
+      case ">":
+        return a > b;
+      case "<":
+        return a < b;
+      case "and":
+        return !!a && !!b;
+      case "or":
+        return !!a || !!b;
+      default:
+        throw Error(expression);
+    }
+  }
+  const val = term();
+  assert.equal(i, tokens.length);
+  return val;
+}
+
+// Resolve exactly the inheritance used for columns and their content stacks.
+// Materialize once per width. Item and toggle names remain leaves for measure().
+function expandGrid(screen: Record<string, any>, name: string) {
+  const defs = new Map(Object.keys(screen).map((key) => [key.split("@")[0], key]));
+  function resolve(template: string): any {
+    const key = defs.get(template.replace(/^crafting\./, ""));
+    assert.ok(key, template);
+    const parent = key.split("@")[1];
+    return { ...(parent ? resolve(parent) : {}), ...screen[key] };
+  }
+  function expand(node: any, vars: Record<string, any>): any {
+    const params = {
+      ...vars,
+      ...Object.fromEntries(Object.entries(node).filter(([k]) => k.startsWith("$"))),
+    };
+    const controls = node.controls?.map((child: any) => {
+      const [ref, instance] = Object.entries<any>(child)[0];
+      const [id, template] = ref.split("@");
+      if (id.startsWith("item_") || id.includes("_toggle_")) {
+        if (id.startsWith("item_")) {
+          const key = defs.get(template.slice("crafting.".length));
+          assert.ok(key);
+          assert.equal(screen[key].$rw_n, Number(id.slice(5)) + 1);
+        }
+        return child;
+      }
+      const inherited = template ? resolve(params[template] ?? template) : {};
+      return { [id]: expand({ ...inherited, ...instance }, params) };
+    });
+    if (node.property_bag?.["#k"] === "$rw_k") {
+      assert.equal(node.bindings[0].source_control_name, "$rw_state");
+      assert.equal(params.$rw_state, name + "_state");
+      return {
+        ...node,
+        property_bag: { ...node.property_bag, "#k": params.$rw_k },
+        bindings: node.bindings.map((b: any) => ({
+          ...b,
+          source_property_name: params[b.source_property_name] ?? b.source_property_name,
+        })),
+      };
+    }
+    const bindings = node.bindings?.map((b: any) => ({
+      ...b,
+      source_property_name: b.source_property_name.replace(/\$rw_\w+/g, (token: string) => {
+        assert.ok(token in params, token);
+        return String(params[token]);
+      }),
+    }));
+    return { ...node, controls, bindings };
+  }
+  return expand(screen[name + "_grid"], {});
+}
+
+// Measure the generated panel tree. Horizontal/vertical stacks sum visible
+// children along their axis, and %cm uses the tallest visible child.
+function measure(
+  node: any,
+  state: Bag,
+  x: number,
+  y: number,
+  slots: Map<number, string>,
+  columns: number,
+): [number, number] {
+  const visible = node.bindings?.find((b: any) => b.target_property_name === "#visible");
+  if (visible && !evaluate(visible.source_property_name, state)) return [0, 0];
+  const shift = node.controls?.[0]?.shift;
+  if (shift) {
+    state = { ...state, ...shift.property_bag };
+    for (const b of shift.bindings)
+      state[b.target_property_name] = evaluate(b.source_property_name, state);
+  }
+  const horizontal = node.orientation === "horizontal";
+  const vertical = node.orientation === "vertical";
+  let width = 0,
+    height = 0;
+  for (const child of node.controls ?? []) {
+    const [name, control] = Object.entries<any>(child)[0];
+    const cx = x + (horizontal ? width : 0),
+      cy = y + (vertical ? height : 0);
+    let w = 18,
+      h = 18;
+    if (name.includes("@crafting.")) {
+      assert.ok(cx < columns * 18 && cx >= 0);
+      const pos = (cy / 18) * columns + cx / 18;
+      assert.ok(!slots.has(pos), "overlap at " + pos);
+      slots.set(pos, name.split("@")[0]);
+    } else [w, h] = measure(control, state, cx, cy, slots, columns);
+    width = horizontal ? width + w : Math.max(width, w);
+    height = vertical ? height + h : Math.max(height, h);
+  }
+  return [
+    typeof node.size[0] === "number" ? node.size[0] : width,
+    typeof node.size[1] === "number" ? node.size[1] : height,
+  ];
+}
+
+function flow(screen: any, key: string, columns: number, open: boolean[]) {
+  const name = key + "_" + columns;
+  const all = Object.assign({}, ...screen.recipe_book.modifications[0].value);
+  const node = all[name + "_state"];
+  const state: Bag = { ...node.property_bag };
+  for (const b of node.bindings) {
+    if (
+      b.binding_type !== "view" ||
+      b.target_property_name === "#visible" ||
+      b.target_property_name.startsWith("#rw_next")
+    )
+      continue;
+    if (b.source_control_name) {
+      assert.equal(b.source_property_name, "#toggle_state");
+      const index = Number(b.source_control_name.split("_").at(-1));
+      assert.equal(b.source_control_name, name + "_toggle_" + index);
+      state[b.target_property_name] = open[index];
+    } else state[b.target_property_name] = evaluate(b.source_property_name, state);
+  }
+  const grid = expandGrid(screen, name);
+  const slots = new Map<number, string>();
+  const [, height] = measure(grid, state, 0, 0, slots, columns);
+  assert.equal(height, Math.ceil(slots.size / columns) * 18);
+  return Array.from({ length: slots.size }, (_, i) => slots.get(i));
+}
+
+test("local catalog wraps without cloning buttons, including early toggles and the final partial row", () => {
+  for (const lengths of [
+    [3, 2, 129],
+    [18, 52, 11, 4],
+    [1, 1, 2, 1, 3],
+  ]) {
+    const tab = creative.tab("mine", "Mine");
+    const groups = lengths.map((_, i) =>
+      creative.group("group_" + i, "G" + i, { in: tab, order: i }),
+    );
+    const plan = planCreative({
+      blocks: [],
+      items: groups.flatMap((group, i) =>
+        Array.from({ length: lengths[i] }, (_, j) => item("crystal_" + i + "_" + j, group)),
+      ),
+    });
+    const files: Files = {};
+    inventoryTabs(c, plan, files);
+    const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
+    const key = "rw_winter_catalog_page_tab_mine";
+    const count = lengths.reduce((a, b) => a + b, 0);
+    for (const columns of [17, 7, 16, 6]) {
+      const name = key + "_" + columns;
+      const raw = JSON.stringify(expandGrid(screen, name));
+      assert.equal(raw.match(/"item_\d+@crafting\./g)?.length, count);
+      assert.equal(raw.match(/_toggle_\d+@crafting\./g)?.length, lengths.length);
+      assert.doesNotMatch(raw, /recipe_hover_text|collection_length|factory|pager/);
+      for (let bits = 0; bits < 2 ** groups.length; bits++) {
+        const open = groups.map((_, i) => !!(bits & (1 << i)));
+        let start = 0;
+        const expected = lengths.flatMap((length, i) => {
+          const cells = [name + "_toggle_" + i];
+          if (open[i]) for (let j = 0; j < length; j++) cells.push("item_" + (start + j));
+          start += length;
+          return cells;
+        });
+        assert.deepEqual(flow(screen, key, columns, open), expected);
+      }
+    }
+  }
+});
+
+function reader(screen: Record<string, any>, prefix: string) {
+  const id = prefix + "items_index";
+  const node = Object.assign({}, ...screen.recipe_book.modifications[0].value)[id];
+  assert.equal(node.type, "panel");
+  assert.equal(node.collection_name, undefined);
+  const scope = node.controls[0][id + "_source"];
+  assert.equal(scope.type, "stack_panel");
+  assert.equal(scope.orientation, "vertical");
+  assert.equal(scope.collection_name, "recipe_book");
+  const marker = screen[id + "_landmark"];
+  assert.ok(
+    marker.bindings.some(
+      (b: any) =>
+        b.binding_type === "collection_details" && b.binding_collection_name === "recipe_book",
+    ),
+  );
+  for (const b of node.bindings) {
+    if (b.target_property_name?.startsWith("#hit_")) assert.ok(!b.resolve_sibling_scope);
+  }
+  function read(data: Bag, b: any, values: Bag) {
+    assert.equal(b.binding_collection_name, "recipe_book");
+    assert.equal(b.binding_condition, "always_when_visible");
+    assert.ok(
+      b.binding_name in values,
+      "Unexpected collection binding in this scope: " + b.binding_name,
+    );
+    data[b.binding_name_override ?? b.binding_name] = values[b.binding_name];
+  }
+  return (native: string[]) => {
+    const probes: Record<string, Bag> = {};
+    for (const child of scope.controls) {
+      const [name, probe] = Object.entries<any>(child)[0];
+      assert.ok(Number.isInteger(probe.collection_index));
+      const props: Bag = { ...marker.property_bag };
+      for (const b of marker.bindings) {
+        if (b.binding_type === "collection")
+          read(props, b, { "#recipe_hover_text": native[probe.collection_index] ?? "" });
+        if (b.binding_type === "view")
+          props[b.target_property_name] = evaluate(b.source_property_name, props);
+      }
+      probes[name.split("@")[0]] = props;
+    }
+    const data: Bag = { ...node.property_bag };
+    for (const b of node.bindings) {
+      if (b.binding_type === "collection")
+        read(data, b, { "#recipe_book_total_items": native.length });
+      const target = b.target_property_name;
+      if (!target || target === "#visible" || target.startsWith("#rw_next")) continue;
+      data[target] = evaluate(
+        b.source_property_name,
+        b.source_control_name ? probes[b.source_control_name] : data,
+      );
+    }
+    return data;
+  };
+}
+
+test("a long catalog reads only every 16th native slot, with fallbacks for repeated names", () => {
+  const tab = creative.tab("sample", "Sample");
+  for (const rows of [
+    Array.from({ length: 134 }, (_, i) => "测试 " + String(i).padStart(3, "0")),
+    ["ore", "ore", "ore"],
+    ["single"],
+  ]) {
+    const plan = planCreative({
+      blocks: [],
+      items: rows.map((displayName, i) => ({ ...item("sample_" + i, tab), displayName })),
+    });
+    const files: Files = {};
+    inventoryTabs(c, plan, files);
+    const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
+    const prefix = "rw_winter_catalog_page_";
+    const locate = reader(screen, prefix);
+    if (rows.length === 134) {
+      const node = Object.assign({}, ...screen.recipe_book.modifications[0].value)[
+        prefix + "items_index"
+      ];
+      assert.equal(node.controls[0][prefix + "items_index_source"].controls.length, 40);
+      // 1.0.12 read zero from an aggregate inside the indexed stack.
+      // Leave the start unknown: the other pack's two items may follow ours.
+      for (const trailing of [0, 1, 2]) {
+        const start: number = 297 - rows.length - trailing;
+        const state = locate([
+          ...Array(start).fill("stock"),
+          ...rows.map((label) => "§f" + label + "§r"),
+          ...Array(trailing).fill("other"),
+        ]);
+        assert.equal(state["#rw_count"], 297);
+        assert.equal(state["#rw_ready"], true);
+        assert.equal(state["#rw_base"], start);
+      }
+      // A client can provide the total without exposing offscreen item names.
+      // Exercise the actual button bindings, including the final partial row.
+      const slot = screen[prefix + "slot@common.button"];
+      assert.equal(slot.property_bag["#enabled"], undefined);
+      assert.equal(slot.button_mappings[0].to_button_id, "button.recipe_select");
+      for (const placeholder of ["", "untranslated"]) {
+        const missing = locate(Array(297).fill(placeholder));
+        assert.equal(missing["#rw_count"], 297);
+        assert.equal(missing["#rw_base"], 163);
+        assert.equal(evaluate(slot.bindings[1].source_property_name, missing), true);
+        for (let i = 0; i < rows.length; i++) {
+          const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "slot"];
+          const source = slot.bindings[0].source_property_name.replace(
+            "$rw_n",
+            String(entry.$rw_n),
+          );
+          assert.equal(evaluate(source, missing), 163 + i);
+        }
+      }
+      for (const length of [0, 1, 133]) {
+        const notLoaded = locate(Array(length).fill(""));
+        assert.equal(notLoaded["#rw_ready"], false);
+      }
+      // Guard against copying the per-button bindings into every cell again.
+      const json = JSON.stringify(screen);
+      assert.equal(json.match(/"target_property_name":"#collection_index"/g)?.length, 1);
+      assert.ok(Buffer.byteLength(json) < 160 * 1024);
+    }
+    const cases = rows.length === 134 ? Array.from({ length: 16 }, (_, i) => 112 + i) : [1, 20];
+    for (const start of [...cases, 0, 639]) {
+      const state = locate([...Array(start).fill("other"), ...rows, "other"]);
+      assert.equal(state["#rw_base"], start);
+      assert.equal(state["#rw_ready"], true);
+    }
+    // A translation that contains the marker also counts as a hit.
+    if (rows[0] === "ore") assert.equal(locate(["more", ...rows])["#rw_ready"], false);
+    for (const bad of [
+      [...rows, ...rows],
+      [...Array(640).fill("other"), ...rows],
+    ])
+      assert.equal(locate(bad)["#rw_ready"], false);
+  }
+});
+
+test("shared recipe indices ignore local collapse state, support mixed loose items and reject ambiguous matches", () => {
+  const a = creative.tab("mine", "Mine"),
+    b = creative.tab("gems", "Gems");
+  const group = creative.group("ores", "Ores", { in: a, order: 1 });
+  const files: Files = {};
   const plan = planCreative({
     blocks: [],
-    items: Array.from({ length: 16 }, (_, i) => item("crystal_" + i, i < 3 ? ore : gems)),
+    items: [
+      item("one", creative.at(a, 0)),
+      item("two", group),
+      item("three", group),
+      item("four", creative.at(a, 2)),
+      item("five", b),
+    ],
   });
-  const files: Files = {};
   inventoryTabs(c, plan, files);
   const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
-  const key = "rw_winter_catalog_page_tab_mine";
-  const { bindings, property_bag } = screen[key + "_cell@crafting.grid_item_for_recipe_book"];
-  const slices = bindings.slice(1);
-  assert.equal(slices.length, 3);
-  assert.deepEqual(
-    slices.flatMap((b: any) => b.source_property_name.match(/#rw_label_\d+/g)),
-    Object.keys(property_bag),
-  );
-  for (const [index, binding] of slices.entries()) {
-    assert.ok(
-      binding.source_property_name.includes(
-        index ? slices[index - 1].target_property_name : "#recipe_hover_text",
-      ),
-    );
+  const prefix = "rw_winter_catalog_page_";
+  const key = prefix + "tab_mine";
+  const locate = reader(screen, prefix);
+  assert.deepEqual(flow(screen, key, 7, [false, false]), ["item_0", key + "_7_toggle_1", "item_3"]);
+  assert.deepEqual(flow(screen, key, 7, [false, true]), [
+    "item_0",
+    key + "_7_toggle_1",
+    "item_1",
+    "item_2",
+    "item_3",
+  ]);
+  const layouts = screen[key + "_content@common.crafting_root_input_panel"].controls;
+  assert.equal(layouts.length, 4);
+  for (const layout of layouts) {
+    const grid = Object.values<any>(layout)[0];
+    assert.doesNotMatch(JSON.stringify(grid.bindings), /#rw_ready/);
+    assert.equal(grid.bindings[0].binding_name_override, "#visible");
   }
-  assert.equal(slices.at(-1).target_property_name, "#visible");
-  const rows = screen[key + "_content@common.crafting_root_input_panel"].controls[0].rows;
-  const ruler = screen[key + "_ruler"];
-  assert.deepEqual(ruler.size, ["100%", "100%c"]);
-  assert.equal(ruler.orientation, "vertical");
-  assert.equal(rows.orientation, "vertical");
-  // Evaluate the actual emitted size expressions, including the pixel either
-  // side of every slot boundary and the widths left by touch/scroll insets.
-  function height(control: any, width: number) {
-    const size = control.size[1];
-    if (typeof size === "number") return size;
-    const [a, b] = size
-      .split(" - ")
-      .map((term: string) =>
-        term.endsWith("%x") ? (parseFloat(term) * width) / 100 : parseFloat(term),
-      );
-    return Math.min(control.max_size[1], Math.max(control.min_size[1], a - b));
-  }
-  for (let width = 90; width <= 360; width++) {
-    const stride = ruler.controls.reduce(
-      (sum: number, unit: any) => sum + height(Object.values(unit)[0], width),
-      0,
-    );
-    const slots = Array.from({ length: 18 }, (_, i) => i);
-    const visible: number[] = [];
-    let total = 0;
-    for (const [i, control] of rows.controls.entries()) {
-      const row = control[key + "_row_" + i];
-      assert.ok(row.controls[0]["measure@crafting." + key + "_ruler"]);
-      const span = row.controls[1].span;
-      assert.deepEqual(span.size, ["100%y", "100%sm"]);
-      const viewport = span.controls[0].viewport;
-      assert.equal(viewport.clips_children, true);
-      const strip = viewport.controls[0].strip;
-      assert.equal(strip.factory.control_name, "crafting." + key + "_cell");
-      if (!height(row, width)) continue;
-      total += height(row, width);
-      const first = (-parseFloat(strip.offset[0]) * stride) / 100 / 18;
-      visible.push(...slots.slice(first, first + stride / 18));
+  const rows = ["one", "two", "three", "four", "five"];
+  for (const first of [0, 1, 2, 3, 4, 143, 525, 639]) {
+    const data = locate([...Array(first).fill("other"), ...rows, "foreign"]);
+    assert.equal(data["#rw_ready"], true);
+    assert.equal(data["#rw_base"], first);
+    for (const [i, id] of rows.entries()) {
+      const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "slot"];
+      const slot = screen[prefix + "slot@common.button"];
+      const pick = slot.bindings[0];
+      assert.equal(pick.target_property_name, "#collection_index");
+      assert.equal(pick.source_control_name, "$rw_source");
+      const grid = screen[prefix + "tab_" + (i === 4 ? "gems" : "mine") + "_7_grid"];
+      assert.equal(grid.$rw_source, prefix + "items_index");
+      const expr = pick.source_property_name.replace("$rw_n", String(entry.$rw_n));
+      assert.equal(entry.$rw_label, id);
+      assert.equal(evaluate(expr, data), first + i);
+      const paused = { ...data, "#rw_ready": false };
+      assert.equal(evaluate(expr, paused), -1);
+      assert.equal(slot.bindings[1].target_property_name, "#enabled");
+      assert.equal(evaluate(slot.bindings[1].source_property_name, paused), false);
     }
-    assert.equal(stride, Math.min(18, Math.floor(width / 18)) * 18);
-    assert.equal(total, Math.ceil(18 / Math.floor(width / 18)) * 18);
-    assert.deepEqual(visible, slots, "port width " + width);
   }
+  for (const invalid of [[], ["unknown"], [...rows, ...rows], ["five"]])
+    assert.equal(locate(invalid)["#rw_ready"], false);
 });
 
 test("legacy Bedrock keeps simple section placement and rejects unsupported group ordering", async () => {

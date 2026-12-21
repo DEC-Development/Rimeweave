@@ -1,4 +1,4 @@
-import { defineEntity, motion, surface, type VisualProperty } from "@dec-development/rimeweave/entity";
+import { defineEntity, motion, surface } from "@dec-development/rimeweave/entity";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { vec, world } from "@dec-development/rimeweave/runtime";
 import { halo, light } from "./starlight.mts";
@@ -66,11 +66,10 @@ export const starDragon = defineEntity({
       const center = vec.subtract(self.position, orbit(tick));
       const headAt = (time: number) => vec.add(center, orbit(time));
       // 模型中相邻关节相隔 20 像素。预填半圈，让刚出现的龙也能自然盘曲。
-      const trail = motion.trail(spine.bones.map(() => 20 / 16));
+      const trail = spine.bind(self, 20 / 16);
       for (let i = tick - lap / 2; i < tick; i++) trail.record(headAt(i));
-      const angles = new Map<VisualProperty<number>, number>();
       function pose() {
-        const { points, rotations, yaw } = trail.advance(headAt(tick));
+        const { points, yaw } = trail.follow(headAt(tick));
         // 交给原生移动系统做帧间插值。仅在受阻、被击退等偏离航线时复位。
         let head = self.position;
         if (vec.distance(head, points[0]) > 0.8) {
@@ -79,12 +78,6 @@ export const starDragon = defineEntity({
         }
         self.velocity = vec.subtract(headAt(tick + 1), head);
         self.rotation = { yaw, pitch: 0 };
-        rotations.forEach(([pitch, turn], i) => {
-          const [x, y] = spine.channels[i];
-          angles.set(x, pitch);
-          angles.set(y, turn);
-        });
-        self.visuals.apply(angles);
         if (tick % 2 === 0) light(self.dimension.id, points[spine.bones.length], "mint", 0.38);
         if (tick % 6 === 0) light(self.dimension.id, points[7], "honey", 0.22);
       }
