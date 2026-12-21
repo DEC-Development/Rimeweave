@@ -173,9 +173,8 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
   assert.notEqual(toggle.controls[0].unchecked.texture, toggle.controls[2].unchecked_hover.texture);
   const key = "rw_winter_catalog_page_tab_expedition";
   const content = screen[key + "_content@common.crafting_root_input_panel"];
-  const rows = content.controls[0].rows_7.controls;
-  assert.equal(rows.length, 1, "both expanded groups occupy one row");
-  const strip = rows[0][key + "_7_row_0"].controls[0].strip;
+  const rows = content.controls[0].rows.controls;
+  const strip = rows[0][key + "_row_0"].controls[1].span.controls[0].viewport.controls[0].strip;
   assert.equal(strip.factory.control_name, "crafting." + key + "_cell");
   const cell = screen[key + "_cell@crafting.grid_item_for_recipe_book"];
   const filter = cell.bindings.at(-1);
@@ -307,23 +306,48 @@ test("packed rows wrap at the native wide and split widths, including group head
     );
   }
   assert.equal(slices.at(-1).target_property_name, "#visible");
-  const layouts = screen[key + "_content@common.crafting_root_input_panel"].controls;
-  const wide = layouts[0].rows_17,
-    split = layouts[1].rows_7;
-  assert.equal(wide.controls.length, 2);
-  assert.equal(split.controls.length, 3);
-  for (const [layout, columns] of [
-    [wide, 17],
-    [split, 7],
-  ] as const) {
-    for (const [index, control] of layout.controls.entries()) {
-      const row = control[key + "_" + columns + "_row_" + index];
-      assert.equal(row.clips_children, true);
-      assert.equal(row.size[0], columns * 18);
-      const strip = row.controls[0].strip;
-      assert.equal(strip.offset[0] + index * 18 * columns, 0);
+  const rows = screen[key + "_content@common.crafting_root_input_panel"].controls[0].rows;
+  const ruler = screen[key + "_ruler"];
+  assert.deepEqual(ruler.size, ["100%", "100%c"]);
+  assert.equal(ruler.orientation, "vertical");
+  assert.equal(rows.orientation, "vertical");
+  // Evaluate the actual emitted size expressions, including the pixel either
+  // side of every slot boundary and the widths left by touch/scroll insets.
+  function height(control: any, width: number) {
+    const size = control.size[1];
+    if (typeof size === "number") return size;
+    const [a, b] = size
+      .split(" - ")
+      .map((term: string) =>
+        term.endsWith("%x") ? (parseFloat(term) * width) / 100 : parseFloat(term),
+      );
+    return Math.min(control.max_size[1], Math.max(control.min_size[1], a - b));
+  }
+  for (let width = 90; width <= 360; width++) {
+    const stride = ruler.controls.reduce(
+      (sum: number, unit: any) => sum + height(Object.values(unit)[0], width),
+      0,
+    );
+    const slots = Array.from({ length: 18 }, (_, i) => i);
+    const visible: number[] = [];
+    let total = 0;
+    for (const [i, control] of rows.controls.entries()) {
+      const row = control[key + "_row_" + i];
+      assert.ok(row.controls[0]["measure@crafting." + key + "_ruler"]);
+      const span = row.controls[1].span;
+      assert.deepEqual(span.size, ["100%y", "100%sm"]);
+      const viewport = span.controls[0].viewport;
+      assert.equal(viewport.clips_children, true);
+      const strip = viewport.controls[0].strip;
       assert.equal(strip.factory.control_name, "crafting." + key + "_cell");
+      if (!height(row, width)) continue;
+      total += height(row, width);
+      const first = (-parseFloat(strip.offset[0]) * stride) / 100 / 18;
+      visible.push(...slots.slice(first, first + stride / 18));
     }
+    assert.equal(stride, Math.min(18, Math.floor(width / 18)) * 18);
+    assert.equal(total, Math.ceil(18 / Math.floor(width / 18)) * 18);
+    assert.deepEqual(visible, slots, "port width " + width);
   }
 });
 

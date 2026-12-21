@@ -183,61 +183,98 @@ function tabGrid(
   ]);
   const cell = key + "_cell";
   ui[cell + "@crafting.grid_item_for_recipe_book"] = rowFilter(labels);
-  // A stack collapses hidden children but does not wrap. Each viewport
-  // shows the next strip of the same packed sequence, in native slot order.
-  const layout = (columns: number, mode?: string) => {
-    const stride = 18 * columns;
-    const count = Math.ceil(labels.length / columns);
-    const rows = Array.from({ length: count }, (_, i) => {
-      const name = key + "_" + columns + "_row_" + i;
-      const strip = {
-        type: "stack_panel",
-        orientation: "horizontal",
+  // A native grid reserves indices even for filtered-out vanilla cells. Keep
+  // the compact stack, but measure whole slots against the real scroll port.
+  const slot = 18;
+  // The classic split pane is 146px before margins, touch inset and scrollbar.
+  // Budget one extra column of shrinkage without cloning a factory per item.
+  const minColumns = 5;
+  const ruler = key + "_ruler";
+  // Measure on the other axis so child percentages never depend on the
+  // stack's own content size. Each complete slot adds exactly 18px of height.
+  ui[ruler] = {
+    type: "stack_panel",
+    orientation: "vertical",
+    ...at,
+    size: ["100%", "100%c"],
+    controls: Array.from({ length: labels.length }, (_, index) => ({
+      ["unit_" + index]: {
+        type: "panel",
+        size: ["100%", slot * 100 + "%x - " + ((index + 1) * slot - 1) * slot + "px"],
+        min_size: [0, 0],
+        max_size: ["100%", slot],
+      },
+    })),
+  };
+  const rows = Array.from({ length: Math.ceil(labels.length / minColumns) }, (_, i) => {
+    const name = key + "_row_" + i;
+    const strip = {
+      type: "stack_panel",
+      orientation: "horizontal",
+      ...at,
+      offset: [i ? -i * 100 + "%" : 0, 0],
+      size: [labels.length * slot, slot],
+      collection_name: "recipe_book",
+      factory: { name: name + "_factory", control_name: "crafting." + cell },
+      bindings: [
+        {
+          ...collection("#recipe_book_total_items"),
+          binding_name_override: "#collection_length",
+          binding_condition: "visible",
+        },
+      ],
+    };
+    // Row i disappears as soon as the preceding i rows fit every slot.
+    const height = i
+      ? Math.ceil(labels.length / i) * slot * slot + "px - " + slot * 100 + "%x"
+      : slot;
+    return {
+      [name]: {
+        type: "panel",
         ...at,
-        offset: [-i * stride, 0],
-        size: [labels.length * 18, 18],
-        collection_name: "recipe_book",
-        factory: { name: name + "_factory", control_name: "crafting." + cell },
-        bindings: [
+        size: ["100%", height],
+        min_size: [0, 0],
+        max_size: ["100%", slot],
+        clips_children: true,
+        controls: [
+          { ["measure@crafting." + ruler]: {} },
           {
-            ...collection("#recipe_book_total_items"),
-            binding_name_override: "#collection_length",
-            binding_condition: "visible",
+            span: {
+              type: "panel",
+              ...at,
+              size: ["100%y", "100%sm"],
+              controls: [
+                {
+                  viewport: {
+                    type: "panel",
+                    ...at,
+                    size: ["100%", slot],
+                    clips_children: true,
+                    controls: [{ strip }],
+                  },
+                },
+              ],
+            },
           },
         ],
-      };
-      return {
-        [name]: {
-          type: "panel",
-          ...at,
-          size: [stride, 18],
-          clips_children: true,
-          controls: [{ strip }],
-        },
-      };
-    });
-    return {
-      ["rows_" + columns]: {
-        type: "stack_panel",
-        orientation: "vertical",
-        ...at,
-        size: ["100%", count * 18],
-        controls: rows,
-        ...(mode ? { bindings: [{ ...global(mode), binding_name_override: "#visible" }] } : {}),
       },
     };
-  };
+  });
   ui[key + "_content@common.crafting_root_input_panel"] = {
     type: "input_panel",
     size: ["100%", "100%c"],
     ...at,
-    controls:
-      labels.length <= 7
-        ? [layout(7)]
-        : [
-            layout(17, "#is_creative_and_creative_layout"),
-            layout(7, "#is_creative_and_recipe_book_layout"),
-          ],
+    controls: [
+      {
+        rows: {
+          type: "stack_panel",
+          orientation: "vertical",
+          ...at,
+          size: ["100%", "100%c"],
+          controls: rows,
+        },
+      },
+    ],
   };
   return {
     [key + "_pane@crafting.scroll_panel"]: {
