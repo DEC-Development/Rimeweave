@@ -4,6 +4,7 @@ import type { EventListener, Unsubscribe } from "./events.mts";
 
 export type DamageCategory = "physical" | "magic" | "other";
 export interface DamageTypeDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly category: DamageCategory;
   /** Native damage cause used on editions without custom damage registries. */

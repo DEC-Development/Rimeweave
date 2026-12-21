@@ -2,7 +2,7 @@
   "name": "rimeweave",
   "displayName": "Rimeweave · 霜织",
   "description": "Markdown 玩法编译、游戏调试与 Minecraft 跨平台构建",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "publisher": "dec-development",
   "repository": "https://github.com/DEC-Development/Rimeweave",
   "engines": {

@@ -4,6 +4,10 @@
 
 [runtime 模式](rimeweave.json) · 配置目标 `bedrock`、`fabric`、`neoforge`
 
+## 离线图鉴
+
+在框架根目录运行 `node lib/cli.mts build wiki -p examples/lanternwake`，打开 `examples/lanternwake/dist/lanternwake-1.1.0-wiki.html`。可以拖动观察鲸身、选择浮游或俯冲动画、切换到模拟器并单步观察启航动作。完整的罗盘点亮逻辑请在游戏中验证。
+
 ## 构建
 
 在仓库根目录首次运行 `npm ci`，然后构建示例。

@@ -49,6 +49,7 @@ export type ParticleShape<V extends ParticleVariables> = (
 ) & { offset?: Vector3<V>; direction?: Direction<V> };
 
 export interface ParticleDefinition<V extends ParticleVariables> {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   /** Optional conservative cost for effects whose expressions cannot be bounded statically. */
   readonly estimate?: import("./particle-manager.mts").ParticleEstimate;
   readonly texture: `textures/${string}`;

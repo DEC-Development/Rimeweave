@@ -38,6 +38,7 @@ export function create(dir: string, explicitId?: string, rules = false, design =
     type: "module",
     scripts: {
       build: "rimeweave build",
+      wiki: "rimeweave build wiki",
       ...(design ? { generate: "rimeweave generate" } : {}),
       dev: "rimeweave watch",
       check: "rimeweave check",

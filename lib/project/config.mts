@@ -34,6 +34,16 @@ export function config(root: string, requested?: string): Config {
     throw Error("Invalid mode");
   if (c.levilaminaRuntime !== undefined && !["script-api", "node"].includes(c.levilaminaRuntime))
     throw Error("Invalid levilaminaRuntime: choose script-api or node");
+  if (c.bedrockCreativePrefix !== undefined) {
+    const prefix = c.bedrockCreativePrefix;
+    if (!prefix || typeof prefix !== "object" || Array.isArray(prefix))
+      throw Error("bedrockCreativePrefix must map Bedrock categories to slot counts");
+    for (const [host, count] of Object.entries(prefix)) {
+      if (!["construction", "equipment", "items", "nature"].includes(host) ||
+          typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+        throw Error("Invalid bedrockCreativePrefix." + host);
+    }
+  }
   if (c.minecraft !== undefined) {
     if (!c.minecraft || typeof c.minecraft !== "object" || Array.isArray(c.minecraft))
       throw Error("minecraft must map targets to Minecraft version ranges");

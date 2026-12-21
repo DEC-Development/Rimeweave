@@ -166,6 +166,7 @@ export interface ProjectileCallbacks {
 }
 /** A registered physical projectile, reusable by ammunition and throwable items. */
 export interface ProjectileDefinition extends ProjectileCallbacks {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly texture: `textures/${string}`;
   readonly damage: number;
@@ -209,6 +210,7 @@ export interface ItemEvents {
 
 /** Registered inventory item, with optional game-backed use and combat hooks. */
 export interface ItemProperties {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   /** Leave unset for automatic placement. Set false to hide from creative inventory. */
   readonly creative?: import("./creative.mts").CreativePlacement;

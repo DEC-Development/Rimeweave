@@ -3,8 +3,9 @@ import type { Config } from "../../project/types.mts";
 import type { CreativeTab } from "../../../sdk/creative.mts";
 import { creativeIcon, tabMembers, type CreativePlan } from "../../compiler/creative.mts";
 import { catalogBatches, iconTexture } from "./creative-layout.mts";
-import { catalogPane, catalogIndex, catalogControls, catalogStatus } from "./creative-grid.mts";
+import { catalogPane, catalogIndex, catalogControls } from "./creative-grid.mts";
 import { categories } from "./creative-sections.mts";
+import { bedrockVersion } from "./version.mts";
 import type { JsonControl } from "./ui-animation.mts";
 
 type Host = (typeof categories)[keyof typeof categories];
@@ -187,6 +188,7 @@ export function inventoryTabs(
   const hosts = Object.keys(selected) as Host[];
   for (const host of hosts) {
     const batch = batches.get(host);
+    const fixedStart = c.bedrockCreativePrefix?.[host];
     const indexState = prefix + host + "_index";
     if (batch) {
       const activeConditions = pages.flatMap((slots, i) => (slots[host] ? [page(i)] : []));
@@ -209,6 +211,8 @@ export function inventoryTabs(
             ),
           ],
           640 + nativeExtras,
+          host === "items" && !nativeExtras && bedrockVersion(c).startsWith("1.26."),
+          fixedStart,
         ),
       );
     }
@@ -238,6 +242,8 @@ export function inventoryTabs(
           bindings: [...bindings, view("(#is_creative_mode and " + page(i) + ")")],
         },
       });
+      // Navigation owns the page. Slot lookup must never replace its contents
+      // with the backing vanilla category or disable the group toggles.
       const condition = combine(["#is_creative_mode", page(i), selected[host]], "and");
       activeTabs.push(condition);
       const active = [...bindings, global(selected[host]), view(condition)];
@@ -252,13 +258,34 @@ export function inventoryTabs(
           indexState,
           states,
           "rw_" + c.id + "_" + host[0],
+          fixedStart,
         ),
       );
       titles.push({
         [key + "_label"]: {
           type: "label",
           text: tab.title,
-          controls: [{ status: catalogStatus(indexState) }],
+          controls: [
+            {
+              lookup: {
+                type: "label",
+                ...at,
+                size: ["50%", 10],
+                text: "#text",
+                localize: false,
+                text_alignment: "left",
+                color: "$title_text_color",
+                visible: false,
+                bindings: [
+                  { ...view("(not #rw_ready)"), source_control_name: indexState },
+                  {
+                    ...view("('请用搜索 · ' + #rw_count)", "#text"),
+                    source_control_name: indexState,
+                  },
+                ],
+              },
+            },
+          ],
           localize: false,
           text_alignment: "right",
           size: ["100% - 5px", 10],

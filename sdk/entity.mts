@@ -25,6 +25,7 @@ export type { AnimationAttachment, AnimationCueContext, BehaviorAnimationPose, B
 
 /** Cross-platform entity definition. Names belong to the project namespace. */
 export interface EntityProperties {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   id: string;
   health: number;
   /** Native per-entity health display. Range is in blocks. Texture paths omit .png. */

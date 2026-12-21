@@ -29,7 +29,7 @@ function report(error: unknown) {
   if (error instanceof DesignError) return console.error(error.message);
   console.error(error instanceof Error ? error.stack : String(error));
 }
-async function dev(root: string, target?: string, minecraft?: string) {
+async function dev(root: string, target?: string, minecraft?: string, wiki?: boolean) {
   let busy = false,
     pending = false;
   let timer: NodeJS.Timeout;
@@ -42,7 +42,7 @@ async function dev(root: string, target?: string, minecraft?: string) {
     do {
       pending = false;
       try {
-        await build(root, target, false, { minecraft });
+        await build(root, target, false, { minecraft, wiki });
       } catch (e) {
         report(e);
       }
@@ -51,7 +51,7 @@ async function dev(root: string, target?: string, minecraft?: string) {
   }
   const watcher = watch(
     ["src", "design", "assets", "native", "compilers", "rimeweave.json", "tsconfig.json",
-      ...(config(root, target).compilerModules ?? []).filter(path => path.startsWith(".") || path.includes(":"))].map((p) => resolve(root, p)),
+      ...(config(root, target === "wiki" ? undefined : target).compilerModules ?? []).filter(path => path.startsWith(".") || path.includes(":"))].map((p) => resolve(root, p)),
     { ignoreInitial: true },
   );
   watcher.on("all", () => {
@@ -79,6 +79,7 @@ async function main() {
       incremental: { type:"boolean" },
       revision: { type:"string" },
       force: { type: "boolean" },
+      wiki: { type: "boolean" },
       agent: { type: "string" },
       project: { type: "string", short: "p" },
       server: { type: "string" },
@@ -95,7 +96,7 @@ async function main() {
   const root = resolve(values.project ?? ".");
   if (values.help || !cmd)
     return console.log(
-      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | world-preview [dimension] [--seed <text>] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev | levilamina-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge|forge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
+      "rimeweave create <dir> [--id mod_id] [--design | --rules] | agents | lsp | design-request [--incremental] | generate [--force | --stdin [--revision <id>]] | doctor | check | preview [ticks] | world-preview [dimension] [--seed <text>] | hud-preview [--port 0] | profile [ticks] | benchmark [ticks] | benchmark-engines [ticks] | build [target|wiki] [--wiki] [--minecraft <range>] | watch [target] [--minecraft <range>] | bedrock-dev | levilamina-dev --server <executable> [--port 19144] | java-dev <fabric|neoforge|forge> --game-root <path> --game-version <profile> [--fabric-api <jar>]\n  -p, --project <directory>    --agent auto|codex|claude",
     );
   if (extra.length) throw Error("Unexpected arguments");
   if (values.agent) process.env.RIMEWEAVE_AGENT = agentChoice(values.agent);
@@ -228,10 +229,10 @@ async function main() {
       }
       return;
     case "build":
-      await build(root, arg, true, { minecraft: values.minecraft });
+      await build(root, arg, true, { minecraft: values.minecraft, wiki: values.wiki });
       return;
     case "watch":
-      return dev(root, arg, values.minecraft);
+      return dev(root, arg, values.minecraft, values.wiki);
     default:
       throw Error("Unknown command: " + cmd);
   }

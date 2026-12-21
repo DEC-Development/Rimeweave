@@ -14,6 +14,7 @@ export const nativeAttributes = {
 } as const;
 export type NativeAttribute = keyof typeof nativeAttributes;
 export interface AttributeDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly defaultValue: number;
   readonly min?: number;

@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DecCoffee · 林间咖啡馆</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#24372f;color:#fff9ec;font:14px "Microsoft YaHei",sans-serif}canvas{display:block;touch-action:none}header,footer,aside,#loading{position:fixed;z-index:2}header,footer{left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:26px 3.5%;pointer-events:none}header{top:0;background:linear-gradient(#101f2377,transparent)}footer{bottom:0;background:linear-gradient(transparent,#0d1b1eb3);padding-top:54px}h1{font:italic 36px Georgia;margin:0;letter-spacing:-1.5px}small{letter-spacing:.25em;font-size:10px;opacity:.9}button,nav{pointer-events:auto;border-radius:28px;border:none;color:inherit}nav,aside,header>button{background:#182a25db;backdrop-filter:blur(16px);box-shadow:0 2px 14px #0002;border:1px solid #fff3;padding:4px}button{font:inherit;padding:10px 18px;background:transparent;cursor:pointer;transition:.2s}header>button{padding:11px 20px}button:hover{background:#ffffff26}button.active{background:#fff3da;color:#263b32}aside{bottom:100px;right:3.5%;max-width:90vw;padding:12px 18px;border-radius:18px}#loading{inset:0;display:grid;place-items:center;background:#1e342c;font:italic 30px Georgia}#loading[hidden]{display:none}#help{font-size:12px;line-height:1.9;text-shadow:0 1px 4px #000}#aim{pointer-events:none;position:fixed;left:50%;top:50%;width:5px;height:5px;background:white;box-shadow:0 0 3px black;border-radius:50%}
+@media(max-width:800px){footer{flex-direction:column;gap:12px;padding:20px 0}button{padding:10px 11px;font-size:12px}h1{font-size:28px}header{padding:16px}aside{bottom:115px}nav{max-width:98vw}#help{order:-1}}
+header>div{text-shadow:0 1px 8px #0c1d1dbc}
+@media(max-width:930px){#views button{padding-inline:clamp(6px,2.2vw,11px);font-size:12px}}
+@media(max-width:400px){#views button{padding-inline:1.4vw}}
+</style>
+<header><div><h1>DecCoffee</h1><small>林间咖啡馆　/　RIMEWEAVE</small></div><nav><button id="ray">光追 · 开</button><button id="sun">切换暮色</button></nav></header>
+<footer><nav id="views"></nav><span id="help">拖动旋转　滚轮缩放　右键平移　点击查看方块</span></footer>
+<aside hidden id="picked"></aside><div id="aim" hidden></div><div id="loading">DecCoffee　·　加载林间地图…</div>
+<script type="text/plain" id="data">DATA_HERE</script><script>SCRIPT_HERE</script></html>

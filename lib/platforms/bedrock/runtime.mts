@@ -334,6 +334,7 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
     ],
   });
   const version = c.version.split(".").map(Number);
+  const serverVersion = bedrockServerVersion(c, ddui, content.rendering);
   const part = (key: string) => ({ uuid: uuid("rimeweave:bedrock:" + c.id + ":" + key), version });
   const manifest = {
     format_version: 2,
@@ -347,7 +348,9 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
       { ...part("data"), type: "data" },
       { ...part("script"), type: "script", language: "javascript", entry: "scripts/main.js" },
     ],
-    dependencies: [{ module_name: "@minecraft/server", version: bedrockServerVersion(c, ddui, content.rendering) }],
+    dependencies: [{ module_name: "@minecraft/server", version:
+      entities.some(e => e.rideable?.control === false) && serverVersion.startsWith("1.")
+        ? "1.19.0" : serverVersion }],
   };
   const prefix = c.id + "_BP/";
   return {

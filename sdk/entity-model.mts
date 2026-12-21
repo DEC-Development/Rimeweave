@@ -35,12 +35,12 @@ export interface ModelRig {
   states: Record<string, Clip[]>;
 }
 
-function sample(keys: Key[], time: number): Triple {
-  if (time < keys[0].time) return keys[0].pre;
+export function sampleTrack(keys: readonly {time:number;mode:number;pre:readonly number[];post:readonly number[]}[], time: number): Triple {
+  if (time < keys[0].time) return keys[0].pre as Triple;
   let i = 0;
   while (i+1 < keys.length && keys[i+1].time <= time) i++;
   const a = keys[i], b = keys[i+1];
-  if (!b || b.mode === 2) return a.post;
+  if (!b || b.mode === 2) return a.post as Triple;
   const t = (time - a.time) / (b.time - a.time);
   function axis(k: number) {
     const x = a.post[k], y = b.pre[k];
@@ -98,7 +98,7 @@ export function sampleModel(rig: ModelRig, pose: Pose, state: string | undefined
       const time = clip.loop && clip.duration ? elapsed%clip.duration : Math.min(elapsed,clip.duration);
       for (const {bone: name,channel,keys} of clip.tracks) {
         if (name !== bone.name) continue;
-        const values = sample(keys,time);
+        const values = sampleTrack(keys,time);
         for (let i=0;i<3;i++) delta[channel][i] += (values[i]-(channel==="scale"?1:0))*clip.weight;
       }
     }

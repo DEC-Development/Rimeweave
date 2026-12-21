@@ -27,6 +27,7 @@ export interface EffectCallbacks {
   readonly onTick?: EventListener<EffectEvent>;
 }
 export interface EffectDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly displayName?: string;
   readonly category?: EffectCategory;

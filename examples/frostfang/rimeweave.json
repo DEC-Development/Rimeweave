@@ -1,0 +1,15 @@
+{
+  "id": "frostfang",
+  "name": "霜牙战车 · Frostfang",
+  "version": "1.0.0",
+  "mode": "runtime",
+  "entry": "src/tank.mts",
+  "minecraft": {
+    "bedrock": "1.26.32"
+  },
+  "targets": [
+    "bedrock",
+    "fabric",
+    "neoforge"
+  ]
+}

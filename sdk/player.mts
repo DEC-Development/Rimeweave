@@ -7,6 +7,8 @@ export type GameMode = "survival" | "creative" | "adventure" | "spectator";
 
 /** Server-observed movement and posture. */
 export interface PlayerMovement {
+  /** Local movement intent while riding. Positive axes mean forward and right. */
+  readonly input?: { readonly forward: number; readonly right: number };
   readonly sneaking: boolean;
   readonly sprinting: boolean;
   readonly swimming: boolean;

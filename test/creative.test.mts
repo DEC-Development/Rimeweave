@@ -13,6 +13,7 @@ import { validateContent } from "../lib/compiler/content.mts";
 import { planCreative } from "../lib/compiler/creative.mts";
 import { javaContentSources, javaContentResources } from "../lib/platforms/java/content-source.mts";
 import { inventoryPages, inventoryTabs } from "../lib/platforms/bedrock/inventory-tabs.mts";
+import { bedrockCreative } from "../lib/platforms/bedrock/creative.mts";
 import { bedrockContent } from "../lib/platforms/bedrock/content.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
@@ -235,7 +236,9 @@ test("Bedrock emits an ordered catalog with a paged top-level tab and native rec
       );
     }
     if ("collection_index" in value)
-      assert.ok(name.endsWith("@crafting.rw_winter_catalog_page_items_index_landmark"), name);
+      assert.match(name, /^rw_winter_catalog_page_items_index_stock_\d+$/);
+    if ("grid_position" in value)
+      assert.match(name, /@crafting\.rw_winter_catalog_page_items_index_cell$/);
     for (const [child, node] of Object.entries(value)) checkIndices(node, child);
   }
   checkIndices(screen);
@@ -347,7 +350,7 @@ function evaluate(expression: string, bag: Bag) {
 
 // Resolve exactly the inheritance used for columns and their content stacks.
 // Materialize once per width. Item and toggle names remain leaves for measure().
-function expandGrid(screen: Record<string, any>, name: string) {
+function expandGrid(screen: Record<string, any>, name: string, fixedStart?: number) {
   const defs = new Map(Object.keys(screen).map((key) => [key.split("@")[0], key]));
   function resolve(template: string): any {
     const key = defs.get(template.replace(/^crafting\./, ""));
@@ -367,7 +370,13 @@ function expandGrid(screen: Record<string, any>, name: string) {
         if (id.startsWith("item_")) {
           const key = defs.get(template.slice("crafting.".length));
           assert.ok(key);
-          assert.equal(screen[key].$rw_n, Number(id.slice(5)) + 1);
+          const i = Number(id.slice(5));
+          if (fixedStart === undefined) assert.equal(screen[key].$rw_n, i + 1);
+          else
+            assert.deepEqual(screen[key].property_bag, {
+              "#collection_name": "recipe_book",
+              "#collection_index": fixedStart + i,
+            });
         }
         return child;
       }
@@ -441,7 +450,7 @@ function measure(
   ];
 }
 
-function flow(screen: any, key: string, columns: number, open: boolean[]) {
+function flow(screen: any, key: string, columns: number, open: boolean[], fixedStart?: number) {
   const name = key + "_" + columns;
   const all = Object.assign({}, ...screen.recipe_book.modifications[0].value);
   const node = all[name + "_state"];
@@ -460,7 +469,7 @@ function flow(screen: any, key: string, columns: number, open: boolean[]) {
       state[b.target_property_name] = open[index];
     } else state[b.target_property_name] = evaluate(b.source_property_name, state);
   }
-  const grid = expandGrid(screen, name);
+  const grid = expandGrid(screen, name, fixedStart);
   const slots = new Map<number, string>();
   const [, height] = measure(grid, state, 0, 0, slots, columns);
   assert.equal(height, Math.ceil(slots.size / columns) * 18);
@@ -514,47 +523,73 @@ function reader(screen: Record<string, any>, prefix: string) {
   const node = Object.assign({}, ...screen.recipe_book.modifications[0].value)[id];
   assert.equal(node.type, "panel");
   assert.equal(node.collection_name, undefined);
-  const scope = node.controls[0][id + "_source"];
-  assert.equal(scope.type, "stack_panel");
-  assert.equal(scope.orientation, "vertical");
+  const children = Object.assign({}, ...node.controls);
+  const scope = children[id + "_source"];
+  assert.equal(scope.type, "grid");
   assert.equal(scope.collection_name, "recipe_book");
-  const marker = screen[id + "_landmark"];
-  assert.ok(
-    marker.bindings.some(
-      (b: any) =>
-        b.binding_type === "collection_details" && b.binding_collection_name === "recipe_book",
-    ),
-  );
-  for (const b of node.bindings) {
-    if (b.target_property_name?.startsWith("#hit_")) assert.ok(!b.resolve_sibling_scope);
+  assert.deepEqual(scope.grid_dimensions, scope.size);
+  const [width, height] = scope.grid_dimensions;
+  const positions = new Map<string, number>();
+  const indices = new Set<number>();
+  for (const child of scope.controls) {
+    const [name, cell] = Object.entries<any>(child)[0];
+    const [x, y] = cell.grid_position;
+    assert.ok(x >= 0 && x < width && y >= 0 && y < height);
+    const slot = y * width + x;
+    assert.ok(!indices.has(slot));
+    indices.add(slot);
+    positions.set(name.split("@")[0], slot);
+    const raw = screen[name.split("@crafting.")[1]];
+    assert.equal(raw.bindings[0].binding_name, "#recipe_hover_text");
+    assert.equal(raw.bindings[0].binding_collection_name, "recipe_book");
   }
-  function read(data: Bag, b: any, values: Bag) {
-    assert.equal(b.binding_collection_name, "recipe_book");
-    assert.equal(b.binding_condition, "always_when_visible");
-    assert.ok(
-      b.binding_name in values,
-      "Unexpected collection binding in this scope: " + b.binding_name,
-    );
-    data[b.binding_name_override ?? b.binding_name] = values[b.binding_name];
+  const property = (key: string) => screen.recipe_book[key] ?? node[key + "|default"];
+  const stock = children[id + "_stock"];
+  if (stock) {
+    assert.equal(stock.collection_name, "recipe_book");
+    assert.equal(stock.type, "stack_panel");
+    assert.equal(stock.controls.length, 7);
   }
-  return (native: string[]) => {
+  return (native: string[], staleHits = 0, modifiers: number[] = []) => {
     const probes: Record<string, Bag> = {};
-    for (const child of scope.controls) {
+    for (const child of node.controls.slice(1)) {
       const [name, probe] = Object.entries<any>(child)[0];
-      assert.ok(Number.isInteger(probe.collection_index));
+      if (name === id + "_stock") {
+        for (const entry of probe.controls) {
+          const [slot, control] = Object.entries<any>(entry)[0];
+          const binding = control.bindings[0];
+          assert.equal(binding.binding_collection_name, "recipe_book");
+          assert.equal(binding.binding_name, "#container_item_modifier");
+          probes[slot] = { [binding.binding_name]: modifiers[control.collection_index] ?? 0 };
+        }
+        continue;
+      }
+      const marker = screen[name.split("@crafting.")[1]];
       const props: Bag = { ...marker.property_bag };
       for (const b of marker.bindings) {
-        if (b.binding_type === "collection")
-          read(props, b, { "#recipe_hover_text": native[probe.collection_index] ?? "" });
-        if (b.binding_type === "view")
-          props[b.target_property_name] = evaluate(b.source_property_name, props);
+        assert.equal(b.binding_type, "view");
+        if (b.source_control_name) {
+          const index = positions.get(probe[b.source_control_name]);
+          assert.notEqual(index, undefined);
+          assert.equal(b.source_property_name, "#recipe_hover_text");
+          if (index! >= native.length) {
+            props["#rw_hit"] = staleHits;
+            break;
+          }
+          props[b.target_property_name] = native[index!];
+        } else props[b.target_property_name] = evaluate(b.source_property_name, props);
       }
       probes[name.split("@")[0]] = props;
     }
     const data: Bag = { ...node.property_bag };
+    for (const [key, value] of Object.entries(data)) {
+      if (typeof value === "string" && value.startsWith("$")) data[key] = property(value);
+    }
     for (const b of node.bindings) {
-      if (b.binding_type === "collection")
-        read(data, b, { "#recipe_book_total_items": native.length });
+      if (b.binding_type === "collection") {
+        assert.equal(b.binding_name, "#recipe_book_total_items");
+        data[b.binding_name_override] = native.length;
+      }
       const target = b.target_property_name;
       if (!target || target === "#visible" || target.startsWith("#rw_next")) continue;
       data[target] = evaluate(
@@ -566,7 +601,7 @@ function reader(screen: Record<string, any>, prefix: string) {
   };
 }
 
-test("a long catalog reads only every 16th native slot, with fallbacks for repeated names", () => {
+test("a long catalog verifies two native slots per 16 origins and handles repeated names", () => {
   const tab = creative.tab("sample", "Sample");
   for (const rows of [
     Array.from({ length: 134 }, (_, i) => "测试 " + String(i).padStart(3, "0")),
@@ -586,10 +621,11 @@ test("a long catalog reads only every 16th native slot, with fallbacks for repea
       const node = Object.assign({}, ...screen.recipe_book.modifications[0].value)[
         prefix + "items_index"
       ];
-      assert.equal(node.controls[0][prefix + "items_index_source"].controls.length, 40);
+      const controls = Object.assign({}, ...node.controls);
+      assert.equal(controls[prefix + "items_index_source"].controls.length, 80);
       // 1.0.12 read zero from an aggregate inside the indexed stack.
       // Leave the start unknown: the other pack's two items may follow ours.
-      for (const trailing of [0, 1, 2]) {
+      for (const trailing of [0, 1, 2, 5, 16, 90]) {
         const start: number = 297 - rows.length - trailing;
         const state = locate([
           ...Array(start).fill("stock"),
@@ -600,24 +636,15 @@ test("a long catalog reads only every 16th native slot, with fallbacks for repea
         assert.equal(state["#rw_ready"], true);
         assert.equal(state["#rw_base"], start);
       }
-      // A client can provide the total without exposing offscreen item names.
-      // Exercise the actual button bindings, including the final partial row.
+      // The count alone is never evidence of ownership.
       const slot = screen[prefix + "slot@common.button"];
       assert.equal(slot.property_bag["#enabled"], undefined);
       assert.equal(slot.button_mappings[0].to_button_id, "button.recipe_select");
       for (const placeholder of ["", "untranslated"]) {
         const missing = locate(Array(297).fill(placeholder));
         assert.equal(missing["#rw_count"], 297);
-        assert.equal(missing["#rw_base"], 163);
-        assert.equal(evaluate(slot.bindings[1].source_property_name, missing), true);
-        for (let i = 0; i < rows.length; i++) {
-          const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "slot"];
-          const source = slot.bindings[0].source_property_name.replace(
-            "$rw_n",
-            String(entry.$rw_n),
-          );
-          assert.equal(evaluate(source, missing), 163 + i);
-        }
+        assert.equal(missing["#rw_ready"], false);
+        assert.equal(evaluate(slot.bindings[1].source_property_name, missing), false);
       }
       for (const length of [0, 1, 133]) {
         const notLoaded = locate(Array(length).fill(""));
@@ -642,6 +669,239 @@ test("a long catalog reads only every 16th native slot, with fallbacks for repea
     ])
       assert.equal(locate(bad)["#rw_ready"], false);
   }
+});
+
+test("touch uses a single grid and locates a standalone Items batch without recipe tooltips", () => {
+  const tab = creative.tab("touch", "Touch");
+  const group = creative.group("gear", "Gear", { in: tab });
+  const plan = planCreative({
+    blocks: [],
+    items: Array.from({ length: 134 }, (_, i) => item("sample_" + i, group)),
+  });
+  const files: Files = {};
+  inventoryTabs({ ...c, resolvedMinecraft: "1.26.32" }, plan, files);
+  const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
+  const prefix = "rw_winter_catalog_page_";
+  const key = prefix + "tab_touch";
+  const grids = screen[key + "_content@common.crafting_root_input_panel"].controls;
+  const states = Object.assign({}, ...screen.recipe_book.modifications[0].value);
+  for (const touch of [true, false]) {
+    for (const split of [true, false]) {
+      const enabled = grids.filter((grid: any) => {
+        const [name, slot] = Object.entries<any>(grid)[0];
+        const layout = name.split("@crafting.")[1].replace(/_grid$/, "");
+        assert.equal(states[layout + "_state"].ignored, slot.ignored);
+        return (
+          !evaluate(slot.ignored.replace("$touch", "#touch"), { "#touch": touch }) &&
+          slot.bindings[0].binding_name ===
+            (split ? "#is_recipe_book_layout" : "#is_creative_layout")
+        );
+      });
+      const width = touch ? (split ? 6 : 16) : split ? 7 : 17;
+      assert.deepEqual(
+        enabled.map((g: any) => Object.keys(g)[0]),
+        ["slots_" + width + "@crafting." + key + "_" + width + "_grid"],
+      );
+    }
+  }
+  const locate = reader(screen, prefix);
+  const slot = screen[prefix + "slot@common.button"];
+  const empty = Array(296).fill("");
+  const modifiers = Array(296).fill(0);
+  modifiers.fill(2, 154, 158);
+  const stock = locate(empty, 0, modifiers);
+  assert.equal(stock["#rw_base"], 162);
+  assert.equal(evaluate(slot.bindings[1].source_property_name, stock), true);
+  for (const i of [0, 3, 129, 133]) {
+    const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "slot"];
+    assert.equal(
+      evaluate(slot.bindings[0].source_property_name.replace("$rw_n", String(entry.$rw_n)), stock),
+      162 + i,
+    );
+  }
+  assert.equal(locate([...empty, ""], 0, modifiers)["#rw_ready"], false);
+  assert.equal(locate(empty, 0, modifiers.slice(1))["#rw_ready"], false);
+  assert.equal(locate(empty.slice(1), 0, modifiers.slice(1))["#rw_base"], 161);
+  const expanded = modifiers.slice();
+  expanded[154] = 1;
+  assert.equal(locate(empty, 0, expanded)["#rw_ready"], false);
+  assert.equal(locate(empty)["#rw_ready"], false);
+  // The standalone release may also have a measured profile. A known
+  // 161-slot prefix plus one trailing foreign item has the same count.
+  screen.recipe_book["$" + prefix + "items_index_size"] = 296;
+  screen.recipe_book["$" + prefix + "items_index_start"] = 162;
+  assert.equal(locate(empty)["#rw_base"], 162);
+  assert.equal(locate(empty, 0, modifiers.slice(1))["#rw_ready"], false);
+});
+
+test("fixed Bedrock slots compile to native indices with just a count guard", () => {
+  const tab = creative.tab("fixed", "Fixed");
+  const other = creative.tab("other", "Other");
+  const tools = creative.tab("tools", "Tools", { fallback: "tools" });
+  const group = creative.group("gear", "Gear", { in: tab });
+  const plan = planCreative({
+    blocks: [],
+    items: [
+      ...Array.from({ length: 133 }, (_, i) => item("sample_" + i, group)),
+      item("last", other),
+      item("dynamic", tools),
+    ],
+  });
+  const files: Files = {};
+  inventoryTabs({ ...c, bedrockCreativePrefix: { items: 162 } }, plan, files);
+  const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
+  const prefix = "rw_winter_catalog_page_";
+  const states = Object.assign({}, ...screen.recipe_book.modifications[0].value);
+  const state = states[prefix + "items_index"];
+  assert.equal(state.controls, undefined);
+  assert.deepEqual(state.property_bag, { "#rw_count": 0, "#rw_ready": false });
+  const count = state.bindings.find((b: any) => b.binding_name === "#recipe_book_total_items");
+  assert.equal(count.binding_collection_name, "recipe_book");
+  const slot = screen[prefix + "fixed_slot@common.button"];
+  assert.equal(slot.button_mappings[0].to_button_id, "button.recipe_select");
+  assert.equal(slot.bindings.length, 1);
+  assert.equal(slot.bindings[0].target_property_name, "#enabled");
+  for (const width of [6, 7, 16, 17]) {
+    const key = prefix + "tab_fixed";
+    assert.equal(flow(screen, key, width, [false], 162).length, 1);
+    assert.equal(flow(screen, key, width, [true], 162).length, 134);
+    assert.deepEqual(flow(screen, prefix + "tab_other", width, [], 162), ["item_133"]);
+  }
+  for (const n of [0, 295, 296, 297, 298]) {
+    const ready = evaluate(state.bindings.at(-1).source_property_name, {
+      [count.binding_name_override]: n,
+    });
+    assert.equal(
+      evaluate(slot.bindings[0].source_property_name, { "#rw_ready": ready }),
+      n === 296,
+    );
+  }
+  for (let i = 0; i < 134; i++) {
+    const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "fixed_slot"];
+    assert.deepEqual(entry.property_bag, {
+      "#collection_name": "recipe_book",
+      "#collection_index": 162 + i,
+    });
+    assert.equal(entry.$rw_label, i === 133 ? "last" : "sample_" + i);
+  }
+  // Other hosts retain the dynamic lookup and their own slot template.
+  assert.ok(states[prefix + "equipment_index"].controls.length);
+  assert.equal(screen["rw_winter_catalog_e0@crafting." + prefix + "slot"].$rw_n, 1);
+  assert.equal(
+    screen[prefix + "slot@common.button"].bindings[0].target_property_name,
+    "#collection_index",
+  );
+});
+
+test("a trailing pack cannot move Ice Pick to Test 004 or Test 125 into a foreign slot", () => {
+  const tab = creative.tab("expedition", "冬境远征");
+  const crystals = creative.group("crystals", "霜晶", { in: tab, order: 10 });
+  const gear = creative.group("gear", "远征工具", { in: tab, order: 20 });
+  const samples = creative.group("samples", "换行测试", { in: tab, order: 30 });
+  const plan = planCreative({
+    blocks: [{ ...item("frost_ore", creative.at(crystals, 20)), displayName: "霜晶矿" }],
+    items: [
+      { ...item("frost_shard", creative.at(crystals, 10)), displayName: "霜晶碎片" },
+      { ...item("frost_orb", creative.at(crystals, 30)), displayName: "凝霜宝珠" },
+      { ...item("ice_pick", creative.at(gear, 0)), displayName: "冰镐" },
+      { ...item("ice_axe", creative.at(gear, 1)), displayName: "冰斧" },
+      ...Array.from({ length: 128 }, (_, i) => ({
+        ...item("sample_" + (i + 1), creative.at(samples, i + 1)),
+        displayName: "测试 " + String(i + 1).padStart(3, "0"),
+      })),
+      { ...item("wrap_finish", creative.at(samples, 129)), displayName: "换行终点" },
+    ],
+  });
+  const files: Files = {};
+  bedrockCreative({ ...c, resolvedMinecraft: "1.26.32" }, plan, files);
+  const catalog = JSON.parse(
+    String(files["winter_catalog_BP/item_catalog/crafting_item_catalog.json"]),
+  );
+  const ids: string[] = catalog["minecraft:crafting_items_catalog"].categories[0].groups[0].items;
+  const names = new Map(
+    plan.rows.flatMap((row) => row.members.map((m) => [path(m.id), m.displayName!] as const)),
+  );
+  assert.equal(ids.length, 134);
+  const screen = JSON.parse(String(files["winter_catalog_RP/ui/inventory_screen.json"]));
+  const prefix = "rw_winter_catalog_page_";
+  const key = prefix + "tab_expedition";
+  const slot = screen[prefix + "slot@common.button"];
+  const locate = reader(screen, prefix);
+  const body = "tab_content/tab_content_search_bar_panel";
+  const panel = body + "/items_panel";
+  const title = body + "/creative_label_and_filter_toggle_holder";
+  const customPane = screen[panel].modifications[0].value[0][key + "_pane@crafting.scroll_panel"];
+  const customTitle = screen[title].modifications[0].value[0][key + "_label"];
+  function checkRoute(data: Bag, canPick: boolean) {
+    assert.equal(data["#rw_ready"], canPick);
+    assert.equal(evaluate(slot.bindings[1].source_property_name, data), canPick);
+    for (const node of [
+      customPane,
+      customTitle,
+      screen[panel + "/scroll_pane"],
+      screen[title + "/creative_label"],
+    ]) {
+      assert.ok(!node.bindings.some((b: any) => b.source_property_name === "#rw_ready"));
+      const visible = evaluate(node.bindings.at(-1).source_property_name, {
+        "#is_creative_mode": true,
+        "#rw_next_0": true,
+        "#is_left_tab_items": true,
+      });
+      assert.equal(visible, node === customPane || node === customTitle);
+    }
+  }
+  const native = [...Array(163).fill("stock"), ...ids, "foreign:disc", "b", "c", "d", "e"];
+  const labels = native.map((id) => "§f" + (names.get(id) ?? id) + "§r");
+  const oldOrigin = native.length - ids.length;
+  assert.equal(names.get(native[oldOrigin + 3]), "测试 004");
+  assert.equal(names.get(ids[129]), "测试 125");
+  assert.equal(native[oldOrigin + 129], "foreign:disc");
+  const data = locate(labels);
+  checkRoute(data, true);
+  assert.equal(locate(labels, 650)["#rw_base"], 163);
+  checkRoute(locate([], 650), false);
+  for (const columns of [16, 6, 17, 7]) {
+    for (let mask = 0; mask < 8; mask++) {
+      const cells = flow(
+        screen,
+        key,
+        columns,
+        [1, 2, 4].map((bit) => !!(mask & bit)),
+      );
+      for (const cell of cells) {
+        if (!cell?.startsWith("item_")) continue;
+        const i = Number(cell.slice(5));
+        const entry = screen["rw_winter_catalog_i" + i + "@crafting." + prefix + "slot"];
+        const index = Number(
+          evaluate(
+            slot.bindings[0].source_property_name.replace("$rw_n", String(entry.$rw_n)),
+            data,
+          ),
+        );
+        assert.equal(native[index], ids[i]);
+        assert.equal(names.get(native[index]), entry.$rw_label);
+      }
+    }
+  }
+  // A matching end alone (the previous lookup), a matching start alone, or
+  // no tooltip data can disable selection but must never hide custom groups.
+  for (const missing of [
+    labels.map(() => ""),
+    labels.map((x, i) => (i < 200 ? "" : x)),
+    labels.map((x, i) => (i > 200 ? "" : x)),
+    [...labels, ...labels],
+  ]) {
+    checkRoute(locate(missing), false);
+  }
+  // An explicitly calibrated map can still pick with no tooltip data. A
+  // changed count invalidates its snapshot and actual matched titles win.
+  screen.recipe_book["$" + prefix + "items_index_size"] = native.length;
+  screen.recipe_book["$" + prefix + "items_index_start"] = 163;
+  const calibrated = locate(Array(native.length).fill(""));
+  checkRoute(calibrated, true);
+  assert.equal(calibrated["#rw_base"], 163);
+  checkRoute(locate(Array(native.length + 1).fill("")), false);
+  assert.equal(locate(labels.slice(1).concat("x"))["#rw_base"], 162);
 });
 
 test("shared recipe indices ignore local collapse state, support mixed loose items and reject ambiguous matches", () => {

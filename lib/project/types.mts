@@ -8,6 +8,8 @@ export interface Config {
   mode?: "runtime" | "rules";
   /** LeviLamina supports the native Bedrock Script API and LSE Node.js hosts. */
   levilaminaRuntime?: "script-api" | "node";
+  /** Number of native entries before a terminal creative batch in a fixed Bedrock pack stack. */
+  bedrockCreativePrefix?: Partial<Record<"construction" | "equipment" | "items" | "nature", number>>;
   entities?: string;
   particles?: string;
   root: string;

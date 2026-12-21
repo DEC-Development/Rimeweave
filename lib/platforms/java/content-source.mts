@@ -9,6 +9,7 @@ import { javaStationSource, javaStorageSource } from "./stations.mts";
 import { javaEffectFields } from "./status.mts";
 import { javaItemSource } from "./item-source.mts";
 import { javaBlockPropertySource,javaBlockSource } from "./block-source.mts";
+import { catalogPath, staticBlockCatalog, staticBlockSource, staticModel } from "./static-blocks.mts";
 import { blockCombinations } from "../../compiler/blocks/states.mts";
 import { javaItemElements, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 import { readFileSync } from "node:fs";
@@ -31,6 +32,7 @@ export function javaContentSources(
   const projectileSources=javaProjectileSources(c,content,neo);
   fields.push(...javaEffectFields(c,content,neo));
   fields.push(...projectileSources.fields);classes.push(...projectileSources.classes);
+  if (content.blocks.some(staticModel)) fields.push(staticBlockSource(c.id,neo));
   const register = (kind: "Block" | "Item", field: string, id: string, value: string) => {
     const registry = kind.toUpperCase();
     fields.push(
@@ -62,6 +64,7 @@ export function javaContentSources(
     );
   };
   for (const [index, block] of content.blocks.entries()) {
+    if (staticModel(block)) continue;
     const cls = "CustomBlock" + index,
       field = "BLOCK_" + index;
     const strength = block.destroyTime ?? 1,
@@ -267,6 +270,8 @@ public final class ContentEvents {
 }`;
 
 export function javaContentResources(c: Config, content: ContentDefinitions, files: Files) {
+  const catalog = staticBlockCatalog(content.blocks);
+  if (catalog.length) files[catalogPath(c.id)] = JSON.stringify(catalog);
   const base = "assets/" + c.id + "/",
     lang: Record<string, string> = {};
   const json = (path: string, data: object) => {

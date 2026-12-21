@@ -195,6 +195,7 @@ export function portal(
   return { kind: "portal", frame, key, cooldown, command };
 }
 export interface WorldDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly terrain: Terrain;
   readonly biomes: readonly Biome[];

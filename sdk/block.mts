@@ -50,6 +50,7 @@ export interface ContainerSlotChangeEvent {
 }
 /** A registered block and its matching inventory item. */
 export interface BlockProperties {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   /** Applies to the inventory item of this block. */
   readonly creative?: import("./creative.mts").CreativePlacement;

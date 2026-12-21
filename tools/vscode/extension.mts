@@ -169,7 +169,7 @@ export function activate(context: vscode.ExtensionContext) {
             const target =
               selectedTarget ??
               (await vscode.window.showQuickPick(
-                ["按项目配置", "fabric", "neoforge", "forge", "bedrock", "netease", "levilamina"],
+                ["按项目配置", "wiki", "fabric", "neoforge", "forge", "bedrock", "netease", "levilamina"],
                 { title: "选择构建目标" },
               ));
             if (!target) return;

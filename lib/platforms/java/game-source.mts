@@ -230,7 +230,8 @@ public final class GameAccess {
       }
       case "player.mode.get":return player.gameMode.getGameModeForPlayer().getName();
       case "player.mode.set":player.setGameMode(net.minecraft.world.level.GameType.byName(str(args,"mode")));return null;
-      case "player.movement":return Map.of("sneaking",player.isShiftKeyDown(),"sprinting",player.isSprinting(),"swimming",player.isSwimming(),"onGround",player.onGround());
+      case "player.movement":return Map.of("sneaking",player.isShiftKeyDown(),"sprinting",player.isSprinting(),"swimming",player.isSwimming(),"onGround",player.onGround(),
+        "input",Map.of("forward",player.zza,"right",-player.xxa));
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());
       case "player.experience.add":player.giveExperiencePoints(integer(args,"amount",0));return null;
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;

@@ -64,6 +64,7 @@ export type HudNode<S extends HudState = HudState> = HudStyle<S> &
       }
   );
 export interface HudDefinition<S extends HudState = HudState> {
+  readonly wiki?: import("../wiki.mts").WikiNotes;
   readonly id: string;
   readonly state: S;
   readonly anchor: Anchor;

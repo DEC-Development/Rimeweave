@@ -27,6 +27,13 @@ export function markFin(whale: Entity, state: Fin | "both") {
 
 export const whale = defineEntity({
   id: "whale",
+  wiki: {
+    title: "夜航鲸",
+    intent: "一座会游向星空的灯塔。玩家用罗盘点亮双鳍，在鲸背上找到通往夜空的航线。",
+    notes: "它只响应召唤者的罗盘。保持 32 格以内的距离，给起飞留出足够的净空。",
+    animation: "drift",
+    steps: ["朝空旷的地平线使用星潮罗盘。", "依次瞄准两侧的鳍，再点亮额前星核。", "观察夜航鲸升空。"],
+  },
   health: 80,
   size: { width: 2, height: 2.4 },
   spawnable: false,

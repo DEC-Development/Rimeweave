@@ -141,10 +141,10 @@ export function bedrockMotionAssets(
   for (const [name, clip] of Object.entries(entity.client?.clips ?? {})) {
     const bones = result[clipIdentifier(c, entity, name)]?.bones;
     for (const track of clip.tracks) {
-      if (!track.trail) continue;
+      if (!track.trail && !track.worldYaw) continue;
       const rotation = bones?.[track.bone]?.rotation;
       if (!Array.isArray(rotation)) throw Error("Missing trail rotation: " + track.bone);
-      rotation[0] = smooth(rotation[0]);
+      if (track.trail) rotation[0] = smooth(rotation[0]);
       rotation[1] = smooth("-(" + rotation[1] + ")");
     }
   }

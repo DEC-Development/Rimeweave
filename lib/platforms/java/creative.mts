@@ -1,4 +1,5 @@
 import type { CreativeSection } from "../../../sdk/creative.mts";
+import { staticModel } from "./static-blocks.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import {
   defaultItemSection,
@@ -34,7 +35,7 @@ export function javaCreative(namespace: string, content: ContentDefinitions, def
     sections.set(tab, entries);
   }
   for (const [i, block] of content.blocks.entries()) {
-    fields.set(block.id, "BLOCK_ITEM_" + i + (deferred ? ".get()" : ""));
+    fields.set(block.id, staticModel(block) ? `MODEL_ITEMS.get("${block.id}").get()` : "BLOCK_ITEM_" + i + (deferred ? ".get()" : ""));
     if (block.creative !== false && !plan?.byId.has(block.id)) add("building", block);
   }
   for (const [i, item] of content.items.entries()) {

@@ -25,6 +25,7 @@ export interface LootPool extends LootConditions {
 
 /** Each pool rolls independently. Eligible entries are selected by relative weight. */
 export interface LootTableDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly context?: LootContext;
   readonly pools: readonly LootPool[];

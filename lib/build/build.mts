@@ -13,6 +13,8 @@ export interface BuildOptions {
   /** Override all selected targets, or individual target ranges. */
   minecraft?: string | MinecraftVersions;
   backends?: readonly CompilerBackend[];
+  /** Also produce a single offline HTML catalog. Pass target "wiki" for just the catalog. */
+  wiki?: boolean;
 }
 
 function archive(files: Files) {
@@ -26,15 +28,21 @@ function archive(files: Files) {
 }
 
 export async function build(root: string, target?: string, typecheck = true, options: BuildOptions = {}) {
-  const c = config(root, target);
+  const wikiOnly = target === "wiki";
+  const c = config(root, wikiOnly ? undefined : target);
   // Resolve every task before type checking, design generation or native compilation.
-  const tasks = planBuild(c, await loadBackends(c, options.backends), options.minecraft);
+  const tasks = wikiOnly ? [] : planBuild(c, await loadBackends(c, options.backends), options.minecraft);
   if (typecheck && !isDesign(c)) check(root);
   return withDesign(c, async c => {
     const start = performance.now();
     const declarations = await discoverDeclarations(c);
     const ir = c.mode === "runtime" ? undefined : await compile(c);
     const outputs = [];
+    if (wikiOnly || options.wiki) {
+      const { compileWiki } = await import("../wiki/compile.mts");
+      const html = await compileWiki(c, declarations, ir);
+      outputs.push({ path: join(root, "dist", `${c.id}-${c.version}-wiki.html`), bytes: strToU8(html) });
+    }
     // Sequential tasks avoid racing shared project/native toolchain caches.
     // Nothing is published until all selected backends have succeeded.
     for (const task of tasks) {

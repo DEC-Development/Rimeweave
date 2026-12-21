@@ -24,7 +24,11 @@ function playerOperation(player,op,a){
     case "player.selected.set":player.selectedSlotIndex=a.value;return;
     case "player.mode.get":return player.getGameMode().toLowerCase();
     case "player.mode.set":player.setGameMode("__RIMEWEAVE_GAME_MODE_STYLE__"==="capitalized"?a.mode[0].toUpperCase()+a.mode.slice(1):a.mode);return;
-    case "player.movement":return {sneaking:player.isSneaking,sprinting:player.isSprinting,swimming:player.isSwimming,onGround:player.isOnGround};
+    case "player.movement":{
+      const axes=player.inputInfo?.getMovementVector?.();
+      return {sneaking:player.isSneaking,sprinting:player.isSprinting,swimming:player.isSwimming,onGround:player.isOnGround,
+        ...(axes && {input:{forward:axes.y,right:-axes.x}})};
+    }
     case "player.experience":return {level:player.level,points:player.xpEarnedAtCurrentLevel,nextLevelPoints:player.totalXpNeededForNextLevel};
     case "player.experience.add":player.addExperience(a.amount);return;
     case "player.levels.add":player.addLevels(a.amount);return;

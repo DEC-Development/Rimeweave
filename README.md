@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a>　·　
   <a href="#用自然语言开发-mod">自然语言开发</a>　·　
+  <a href="docs/wiki.md">离线 Wiki 与模拟器</a>　·　
   <a href="docs/agent-plugins.md">Agent 插件</a>　·　
   <a href="#你可以用它做什么">功能一览</a>　·　
   <a href="examples/README.md">浏览示例</a>　·　
@@ -131,6 +132,18 @@ node lib/cli.mts build --project examples/items
 进入对应游戏后，用 `/give @s winter_items:frost_helmet` 获得头盔。当前自定义模型适配范围及各端属性差异见 [物品行为与模型](docs/items.md)。
 
 HUD 支持统一 TS 布局与状态绑定、基岩 JSON UI、Java 原生 HUD 和 `Preview` 实时预览，见 [HUD 指南](docs/hud.md) 与 [示例](examples/hud/src/overlay.mts)。
+
+## 把 Mod 编译成一本能玩的图鉴
+
+![离线图鉴中的夜航鲸，展示三维模型、动画时间轴与条目缩略图](docs/images/wiki-gallery.png)
+
+```sh
+node lib/cli.mts build wiki -p examples/lanternwake
+```
+
+打开 `dist/` 里的单个 HTML，就能旋转夜航鲸、逐帧观察双鳍、阅读设计意图，再进入方块世界测试交互。网页可离线分发。给普通构建加上 `--wiki`，即可同时输出游戏包与图鉴。
+
+[查看示例](examples/lanternwake) · [模拟器截图](docs/images/wiki-simulator.png) · [编写条目和导入地图](docs/wiki.md) · [独立模拟器 SDK](simulator/README.md)
 
 ## 快速开始
 

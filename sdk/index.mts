@@ -1,5 +1,6 @@
 import type { PlayerAnimation } from "./motion.mts";
 import type { HudDefinition, ScreenDefinition, HudState, HudPatch } from "./ui/index.mts";
+export type { WikiNotes } from "./wiki.mts";
 export type Target = "fabric" | "neoforge" | "forge" | "bedrock" | "netease" | "levilamina";
 export type Command = string | { java: string; bedrock: string };
 export interface Player {

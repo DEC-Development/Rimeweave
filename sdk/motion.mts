@@ -15,6 +15,7 @@ export interface MotionKey {
 }
 
 export interface BoneMotion {
+  readonly worldYaw?: boolean;
   readonly trail?: boolean;
   readonly bone: string;
   readonly property: "rotation" | "position" | "scale";
@@ -197,6 +198,10 @@ export const motion = {
     ];
   },
   rotate: rotation,
+  /** Aim a forward-facing (-Z) mount using body yaw minus target bearing. */
+  turret(bone: string, relativeYaw: VisualNumber): BoneMotion {
+    return { ...rotation(bone, 0, relativeYaw, 0), worldYaw: true };
+  },
   move: translate,
   scale,
   at(tick: number, x: VisualNumber, y: VisualNumber, z: VisualNumber) {

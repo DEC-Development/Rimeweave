@@ -39,6 +39,7 @@ export const dragonPearl = defineItem({
 
 export const starDragon = defineEntity({
   id: "star_dragon",
+  wiki: { title: "星神龙", intent: "让一条星河沿立体的八字航线游动，身体沿着龙头的轨迹依次转向。", notes: "游戏中由龙珠召来，重复使用可以收回。实时跟随轨迹依赖世界坐标。" },
   health: 120,
   size: { width: 1.6, height: 1.5 },
   spawnable: false,

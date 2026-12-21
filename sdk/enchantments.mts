@@ -34,6 +34,7 @@ export interface EnchantmentCallbacks {
   readonly onHit?: EventListener<EnchantmentHitEvent>;
 }
 export interface EnchantmentDefinition {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly displayName?: string;
   readonly target: EnchantmentTarget;

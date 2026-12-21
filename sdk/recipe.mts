@@ -7,6 +7,7 @@ export interface RecipeResult {
   readonly count?: number;
 }
 interface RecipeBase {
+  readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly result: RecipeResult;
 }
