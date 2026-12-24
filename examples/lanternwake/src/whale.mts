@@ -2,7 +2,7 @@ import { defineEntity, motion, surface } from "@dec-development/rimeweave/entity
 import { vec, type Entity } from "@dec-development/rimeweave/runtime";
 import { connect, halo, light, trail } from "./starlight.mts";
 
-export const chime = { java: "minecraft:block.note_block.chime", bedrock: "note.chime" };
+export const chime = "minecraft:block.note_block.chime";
 export const whaleId = "lanternwake:whale";
 
 // 只有引航人看见灯光从冷蓝逐渐转为暖金。

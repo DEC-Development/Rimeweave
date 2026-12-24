@@ -1,17 +1,19 @@
 import type { ContentDefinitions } from "../../compiler/content.mts";
 
-// 仅在有对应规则时挂接原生酿造台、铁砧和耐久处理，未声明的原版物品走游戏原逻辑。
+// 仅在有对应规则时挂接原生铁砧和耐久处理，未声明的原版物品走游戏原逻辑。
 export function javaItemRules(ns: string, content: ContentDefinitions, fabric: boolean) {
-  const items = content.items.filter((i) => i.javaRules);
+  const items = content.items.map(item => ({
+    id: item.id,
+    chance: item.durabilityDamageChance === "default" ? undefined : item.durabilityDamageChance,
+    repair: Object.fromEntries((item.repair?.rates ?? []).flatMap(rate =>
+      rate.items.map(material => [material, rate.fraction] as const))),
+  })).filter(item => item.chance || Object.keys(item.repair).length);
   if (!items.length) return;
   const name = ns + ".item-rules.mixins.json";
   const pkg = "rimeweave.mod_" + ns;
   const header = `package ${pkg}.rules;
 import net.minecraft.world.item.*;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.item.alchemy.*;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.resources.ResourceLocation;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
@@ -22,49 +24,10 @@ import org.spongepowered.asm.mixin.injection.callback.*;
     return JSON.stringify(s);
   };
   const key = (i: (typeof items)[number]) => id(ns + ":" + i.id);
-  const brewing = items.filter((i) => i.javaRules?.brew);
-  if (brewing.length) {
-    const branches = brewing.map((i) => {
-      const out = i.javaRules!.brew!;
-      const result = out.startsWith("minecraft:potion_type:")
-        ? `PotionContents.createItemStack(Items.POTION,BuiltInRegistries.POTION.getHolder(ResourceLocation.parse(${id(out.replace("potion_type:", ""))})).orElseThrow())`
-        : `new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(${id(out)})))`;
-      return `case ${key(i)} -> ${result};`;
-    });
-    sources.ContentBrewMixin =
-      header +
-      `
-@Mixin(value=PotionBrewing.class,remap=${fabric})
-public abstract class ContentBrewMixin {
- @Unique private static ItemStack ${ns}$result(ItemStack ingredient){
-   return switch(BuiltInRegistries.ITEM.getKey(ingredient.getItem()).toString()){
-     ${branches.join("\n")}
-     default -> ItemStack.EMPTY;
-   };
- }
- @Unique private static boolean ${ns}$awkward(ItemStack in){
-   return in.is(Items.POTION)&&in.getOrDefault(DataComponents.POTION_CONTENTS,PotionContents.EMPTY).is(Potions.AWKWARD);
- }
- @Inject(method="isIngredient",at=@At("HEAD"),cancellable=true)
- private void ${ns}$ingredient(ItemStack in,CallbackInfoReturnable<Boolean> ci){
-   if(!${ns}$result(in).isEmpty())ci.setReturnValue(true);
- }
- @Inject(method="hasMix",at=@At("HEAD"),cancellable=true)
- private void ${ns}$canMix(ItemStack in,ItemStack reagent,CallbackInfoReturnable<Boolean> ci){
-   if(${ns}$awkward(in)&&!${ns}$result(reagent).isEmpty())ci.setReturnValue(true);
- }
- @Inject(method="mix",at=@At("HEAD"),cancellable=true)
- private void ${ns}$mix(ItemStack reagent,ItemStack in,CallbackInfoReturnable<ItemStack> ci){
-   if(!${ns}$awkward(in))return;
-   ItemStack result=${ns}$result(reagent);
-   if(!result.isEmpty())ci.setReturnValue(result);
- }
-}`;
-  }
-  const damage = items.filter((i) => i.javaRules?.chance);
+  const damage = items.filter((i) => i.chance);
   if (damage.length) {
     const branches = damage.map((i) => {
-      const { min, max } = i.javaRules!.chance!;
+      const { min, max } = i.chance!;
       if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 100 || min > max)
         throw Error("Invalid damage chance " + i.id);
       // 无耐久附魔时使用基岩最大磨损概率，耐久附魔交给 Java 原生处理。
@@ -94,18 +57,18 @@ public abstract class ContentWearMixin{
  }
 }`;
   }
-  const repairs = items.filter((i) => Object.keys(i.javaRules?.repair ?? {}).length);
+  const repairs = items.filter((i) => Object.keys(i.repair).length);
   if (repairs.length) {
     const groups = new Map<string, typeof repairs>();
     for (const item of repairs) {
-      const signature = JSON.stringify(item.javaRules!.repair);
+      const signature = JSON.stringify(item.repair);
       const group = groups.get(signature) ?? [];
       group.push(item);
       groups.set(signature, group);
     }
     const branches = [...groups.values()].map((group) => {
       const i = group[0];
-      const rules = Object.entries(i.javaRules!.repair!).map(([material, n]) => {
+      const rules = Object.entries(i.repair).map(([material, n]) => {
         if (!Number.isFinite(n) || n <= 0 || n > 1) throw Error("Invalid repair fraction " + i.id);
         return `case ${id(material)} -> ${n};`;
       });

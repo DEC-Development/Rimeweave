@@ -167,7 +167,7 @@ test("world sound calls preserve pitch and volume through the shared native brid
     calls.push({ operation, args });
   }, identity => ({ ...identity, state: undefined, triggerEvent() {} }));
   const dimension = game.dimension("overworld");
-  const sound = { java: "minecraft:block.note_block.harp", bedrock: "note.harp" };
+  const sound = "minecraft:block.note_block.harp";
   const position = vec.of(1, 2, 3);
   dimension.playSound(sound, position, { volume: 0.5, pitch: 1.25 });
   assert.deepEqual(calls, [{ operation: "dimension.sound", args: {

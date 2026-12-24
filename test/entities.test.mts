@@ -14,26 +14,23 @@ import { validateEntityStateMachine } from "../lib/compiler/entities/validate.mt
 import { nativeStateId } from "../sdk/entity-runtime.mts";
 import type { EntityPlan } from "../sdk/entity-plan.mts";
 
-test("Bedrock explosive devices retain immediate fuse and collision properties", () => {
+test("Bedrock entities use shared fuse and size declarations", () => {
   const c = projectConfig(resolve("examples/dungeon"), "bedrock");
   const entity: EntityPlan = {
     id: "mine", health: 20, size: { width: 0.01, height: 0.01 }, spawnable: false,
-    bedrockExplosiveDevice: { family: ["tnt", "inanimate"], collision: { width: 0, height: 0 },
-      fuseSeconds: 0, power: 3, causesFire: true, pushable: false, pushableByPiston: true },
+    fuse: { ticks: 0, explosion: { power: 3, fire: true } },
   };
   validateEntityStateMachine(entity);
   const files: Record<string, string | Uint8Array> = {};
   bedrockEntities(c, [entity], files, "bedrock");
   const result = JSON.parse(String(files[`${c.id}_BP/entities/mine.json`]))["minecraft:entity"];
   assert.deepEqual(result.components["minecraft:explode"], {
-    fuse_length: 0, fuse_lit: true, power: 3, causes_fire: true,
+    fuse_length: 0, fuse_lit: true, power: 3, causes_fire: true, breaks_blocks: true, destroy_affected_by_griefing: false,
   });
-  assert.deepEqual(result.components["minecraft:collision_box"], { width: 0, height: 0 });
-  assert.deepEqual(result.components["minecraft:pushable"], { is_pushable: false, is_pushable_by_piston: true });
-  assert.equal(result.components["minecraft:health"], undefined);
-  assert.throws(() => validateEntityStateMachine({ ...entity, bedrockExplosiveDevice: {
-    ...entity.bedrockExplosiveDevice!, fuseSeconds: -1,
-  } }), /Invalid Bedrock explosive device/);
+  assert.deepEqual(result.components["minecraft:collision_box"], entity.size);
+  assert.throws(() => validateEntityStateMachine({ ...entity, fuse: {
+    ...entity.fuse!, ticks: -1,
+  } }), /Invalid entity fuse/);
 });
 
 test("entity definitions register behavior for Bedrock and Java renderer choices are explicit", async () => {

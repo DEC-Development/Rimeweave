@@ -58,6 +58,14 @@ export function bedrockProjectileEntities(
   for (const definition of plans) {
     const p = projectileProfile(definition),
       identifier = c.id + ":" + p.id;
+    const lifetime = (p.lifetimeTicks ?? 1200) / 20;
+    const explosion = (profile: NonNullable<typeof p.impactExplosion>) => ({
+      "minecraft:explode": {
+        fuse_lit: true, fuse_length: 0, power: profile.power,
+        causes_fire: profile.fire ?? false, breaks_blocks: profile.breaksBlocks ?? true,
+        destroy_affected_by_griefing: profile.mobGriefing ?? false,
+      },
+    });
     const projectile = (damage: number) => ({
       power: p.speed,
       inertia: p.inertia,
@@ -68,13 +76,15 @@ export function bedrockProjectileEntities(
       ...(p.igniteTicks ? { catch_fire: true, on_fire_time: p.igniteTicks / 20 } : {}),
       on_hit: {
         impact_damage: {
-          damage,
+          damage: p.damageMax === undefined ? damage : [damage, p.damageMax],
           knockback: true,
           semi_random_diff_damage: false,
           destroy_on_hit: false,
           ...(p.igniteTicks ? { catch_fire: true } : {}),
         },
-        remove_on_hit: {},
+        ...(p.impactExplosion
+          ? { definition_event: { event_trigger: { event: "rw_impact", target: "self" }, affect_projectile: true } }
+          : { remove_on_hit: {} }),
       },
     });
     const timer = (seconds: number, event: string) => ({
@@ -86,6 +96,11 @@ export function bedrockProjectileEntities(
     const events: Record<string, object> = {
       rw_expire: { add: { component_groups: ["rw_expired"] } },
     };
+    if (p.expiryExplosion) groups.rw_expired = explosion(p.expiryExplosion);
+    if (p.impactExplosion) {
+      groups.rw_impact = explosion(p.impactExplosion);
+      events.rw_impact = { add: { component_groups: ["rw_impact"] } };
+    }
     if (p.damageGrowth) {
       const damages = projectileDamageStages(p),
         interval = (p.damageGrowth.intervalTicks ?? 1) / 20;
@@ -95,7 +110,7 @@ export function bedrockProjectileEntities(
         groups[group] = {
           "minecraft:projectile": projectile(damage),
           "minecraft:timer": timer(
-            final ? 60 - index * interval : interval,
+            final ? lifetime - index * interval : interval,
             final ? "rw_expire" : "rw_grow_" + (index + 1),
           ),
         };
@@ -118,7 +133,7 @@ export function bedrockProjectileEntities(
           "minecraft:collision_box": { width: 0.25, height: 0.25 },
           "minecraft:physics": {},
           "minecraft:projectile": projectile(p.damage),
-          "minecraft:timer": timer(60, "rw_expire"),
+          "minecraft:timer": timer(lifetime, "rw_expire"),
         },
         events,
         component_groups: groups,
@@ -191,7 +206,6 @@ export function bedrockRangedComponents(
 export function bedrockProjectilePlans(c: Config, content: ContentDefinitions) {
   return {
     projectiles: (content.projectiles ?? []).map((p) => c.id + ":" + p.id),
-    nativeImpacts: (content.projectiles ?? []).filter(p => p.bedrock?.nativeImpact).map(p => c.id + ":" + p.id),
     charged: content.items
       .filter((i) => chargeTicks(i) > 0)
       .map((i) => [c.id + ":" + i.id, chargeTicks(i)]),
@@ -201,7 +215,7 @@ export function bedrockProjectilePlans(c: Config, content: ContentDefinitions) {
 /** Uses native Script API notifications; no collision polling or simulated hit tests. */
 export const bedrockProjectileRuntime = `
 function installProjectileEvents(world,system,plans,notify){
-  const nativeImpacts=new Set(plans.nativeImpacts),charged=new Map(plans.charged),projectiles=new Set(plans.projectiles),charging=new Map();
+  const charged=new Map(plans.charged),projectiles=new Set(plans.projectiles),charging=new Map();
   const snapshot=entity=>({id:entity.id,typeId:entity.typeId});
   const location=(dimension,position)=>({dimensionId:dimension.id,x:position.x,y:position.y,z:position.z});
   const projectileEvent=(projectile,source,dimension,position)=>({projectile:snapshot(projectile),...(source?{source:snapshot(source)}:{}),location:location(dimension,position)});
@@ -229,12 +243,12 @@ function installProjectileEvents(world,system,plans,notify){
       notify("projectile",projectile.typeId,"onLaunch",data);
     });
     world.afterEvents.projectileHitEntity.subscribe(e=>{
-      const id=e.projectile.typeId;if(!projectiles.has(id)||nativeImpacts.has(id))return;
+      const id=e.projectile.typeId;if(!projectiles.has(id))return;
       const target=e.getEntityHit().entity;
       notify("projectile",id,"onHitEntity",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),target:snapshot(target)});
     });
     world.afterEvents.projectileHitBlock.subscribe(e=>{
-      const id=e.projectile.typeId;if(!projectiles.has(id)||nativeImpacts.has(id))return;
+      const id=e.projectile.typeId;if(!projectiles.has(id))return;
       const block=e.getBlockHit().block;
       notify("projectile",id,"onHitBlock",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),block:{typeId:block.typeId,...location(block.dimension,block.location)}});
     });

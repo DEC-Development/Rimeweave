@@ -52,10 +52,10 @@ public final class GameAccess {
   private static int integer(JsonObject a,String name,int fallback){return a.has(name)?a.get(name).getAsInt():fallback;}
   private static boolean bool(JsonObject a,String name,boolean fallback){return a.has(name)?a.get(name).getAsBoolean():fallback;}
   private static Vec3 vector(JsonObject a){return new Vec3(num(a,"x"),num(a,"y"),num(a,"z"));}
-  private static Map<String,Double> point(Vec3 v){return Map.of("x",v.x,"y",v.y,"z",v.z);}
+  static Map<String,Double> point(Vec3 v){return Map.of("x",v.x,"y",v.y,"z",v.z);}
   private static Map<String,Integer> point(BlockPos p){return Map.of("x",p.getX(),"y",p.getY(),"z",p.getZ());}
   public static ServerLevel level(MinecraftServer server,String id){return Objects.requireNonNull(server.getLevel(switch(id){case "overworld"->Level.OVERWORLD;case "nether"->Level.NETHER;case "end"->Level.END;default->net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,ResourceLocation.parse(id)); }));}
-  private static String dimension(Level level){if(level.dimension().equals(Level.OVERWORLD))return "overworld";if(level.dimension().equals(Level.NETHER))return "nether";if(level.dimension().equals(Level.END))return "end";return level.dimension().location().toString();}
+  static String dimension(Level level){if(level.dimension().equals(Level.OVERWORLD))return "overworld";if(level.dimension().equals(Level.NETHER))return "nether";if(level.dimension().equals(Level.END))return "end";return level.dimension().location().toString();}
   private static Entity find(MinecraftServer server,String id){UUID uuid=UUID.fromString(id);for(ServerLevel level:server.getAllLevels()){Entity entity=level.getEntity(uuid);if(entity!=null)return entity;}return null;}
   private static Entity require(MinecraftServer server,String id){return Objects.requireNonNull(find(server,id),"Entity no longer loaded: "+id);}
   static Map<String,String> identity(Entity entity){Map<String,String> result=new HashMap<>();result.put("id",entity.getStringUUID());result.put("typeId",BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());if(entity instanceof ServerPlayer player)result.put("name",player.getGameProfile().getName());return result;}
@@ -112,8 +112,7 @@ public final class GameAccess {
       switch(op){
         case "dimension.sound":{
           Vec3 pos=vector(a.getAsJsonObject("position"));
-          var sound=a.get("sound");
-          var key=ResourceLocation.parse(sound.isJsonObject()?str(sound.getAsJsonObject(),"java"):sound.getAsString());
+          var key=ResourceLocation.parse(str(a,"sound"));
           level.playSound(null,pos.x,pos.y,pos.z,BuiltInRegistries.SOUND_EVENT.getOptional(key).orElseThrow(),net.minecraft.sounds.SoundSource.NEUTRAL,a.has("volume")?a.get("volume").getAsFloat():1f,a.has("pitch")?a.get("pitch").getAsFloat():1f);
           return null;
         }
@@ -122,7 +121,12 @@ public final class GameAccess {
           Iterable<Entity> entries=radius==null?level.getAllEntities():level.getEntities((Entity)null,new AABB(origin,origin).inflate(radius),e->true);
           List<Map<String,String>> result=new ArrayList<>();for(Entity e:entries)if(!e.isRemoved()&&(wanted==null||BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(wanted))&&(radius==null||e.position().distanceToSqr(origin)<=radius*radius))result.add(identity(e));return result;
         }
-        case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(a.has("owner")&&e instanceof net.minecraft.world.entity.projectile.Projectile shot)shot.setOwner(require(server,str(a,"owner")));if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
+        case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(str(a,"owner")!=null){
+          Entity owner=require(server,str(a,"owner"));
+          if(e instanceof net.minecraft.world.entity.projectile.Projectile shot)shot.setOwner(owner);
+          if(e instanceof net.minecraft.world.entity.projectile.EvokerFangs fangs && owner instanceof LivingEntity caster)fangs.setOwner(caster);
+          if(e instanceof Mob child && owner instanceof Mob caster)child.setTarget(caster.getTarget());
+        }if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
         ${rendering ? captureBlocksSource : ""}
         case "dimension.weather":{
           String weather=str(a,"weather");boolean clear="clear".equals(weather),thunder="thunder".equals(weather);
@@ -216,11 +220,24 @@ public final class GameAccess {
         else {e.setXRot(pitch);e.setYRot(yaw);e.setYHeadRot(yaw);e.setYBodyRot(yaw);}
         return null;
       }
+      case "entity.equip":{
+        if(!(e instanceof LivingEntity living))return false;
+        living.setItemSlot(EquipmentSlot.byName(str(a,"slot")),stack(a.getAsJsonObject("stack")));
+        return true;
+      }
+      case "entity.explode":{
+        var interaction=!a.get("breaksBlocks").getAsBoolean()?Level.ExplosionInteraction.NONE:
+          a.get("mobGriefing").getAsBoolean()?Level.ExplosionInteraction.MOB:Level.ExplosionInteraction.TNT;
+        e.level().explode(e,e.getX(),e.getY(),e.getZ(),a.get("power").getAsFloat(),a.get("fire").getAsBoolean(),interaction);
+        return null;
+      }
       case "entity.tags":return e.getTags().stream().sorted().toList();
       case "entity.tag.add":return e.addTag(str(a,"tag"));
       case "entity.tag.remove":return e.removeTag(str(a,"tag"));
       case "entity.snapshot":return snapshot(e);
       case "entity.passengers":return e.getPassengers().stream().map(GameAccess::identity).toList();
+      case "entity.target":return e instanceof Mob mob && mob.getTarget()!=null ? identity(mob.getTarget()) : null;
+      case "entity.hostile":return e instanceof net.minecraft.world.entity.monster.Enemy;
       case "entity.vehicle":return e.getVehicle()==null?null:identity(e.getVehicle());
       case "entity.ride":return e.startRiding(require(server,str(a,"vehicle")));
       case "entity.dismount":e.stopRiding();return null;
@@ -312,7 +329,7 @@ public final class GameAccess {
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());
       case "player.experience.add":player.giveExperiencePoints(integer(args,"amount",0));return null;
       case "player.loot":{
-        var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,ResourceLocation.parse(str(args,"java")));
+        var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,ResourceLocation.fromNamespaceAndPath("${modId}","rimeweave/"+str(args,"tableId")));
         var loot=player.server.reloadableRegistries().getLootTable(key);
         var context=new net.minecraft.world.level.storage.loot.LootParams.Builder(player.serverLevel())
           .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,player.position())
@@ -397,7 +414,7 @@ public final class GameEvents {
     int previous=goalDepth.get();goalDepth.set(previous+1);try{return goalDispatch.apply(level.getServer(),new String[]{"__goal",GSON.toJson(Map.of("id",entity.getStringUUID(),"goal",id,"phase",phase))});}finally{goalDepth.set(previous);}
   }
   private static boolean send(BiFunction<Object,String[],Boolean> dispatch,Entity entity,String event,Map<String,Object> data){if(!(entity.level() instanceof ServerLevel level))return false;return dispatch.apply(level.getServer(),new String[]{event,GSON.toJson(data)});}
-  private static Map<String,Object> damage(Entity entity,DamageSource source,Float amount){Map<String,Object> data=new HashMap<>();data.put("entity",GameAccess.identity(entity));data.put("cause",source.getMsgId());if(source.getEntity()!=null)data.put("source",GameAccess.identity(source.getEntity()));if(amount!=null)data.put("amount",amount);return data;}
+  private static Map<String,Object> damage(Entity entity,DamageSource source,Float amount){Map<String,Object> data=new HashMap<>();data.put("entity",GameAccess.identity(entity));if(amount==null){data.put("tags",entity.getTags().stream().toList());data.put("position",GameAccess.point(entity.position()));data.put("dimensionId",GameAccess.dimension(entity.level()));}data.put("cause",source.getMsgId());if(source.getEntity()!=null)data.put("source",GameAccess.identity(source.getEntity()));if(amount!=null)data.put("amount",amount);return data;}
   public static void register(BiFunction<Object,String[],Boolean> dispatch){
     goalDispatch=dispatch;
     ${target==="fabric"?`

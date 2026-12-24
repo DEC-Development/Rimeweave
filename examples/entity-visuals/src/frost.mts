@@ -110,7 +110,7 @@ export const frostCast = {
       tick: 10,
       effect: { particle: frostPulse.id, locator: "staff_tip" },
       run(self) {
-        self.playSound({ java: "minecraft:block.note_block.chime", bedrock: "note.chime" });
+        self.playSound("minecraft:block.note_block.chime");
       },
     },
     { tick: 14, run: releaseFrost },

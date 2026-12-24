@@ -56,10 +56,10 @@ export function applyNeoForgeEntities(
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const e of entities) {
     if (
-      e.java?.texture !== undefined &&
-      (typeof e.java.texture !== "string" ||
-        !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(e.java.texture) ||
-        e.java.texture.split("/").includes(".."))
+      e.appearance?.texture !== undefined &&
+      (typeof e.appearance.texture !== "string" ||
+        !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(e.appearance.texture) ||
+        e.appearance.texture.split("/").includes(".."))
     )
       throw Error("Invalid Java texture resource location for " + e.id);
   }

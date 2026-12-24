@@ -1,3 +1,4 @@
+import { lootTableId } from "../../../sdk/loot.mts";
 import type {
   LootConditions,
   LootContext,
@@ -8,7 +9,7 @@ import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { ContentDefinitions } from "../content.mts";
 import type { Config } from "../../project/types.mts";
 
-const validId = /^[a-z][a-z0-9_]{0,63}$/;
+
 const validItem = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/;
 
 function validateRange(value: LootRange, label: string) {
@@ -43,7 +44,7 @@ export function validateLootTables(
     [...content.items, ...content.blocks].map((item) => c.id + ":" + item.id),
   );
   for (const table of tables) {
-    if (!table || typeof table.id !== "string" || !validId.test(table.id) || byId.has(table.id))
+    if (!table || typeof table.id !== "string" || !lootTableId.test(table.id) || byId.has(table.id))
       throw Error("Invalid or duplicate loot table: " + table?.id);
     if (
       !Array.isArray(table.pools) ||
@@ -72,10 +73,11 @@ export function validateLootTables(
         if (Number("item" in entry) + Number("table" in entry) + Number("empty" in entry) !== 1)
           throw Error("Invalid loot entry: " + table.id);
         if ("item" in entry) {
-          if (typeof entry.item !== "string" || !validItem.test(entry.item))
-            throw Error("Invalid loot item: " + entry.item);
-          if (entry.item.startsWith(c.id + ":") && !localItems.has(entry.item))
-            throw Error("Unknown registered loot item: " + entry.item);
+          const item = typeof entry.item === "object" ? c.id + ":" + entry.item.id : entry.item;
+          if (typeof item !== "string" || !validItem.test(item))
+            throw Error("Invalid loot item: " + item);
+          if (item.startsWith(c.id + ":") && !localItems.has(item))
+            throw Error("Unknown registered loot item: " + item);
           validateRange(entry.count ?? 1, table.id);
           if (entry.damageFraction !== undefined) {
             const values = typeof entry.damageFraction === "number" ? [entry.damageFraction, entry.damageFraction] : entry.damageFraction;
@@ -87,9 +89,9 @@ export function validateLootTables(
             if (typeof entry.enchantLevels.treasure !== "boolean") throw Error("Invalid loot treasure setting: " + table.id);
           }
         } else if ("table" in entry) {
-          const child = byId.get(entry.table);
+          const child = byId.get(entry.table.id);
           if (!child || ((child.context ?? "generic") !== "generic" && child.context !== context))
-            throw Error("Unknown or incompatible loot table: " + entry.table);
+            throw Error("Unknown or incompatible loot table: " + entry.table.id);
           validate(child);
         } else if (entry.empty !== true) throw Error("Invalid empty loot entry: " + table.id);
       }
@@ -110,8 +112,12 @@ export function validateLootTables(
     return registered;
   }
   for (const block of content.blocks) {
-    if(block.loot)bound(block.loot,"block");
+    if (block.loot) bound(block.loot, "block");
+    for (const variant of block.variants ?? []) if (variant.loot) bound(variant.loot, "block");
     if(block.container?.loot)bound(block.container.loot,"chest");
   }
-  for (const entity of entities) if (entity.loot) bound(entity.loot, "entity");
+  for (const entity of entities) {
+    if (entity.loot) bound(entity.loot, "entity");
+    if (entity.equipment) bound(entity.equipment.table, "entity");
+  }
 }

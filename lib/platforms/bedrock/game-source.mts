@@ -1,6 +1,29 @@
 import { bedrockStatusOperations } from "./status.mts";
 /** Native Script API operations used by the shared SDK entity handles. */
 export function gameSource(render = "", capture = "", packed = false) { return `
+const soundNames = new Map(Object.entries({
+  "minecraft:entity.warden.roar": "mob.warden.roar",
+  "minecraft:entity.generic.eat": "random.eat",
+  "minecraft:block.snow.break": "dig.snow",
+  "minecraft:block.amethyst_block.break": "break.amethyst_block",
+  "minecraft:entity.player.attack.strong": "game.player.attack.strong",
+  "minecraft:block.conduit.activate": "conduit.activate",
+  "minecraft:block.vault.insert_item": "vault.insert_item",
+  "minecraft:block.fire.ambient": "fire.fire",
+  "minecraft:entity.blaze.shoot": "mob.blaze.shoot",
+  "minecraft:entity.snow_golem.shoot": "mob.snowgolem.shoot",
+  "minecraft:block.water.ambient": "liquid.water",
+  "minecraft:block.anvil.destroy": "random.anvil_break",
+  "minecraft:block.anvil.land": "random.anvil_land",
+  "minecraft:block.gravel.break": "dig.gravel",
+  "minecraft:entity.tnt.primed": "random.fuse",
+  "minecraft:entity.sheep.shear": "mob.sheep.shear",
+  "minecraft:entity.generic.explode": "random.explode",
+  "minecraft:entity.drowned.ambient": "mob.drowned.say",
+  "minecraft:block.note_block.harp": "note.harp",
+  "minecraft:block.note_block.chime": "note.chime",
+  "minecraft:block.brewing_stand.brew": "random.potion.brewed"
+}));
 const dimensionIds = new Set(["overworld", "nether", "end"]);
 function nativeDimension(name){
   const dimension=nativeWorld.getDimension(name==='end'?'the_end':name);
@@ -31,7 +54,7 @@ function playerOperation(player,op,a){
     }
     case "player.experience":return {level:player.level,points:player.xpEarnedAtCurrentLevel,nextLevelPoints:player.totalXpNeededForNextLevel};
     case "player.experience.add":player.addExperience(a.amount);return;
-    case "player.loot":player.runCommand('loot give @s loot "'+a.bedrock+'"');return;
+    case "player.loot":player.runCommand('loot give @s loot "rimeweave/'+a.tableId+'"');return;
     case "player.levels.add":player.addLevels(a.amount);return;
     case "player.animation.play":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player."+a.name,{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:a.repeat==="once"?"query.all_animations_finished":"0.0"});return;
     case "player.animation.stop":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player.stop",{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:"query.all_animations_finished"});return;
@@ -103,7 +126,7 @@ function gameOperation(op,a){
   if(op.startsWith('dimension.')){
     const dim=nativeDimension(a.dimension);
     switch(op){
-      case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position,{volume:a.volume??1,pitch:a.pitch??1});return;
+      case 'dimension.sound':dim.playSound(soundNames.get(a.sound) ?? a.sound,a.position,{volume:a.volume??1,pitch:a.pitch??1});return;
       case 'dimension.entities':return dim.getEntities({...a.typeId&&{type:a.typeId},...a.location&&{location:a.location},...a.radius!==undefined&&{maxDistance:a.radius}}).map(identity);
       case 'dimension.weather':nativeWorld.getDimension("overworld").setWeather(({rain:"Rain",thunder:"Thunder",clear:"Clear"})[a.weather]);return;
       case 'dimension.rainingAt':{
@@ -202,6 +225,8 @@ function gameOperation(op,a){
       return;
     }
     case 'entity.passengers':return (value.getComponent('minecraft:rideable')?.getRiders()??[]).map(identity);
+    case 'entity.target':return value.target ? identity(value.target) : null;
+    case 'entity.hostile':return value.matches({families:['monster']});
     case 'entity.vehicle':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;return vehicle?identity(vehicle):null;}
     case 'entity.eye':return value.getHeadLocation();
     case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
@@ -209,6 +234,11 @@ function gameOperation(op,a){
     case 'entity.pose':return {position:value.location,yaw:value.getRotation().y,onGround:value.isOnGround};
     case 'entity.rotation.get':{const r=value.getRotation();return {pitch:r.x,yaw:r.y};}
     case 'entity.rotation.set':value.setRotation({x:a.pitch,y:a.yaw});return;
+    case 'entity.equip':{
+      const slot=a.slot==='mainhand'?'Mainhand':a.slot==='offhand'?'Offhand':a.slot[0].toUpperCase()+a.slot.slice(1);
+      return value.getComponent('minecraft:equippable')?.setEquipment(slot,nativeStack(a.stack)) ?? false;
+    }
+    case 'entity.explode':value.dimension.createExplosion(value.location,a.power,{source:value,causesFire:a.fire,breaksBlocks:a.breaksBlocks && (!a.mobGriefing || nativeWorld.gameRules?.mobGriefing!==false)});return;
     case 'entity.tags':return value.getTags().sort();
     case 'entity.tag.add':return value.addTag(a.tag);
     case 'entity.tag.remove':return value.removeTag(a.tag);
@@ -231,6 +261,6 @@ const gameAccess=createGameAccess(gameOperation,info=>{
     get state(){const state=nativeEntity(initial).getProperty(namespace+':state');return typeof state==='number'?entityStates.get(info.typeId)?.get(state):state;},
     triggerEvent(event){nativeEntity(initial).triggerEvent(event.includes(':')?event:namespace+':'+event);}
   };
-});`; }
+}, "__RIMEWEAVE_MOD_ID__");`; }
 
 export const bedrockGameSource = gameSource();

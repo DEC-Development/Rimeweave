@@ -21,7 +21,7 @@ const relicDrops = defineLootTable({
   id: "relic_drops",
   context: "block",
   pools: [
-    { entries: [{ table: gems.id }] },
+    { entries: [{ table: gems }] },
     { chance: 0.2, entries: [{ item: "minecraft:gold_ingot" }] },
   ],
 });
@@ -30,7 +30,7 @@ const guardianDrops = defineLootTable({
   context: "entity",
   pools: [
     { entries: [{ item: "minecraft:iron_ingot", count: [1, 4] }] },
-    { killedByPlayer: true, chance: 0.5, entries: [{ table: gems.id }] },
+    { killedByPlayer: true, chance: 0.5, entries: [{ table: gems }] },
   ],
 });
 export const relic = defineBlock({
@@ -44,7 +44,7 @@ export const relic = defineBlock({
   light: 9,
 });
 const appearance = {
-  java: { model: "pig" as const },
+  appearance: { model: "pig" as const },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
 };
 export const wraith = defineEntity({

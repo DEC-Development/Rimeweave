@@ -35,7 +35,6 @@ export interface BlockPlan extends BlockProperties {
   readonly events?: BlockCallbacks;
 }
 export interface ItemPlan extends ItemProperties {
-  readonly javaRules?: {brew?:string; chance?:{min:number;max:number};repair?:Record<string,number>};
   readonly use?: ItemUseDefinition & { cooldownTicks?: number };
   readonly events?: ItemCallbacks;
 }

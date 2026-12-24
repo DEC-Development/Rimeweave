@@ -47,8 +47,8 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
     );
     const type = field + (neo ? ".get()" : "");
     const damageStages = projectileDamageStages(p);
-    const effect = p.java?.hitEffect;
-    const xp = p.java?.impactExperience;
+    const effect = p.hitEffect;
+    const xp = p.impactExperience;
     const valid = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 32767;
     if (effect && (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(effect.id) ||
         !valid(effect.amplifier) || effect.duration.length !== 3 || !effect.duration.every(valid)))
@@ -65,13 +65,13 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
         if(duration>0)BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse("${effect.id}"))
           .ifPresent(type->victim.addEffect(new net.minecraft.world.effect.MobEffectInstance(type,duration,${effect.amplifier}),getOwner()));
       }` : "";
-    const ignite = p.java?.igniteBlocks ? `
+    const ignite = p.igniteBlocks ? `
       var pos=hit.getBlockPos().relative(hit.getDirection());
-      if(${p.java.respectMobGriefing ? "level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)&&" : ""}
+      if(${p.respectMobGriefing ? "level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)&&" : ""}
         level().isEmptyBlock(pos)&&BaseFireBlock.canBePlacedAt(level(),pos,hit.getDirection()))
           level().setBlockAndUpdate(pos,BaseFireBlock.getState(level(),pos));` : "";
     const experience = xp ? `net.minecraft.world.entity.ExperienceOrb.award((net.minecraft.server.level.ServerLevel)level(),hit.getLocation(),${xp[0]}+random.nextInt(${xp[1]-xp[0]+1}));` : "";
-    const max = p.java?.damageMax;
+    const max = p.damageMax;
     if (max !== undefined && (!Number.isSafeInteger(max) || max < p.damage || max > 32767 || !Number.isInteger(p.damage)))
       throw Error("Invalid projectile damage range: " + p.id);
     const damage = max !== undefined
@@ -87,7 +87,7 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
       @Override protected double getDefaultGravity(){return ${p.gravity}d;}
       @Override protected void onHitEntity(EntityHitResult hit){super.onHitEntity(hit);if(!level().isClientSide){float damage=${damage};if(damage>0&&hit.getEntity().hurt(damageSources().thrown(this,getOwner()),damage)){${p.igniteTicks ? `hit.getEntity().igniteForTicks(${p.igniteTicks});` : ""}}${applyEffect}ContentEvents.projectile(this,"onHitEntity",hit.getLocation(),Map.of("target",ContentEvents.entity(hit.getEntity())));}}
       @Override protected void onHitBlock(BlockHitResult hit){super.onHitBlock(hit);if(!level().isClientSide){${ignite}ContentEvents.projectile(this,"onHitBlock",hit.getLocation(),Map.of("block",ContentEvents.snapshot(level(),level().getBlockState(hit.getBlockPos()),hit.getBlockPos())));}}
-      @Override protected void onHit(HitResult hit){super.onHit(hit);if(!level().isClientSide){${experience}${p.java?.onImpact ? "setPos(hit.getLocation());" : ""}${explosionSource(p.java?.onImpact)}discard();}}
+      @Override protected void onHit(HitResult hit){super.onHit(hit);if(!level().isClientSide){${experience}${p.impactExplosion ? "setPos(hit.getLocation());" : ""}${explosionSource(p.impactExplosion)}discard();}}
       @Override public void tick(){
         super.tick();
         ${p.inertia!==undefined||p.liquidInertia!==undefined?`// Undo ThrowableProjectile drag, preserving the separate gravity step.
@@ -95,7 +95,7 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
         double inertia=isInWater()?${p.liquidInertia??0.8}d:${p.inertia??0.99}d;
         double gravity=isNoGravity()?0:getDefaultGravity();
         setDeltaMovement(getDeltaMovement().add(0,gravity,0).scale(inertia/drag).subtract(0,gravity,0));`:""}
-        if(!level().isClientSide&&!isRemoved()&&tickCount>=${p.lifetimeTicks??1201}){${explosionSource(p.java?.onExpiry)}discard();}
+        if(!level().isClientSide&&!isRemoved()&&tickCount>=${p.lifetimeTicks??1201}){${explosionSource(p.expiryExplosion)}discard();}
       }
     }`);
     create.push(`case "${id}" -> new ${cls}(owner,level);`);

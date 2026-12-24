@@ -1,3 +1,4 @@
+import * as vanilla from "../../sdk/vanilla.mts";
 import * as gen from "../../sdk/worldgen.mts";
 import { surface } from "../../sdk/surface.mts";
 import { creative } from "../../sdk/creative.mts";
@@ -24,8 +25,8 @@ import { lowerEntityActions } from "../../sdk/entity-actions.mts";
 import { blockViews, applyViews } from "./blocks/render.mts";
 import { scriptHooks } from "../../sdk/script.mts";
 import type { DamageTypeDefinition } from "../../sdk/combat.mts";
-import type { RecipeDefinition } from "../../sdk/recipe.mts";
-import type { LootTableDefinition } from "../../sdk/loot.mts";
+import { defineRecipe, type RecipeDefinition } from "../../sdk/recipe.mts";
+import { defineLootTable, type LootTableDefinition } from "../../sdk/loot.mts";
 
 import type { ParticleEffect, ParticleId, ParticleVariables } from "../../sdk/particles.mts";
 import type { Config } from "../project/types.mts";
@@ -78,6 +79,7 @@ type DeclarationKind = "defineDimension" | "definePlayerAnimation" | "defineEnti
 const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
+const vanillaModule = "@dec-development/rimeweave/vanilla";
 const lootModule="@dec-development/rimeweave/loot";
 const uiModule = "@dec-development/rimeweave/ui";
 const uiFactories = { ...components, Slot: ui.Slot, SlotGrid: ui.SlotGrid, defineContainerScreen: ui.defineContainerScreen };
@@ -126,6 +128,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   const entities = new Set<EntityPlan>(),
     particles = new Set<ParticleEffect<ParticleId, ParticleVariables>>();
   const huds=new Set<HudDefinition>();
+  const vanillaImports = new Map<string, keyof typeof vanilla>();
   const lootTables=new Set<LootTableDefinition>();
   const blocks = new Set<BlockPlan>(), items = new Set<ItemPlan>(), projectiles = new Set<ProjectilePlan>(), recipes=new Set<RecipeDefinition>(), damageTypes=new Set<DamageTypeDefinition>(), attributes=new Set<AttributeDefinition>(), effects=new Set<EffectDefinition>(), enchantments=new Set<EnchantmentDefinition>();
 
@@ -155,7 +158,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         continue;
       }
       if(module===worldModule&&bindings&&ts.isNamedImports(bindings))for(const b of bindings.elements)worldImports.set(b.name.text,(b.propertyName??b.name).text);
-      if (![worldModule,entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,lootModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
+      if (![worldModule,entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,lootModule,vanillaModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
       if(module===uiModule&&bindings){
         if(ts.isNamespaceImport(bindings))uiNamespaces.add(bindings.name.text);
         else if(ts.isNamedImports(bindings))for(const binding of bindings.elements)uiImports.set(binding.name.text,(binding.propertyName??binding.name).text);
@@ -167,6 +170,10 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
           if(module===entityModule&&(binding.propertyName??binding.name).text==="surface")surfaceImports.add(binding.name.text);
           if(module===entityModule&&(binding.propertyName??binding.name).text==="motion")motionImports.add(binding.name.text);
           if(module===entityModule&&(binding.propertyName??binding.name).text==="ai")aiImports.add(binding.name.text);
+          if (module === vanillaModule) {
+            const name = (binding.propertyName ?? binding.name).text;
+            if (Object.hasOwn(vanilla, name)) vanillaImports.set(binding.name.text, name as keyof typeof vanilla);
+          }
           if(module==="@dec-development/rimeweave/attributes"&&(binding.propertyName??binding.name).text==="nativeAttributes")attributeImports.add(binding.name.text);
           const declaration = kind(module, (binding.propertyName ?? binding.name).text);
           if (declaration) direct.set(binding.name.text, declaration);
@@ -325,11 +332,22 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     if (ts.isParenthesizedExpression(node)) return evaluate(node.expression);
     if (ts.isIdentifier(node)) {
       if (node.text === "undefined") return undefined;
+      const registry = vanillaImports.get(node.text);
+      if (registry) return vanilla[registry];
+      if (namespaces.get(node.text) === vanillaModule) return vanilla;
       if(attributeImports.has(node.text))return nativeAttributes;
       if(namespaces.get(node.text)==="@dec-development/rimeweave/attributes")return {nativeAttributes};
       const initializer = variables.get(node.text);
       if (initializer) return evaluate(initializer);
       return unsupported(node);
+    }
+    if (ts.isArrowFunction(node) && ts.isPropertyAssignment(node.parent) &&
+        ts.isObjectLiteralExpression(node.parent.parent) && ts.isCallExpression(node.parent.parent.parent) &&
+        registration(node.parent.parent.parent.expression) === "defineLootTable" &&
+        ["drops", "pools"].includes(key(node.parent.name))) {
+      if (node.parameters.length || ts.isBlock(node.body)) return unsupported(node);
+      const body = node.body;
+      return () => evaluate(body);
     }
     if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node))
       return callback(node);
@@ -484,6 +502,22 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
           const value: Record<string, unknown> = { ...args[0] as object };
           if (declaration !== "defineProjectile") creativeSequence.push(value.id as string);
           const kind = declaration === "defineBlock" ? "block" : declaration === "defineItem" ? "item" : "projectile";
+          const qualify = (ref: string | { readonly id: string }) => typeof ref === "string" ? ref : c.id + ":" + ref.id;
+          if (kind === "block") {
+            const block = args[0] as Parameters<typeof import("../../sdk/block.mts").defineBlock>[0];
+            if (block.support?.blocks) value.support = { ...block.support, blocks: block.support.blocks.map(ref => ref === "self" ? qualify(block) : qualify(ref)) };
+          }
+          if (kind === "item") {
+            const item = args[0] as Parameters<typeof import("../../sdk/item.mts").defineItem>[0];
+            if (item.repair) value.repair = {
+              items: item.repair.items.map(qualify),
+              rates: item.repair.rates?.map(rate => ({ ...rate, items: rate.items.map(qualify) })),
+            };
+            if (typeof item.blockPlacer === "object") value.blockPlacer = qualify(item.blockPlacer);
+            if (typeof item.entityPlacer?.entity === "object")
+              value.entityPlacer = { ...item.entityPlacer, entity: qualify(item.entityPlacer.entity) };
+            if (typeof item.projectile === "object") value.projectile = item.projectile.id;
+          }
           const hooks = scriptHooks(kind, value);
           if (Object.keys(hooks).length) value.events = hooks;
           if (kind === "block" && value.states && Object.hasOwn(value.states, "rw_view"))
@@ -528,9 +562,17 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         if(declaration==="defineEffect") { effects.add(args[0] as EffectDefinition);return args[0]; }
         if(declaration==="defineEnchantment") { enchantments.add(args[0] as EnchantmentDefinition);return args[0]; }
         if(declaration==="defineDamageType") { damageTypes.add(args[0] as DamageTypeDefinition);return args[0]; }
-        if(declaration==="defineRecipe") { recipes.add(args[0] as RecipeDefinition);return args[0]; }
-        if(declaration==="defineLootTable") { lootTables.add(args[0] as LootTableDefinition);return args[0]; }
-        const definitions = args.map(arg => normalizeAI(lowerEntityActions(arg as Parameters<typeof lowerEntityActions>[0])));
+        if (declaration === "defineRecipe") {
+          const recipe = defineRecipe(args[0] as Parameters<typeof defineRecipe>[0]);
+          recipes.add(recipe);
+          return recipe;
+        }
+        if (declaration === "defineLootTable") {
+          const table = defineLootTable(args[0] as Parameters<typeof defineLootTable>[0]);
+          lootTables.add(table);
+          return table;
+        }
+        const definitions = args.map(arg => normalizeAI(lowerEntityActions(arg as Parameters<typeof lowerEntityActions>[0], c.id)));
         for (const definition of definitions) entities.add(definition);
         return declaration === "defineEntity" ? definitions[0] : definitions;
       }

@@ -1,3 +1,4 @@
+import type { Resource, BlockRef } from "./resource.mts";
 import type {
   BlockBreakEvent,
   BlockSnapshot,
@@ -31,13 +32,12 @@ export interface BlockModel {
   /** Shared Blockbench Bedrock geometry, with the base at y = 0. */
   readonly geometry: `models/${string}.geo.json`;
 }
-export type BedrockBlockMaterials = Readonly<Record<string, string | {
+export type BlockMaterials = Readonly<Record<string, string | {
   readonly texture?: `textures/${string}`;
   /** Texture key supplied by the base game rather than this project. */
   readonly textureKey?: string;
-  readonly renderMethod?: "opaque" | "alpha_test" | "blend";
+  readonly opacity?: "opaque" | "cutout" | "translucent";
 }>>;
-export type BedrockPlacement = readonly { readonly faces: readonly string[]; readonly blocks?: readonly string[] }[];
 export interface BlockVariant<S extends BlockStates = BlockStates> {
   readonly when: { readonly [K in keyof S]?: S[K][number] };
   readonly texture?: `textures/${string}`;
@@ -47,20 +47,19 @@ export interface BlockVariant<S extends BlockStates = BlockStates> {
   readonly collision?: BlockBox | false;
   readonly selection?: BlockBox;
   readonly redstone?: { readonly output: number };
-  /** Bedrock state-specific drops: suppress all drops or use the block's own table. */
-  readonly bedrockDrop?: "none" | "block";
-  /** Bedrock state-specific registered loot table. */
-  readonly bedrockLoot?: import("./loot.mts").LootTableDefinition;
-  /** Bedrock permutation rotation in degrees. */
-  readonly bedrockRotation?: readonly [number, number, number];
-  /** Bedrock geometry identifier for a state-specific native model. */
-  readonly bedrockGeometry?: `geometry.${string}`;
+  /** state-specific drops: suppress all drops or use the block's own table. */
+  readonly drop?: "none" | "block";
+  /** state-specific registered loot table. */
+  readonly loot?: import("./loot.mts").LootTableDefinition;
+  /** permutation rotation in degrees. */
+  readonly rotation?: readonly [number, number, number];
+  /** Named model for this state. */
+  readonly mesh?: string;
   readonly mapColor?: string;
   readonly lightDampening?: number;
   readonly destroyTime?: number;
   readonly explosionResistance?: number;
-  readonly bedrockMaterials?: BedrockBlockMaterials;
-  readonly bedrockPlacement?: BedrockPlacement;
+  readonly materials?: BlockMaterials;
 }
 export interface ContainerSlotChangeEvent {
   readonly block: BlockSnapshot;
@@ -71,35 +70,25 @@ export interface ContainerSlotChangeEvent {
 }
 /** A registered block and its matching inventory item. */
 export interface BlockProperties {
+  /** Tool category that mines this block at its effective speed. */
+  readonly preferredTool?: Exclude<import("./item.mts").ToolKind, "sword">;
   readonly wiki?: import("./wiki.mts").WikiNotes;
-  /** Bedrock map tint and light blocked by this block. */
+  /** map tint and light blocked by this block. */
   readonly mapColor?: string;
   readonly lightDampening?: number;
-  /** Bedrock material render mode for a uniform block texture. */
-  readonly renderMethod?: "opaque" | "alpha_test" | "blend";
+  /** material render mode for a uniform block texture. */
+  readonly opacity?: "opaque" | "cutout" | "translucent";
   readonly tags?: readonly string[];
-  /** Bedrock face materials. A string refers to another named material in the same map. */
-  readonly bedrockMaterials?: BedrockBlockMaterials;
-  /** Materials are supplied by all state variants instead of the base block. */
-  readonly bedrockVariantMaterialsOnly?: boolean;
-  /** Declare geometry only in permutations when the base has none. */
-  readonly bedrockVariantGeometryOnly?: boolean;
-  /** Explicitly emit the native full collision box instead of omitting it. */
-  readonly bedrockFullCollision?: boolean;
-  /** Existing Bedrock geometry identifier and native placement constraints. */
-  readonly bedrockGeometry?: `geometry.${string}`;
-  readonly bedrockPlacement?: BedrockPlacement;
-  /** Leave these components unspecified so Bedrock applies its native defaults. */
-  readonly bedrockDefaultExplosion?: boolean;
-  readonly bedrockDefaultLight?: boolean;
-  /** Placed features associated with this block, keyed by Java biome tag. */
-  readonly javaFeatures?: readonly { id: string; tag: string; step: "underground_ores" | "vegetal_decoration" }[];
+  /** face materials. A string refers to another named material in the same map. */
+  readonly materials?: BlockMaterials | "variants";
+  /** Named model in the resource pack. Use "variants" when states supply every model. */
+  readonly mesh?: string;
+  /** Crossed planes for flowers or rows for field crops. */
+  readonly plant?: "cross" | "crop";
   /** Fraction of horizontal velocity retained by the Java engine. */
   readonly friction?: number;
   readonly support?: {face:"up"|"side"; blocks?: readonly string[]; upper?: {when:Readonly<Record<string,string|boolean|number>>; block:string}};
   readonly flammability?: {spread:number; burn:number};
-  /** Use legacy Bedrock flammability field names when the content requires them. */
-  readonly bedrockFlammabilityStyle?: "legacy";
   readonly pistonReaction?: "block" | "destroy";
   readonly redstoneConductor?: boolean;
   readonly id: string;
@@ -160,11 +149,13 @@ export function defineBlock<
   const S extends BlockStates = BlockStates,
   D extends ScriptData = {},
 >(
-  definition: Omit<BlockProperties, "states" | "variants"> & {
+  definition: Omit<BlockProperties, "states" | "variants" | "support"> & {
     readonly id: Id;
+    /** The special value "self" allows this block to support another of its own kind. */
+    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks"> & { blocks?: readonly (string | BlockRef)[] };
     readonly states?: S;
     readonly variants?: readonly BlockVariant<NoInfer<S>>[];
   } & BlockScript<D>,
 ) {
-  return definition;
+  return definition as typeof definition & Resource<"block">;
 }

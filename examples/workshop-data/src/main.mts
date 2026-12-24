@@ -72,7 +72,7 @@ export const frostDummy = defineEntity({
   health: 40,
   size: { width: 0.8, height: 0.9 },
   damageResistance: { fire: 1, projectile: 0.5 },
-  java: { model: "pig" },
+  appearance: { model: "pig" },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
 });
 export default defineMod(({ firstSeen }) => {

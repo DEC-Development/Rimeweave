@@ -144,8 +144,8 @@ export function javaEntityModel(
   particles: ParticleAsset[] = [],
 ) {
   entity=prepareVisualEntity(c,entity);
-  if (entity.java?.model === "layer") {
-    const layer = entity.java.layer;
+  if (entity.appearance?.model === "layer") {
+    const layer = entity.appearance.layer;
     if (!layer || !/^(?:[A-Z][A-Z0-9_]*|invisible)$/.test(layer))
       throw Error("Invalid Minecraft model layer: " + entity.id);
     // Use the game's own geometry without casting a custom mob to a vanilla
@@ -190,7 +190,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
   }
 }` };
   }
-  if (entity.java?.model === "pig") {
+  if (entity.appearance?.model === "pig") {
     if (entity.client?.animations || entity.client?.animate || hasTypedVisuals(entity))
       throw Error("Shared animation and materials require the geometry renderer: " + entity.id);
     return undefined;

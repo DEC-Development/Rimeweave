@@ -30,7 +30,15 @@ export interface EntityDamageEvent {
   readonly amount: number;
   readonly cause: string;
 }
-export interface EntityDeathEvent { readonly entity: EntitySnapshot; readonly source?: EntitySnapshot; readonly cause: string; }
+export interface EntityDeathEvent {
+  readonly entity: EntitySnapshot;
+  readonly source?: EntitySnapshot;
+  readonly cause: string;
+  /** Snapshot for handlers that run after the dying entity is no longer accessible. */
+  readonly position?: import("./game.mts").Vector3;
+  readonly dimensionId?: DimensionId;
+  readonly tags?: readonly string[];
+}
 
 export interface GameEvents {
   "player.join": { readonly player: PlayerSnapshot };

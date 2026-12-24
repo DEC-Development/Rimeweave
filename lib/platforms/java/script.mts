@@ -24,7 +24,7 @@ export const combat=createCombat(${JSON.stringify(modId)});
 import {canonicalDimension} from ${path(gameTypesPath)};
 export {vec} from ${path(gameTypesPath)};
 const nativeWorld = ${global}.world;
-const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name));
+const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name),${JSON.stringify(modId)});
 function wrap(entity){return gameAccess.entity({id:entity.id,typeId:entity.typeId??'minecraft:player',name:entity.name});}
 export const world = {...nativeWorld, data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
   __enableGoalDispatch(enabled){nativeEvents.watch("__goal",enabled);},

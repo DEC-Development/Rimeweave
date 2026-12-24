@@ -30,27 +30,6 @@ export function bedrockEntities(
   for (const d of defs) {
     if (target === "netease" && (d.stateMachine || d.events || d.triggers))
       throw Error("NetEase entity state machines and triggers are not implemented");
-    if (d.bedrockExplosiveDevice) {
-      const device = d.bedrockExplosiveDevice;
-      files[`${target === "bedrock" ? c.id + "_BP" : "behavior_pack"}/entities/${d.id}.json`] = JSON.stringify({
-        format_version: "1.12.0",
-        "minecraft:entity": {
-          description: { identifier: c.id + ":" + d.id, is_spawnable: d.spawnable ?? false,
-            is_summonable: true, is_experimental: false },
-          component_groups: {},
-          components: {
-            "minecraft:type_family": { family: device.family },
-            "minecraft:collision_box": device.collision,
-            "minecraft:explode": { fuse_length: device.fuseSeconds, fuse_lit: true,
-              power: device.power, causes_fire: device.causesFire },
-            "minecraft:physics": {},
-            "minecraft:pushable": { is_pushable: device.pushable, is_pushable_by_piston: device.pushableByPiston },
-          },
-          events: {},
-        },
-      }, null, 2);
-      continue;
-    }
     const components: Record<string, unknown> = {
       "minecraft:health": { value: d.health, max: d.health },
       "minecraft:collision_box": { width: d.size.width, height: d.size.height },
@@ -62,6 +41,21 @@ export function bedrockEntities(
       name: d.bossBar.name,
       hud_range: d.bossBar.range ?? 32,
       should_darken_sky: d.bossBar.darkenSky ?? false,
+    };
+    if (d.fuse) {
+      const { explosion, ticks } = d.fuse;
+      components["minecraft:explode"] = {
+        fuse_lit: true, fuse_length: ticks / 20, power: explosion.power,
+        causes_fire: explosion.fire ?? false, breaks_blocks: explosion.breaksBlocks ?? true,
+        destroy_affected_by_griefing: explosion.mobGriefing ?? false,
+      };
+    }
+    if (d.equipment) components["minecraft:equipment"] = {
+      table: "loot_tables/rimeweave/" + d.equipment.table.id + ".json",
+      slot_drop_chance: Object.entries(d.equipment.drops).map(([slot, drop_chance]) => ({
+        slot: slot === "mainhand" || slot === "offhand" ? "slot.weapon." + slot : "slot.armor." + slot,
+        drop_chance,
+      })),
     };
     if(d.loot)components["minecraft:loot"]={table:"loot_tables/entities/"+d.id+".json"};
     if(d.rideable){components["minecraft:rideable"]={seat_count:1,family_types:["player"],interact_text:"action.interact.mount",seats:[{position:d.rideable.seat??[0,d.size.height*0.8,0]}]};if(d.rideable.control!==false)components["minecraft:input_ground_controlled"]={};}
@@ -78,8 +72,8 @@ export function bedrockEntities(
     if (d.attackDamage) components["minecraft:attack"] = { damage: d.attackDamage };
     if (d.movement !== undefined || d.stateMachine) components["minecraft:jump.static"] = {};
 
-    const damageTriggers=bedrockResistanceTriggers(d,c.id);
-    if(damageTriggers.length)components["minecraft:damage_sensor"]={triggers:damageTriggers};
+    const damageTriggers: unknown[] = bedrockResistanceTriggers(d,c.id);
+
     if (d.triggers?.interact)
       components["minecraft:interact"] = {
         interactions: [
@@ -91,6 +85,17 @@ export function bedrockEntities(
       };
     const groups: Record<string, Record<string, unknown>> = {};
     const events: Record<string, unknown> = {};
+    if (d.transform) {
+      const event = c.id + ":rw_transform";
+      const { on, into, delayTicks = 0 } = d.transform;
+      damageTriggers.unshift({
+        deals_damage: false,
+        on_damage: { event, target: "self", ...(on === "fatalDamage" && { filters: { test: "has_damage", value: "fatal" } }) },
+      });
+      groups[event] = { "minecraft:transformation": { into, delay: { value: delayTicks / 20 } } };
+      events[event] = { add: { component_groups: [event] } };
+    }
+    if (damageTriggers.length) components["minecraft:damage_sensor"] = { triggers: damageTriggers };
     const ai = createBedrockAI(c.id, d, target, groups, events);
     if (!d.stateMachine) ai.add(components, d.behaviors ?? []);
     const property = c.id + ":state";

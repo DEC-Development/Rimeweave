@@ -14,7 +14,7 @@ import { projectAssets } from "../../project/assets.mts";
 import type { Config } from "../../project/types.mts";
 
 export function spawnCategory(e: EntityPlan) {
-  const category = e.java?.spawn?.category ?? "creature";
+  const category = e.spawn?.category ?? "creature";
   if (!["monster", "creature", "water_creature", "ambient"].includes(category))
     throw Error("Invalid spawn category: " + e.id);
   return category.toUpperCase();
@@ -22,7 +22,7 @@ export function spawnCategory(e: EntityPlan) {
 
 // Enforce terrain constraints for natural spawning, without rejecting command summons.
 function spawnRules(e: EntityPlan) {
-  const spawn = e.java?.spawn;
+  const spawn = e.spawn;
   if (!spawn) return "";
   const clauses = spawn.groups.map(group => {
     const {tag, light, height, min, max, weight} = group;
@@ -74,7 +74,7 @@ function spawnRules(e: EntityPlan) {
 
 // Java persists base attributes in entity NBT. Loading restores the original roll.
 function spawnAttributes(entity: EntityPlan) {
-  const ranges = entity.java?.spawnRanges;
+  const ranges = entity.spawnRanges;
   if (!ranges) return "";
   const fields = { health: "MAX_HEALTH", movement: "MOVEMENT_SPEED", attackDamage: "ATTACK_DAMAGE" };
   return (Object.keys(fields) as Array<keyof typeof fields>).map(key => {
@@ -92,12 +92,12 @@ function spawnAttributes(entity: EntityPlan) {
 }
 
 
-function nativeLifeCycle(entity: EntityPlan) {
-  const combat=javaCombat(entity);
-  const xp = entity.java?.experience;
+function nativeLifeCycle(entity: EntityPlan, namespace: string) {
+  const combat=javaCombat(entity, namespace);
+  const xp = entity.experience;
   if (xp && (!xp.every(Number.isSafeInteger) || xp[0] < 0 || xp[1] < xp[0] || xp[1] > 1000000))
     throw Error("Invalid experience range: " + entity.id);
-  const fuse = entity.java?.fuse;
+  const fuse = entity.fuse;
   if (fuse && (!Number.isSafeInteger(fuse.ticks) || fuse.ticks < 0))
     throw Error("Invalid fuse: " + entity.id);
   return {
@@ -110,7 +110,7 @@ function nativeLifeCycle(entity: EntityPlan) {
 
 /** Reuse the common entity texture when using a native Java renderer. */
 export function javaEntityTexture(c: Config, entity: EntityPlan) {
-  if (entity.java?.texture) return entity.java.texture;
+  if (entity.appearance?.texture) return entity.appearance.texture;
   const assets = projectAssets(c),
     texture = entity.client?.texture;
   if (assets && !assets.legacy && texture) {
@@ -143,11 +143,9 @@ export function javaEntitySource(
 ) {
   const states = effectiveStates(e),
     machine = e.stateMachine;
-  const life = nativeLifeCycle(e);
+  const life = nativeLifeCycle(e, namespace);
   const initial = machine?.initial;
-  const choices=e.java?.randomInitialStates;
-  if(choices?.some(name=>!machine?.states[name]))throw Error("Invalid starting state "+e.id);
-  const start=choices?.length?`java.util.List.of(${choices.map(name=>JSON.stringify(name)).join(",")}).get(random.nextInt(${choices.length}))`:JSON.stringify(initial);
+  const start = JSON.stringify(initial);
   const custom=[...e.behaviors??[],...states.flatMap(state=>state.behaviors)].some(goal=>goal.kind==="custom");
   const eventsClass = `rimeweave.mod_${namespace}.EntityEvents`;
   const timeline=states.map(state=>({name:state.name,cues:nativeAnimationCues(machine?.states[state.name])})).filter(state=>state.cues.length);
@@ -189,15 +187,6 @@ export function javaEntitySource(
   @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}`:"";
   const viewer = javaViewerVisuals(e.client?.properties ?? [], clazz);
   const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);"+viewer.defaults:"";
-  const phases=e.java?.randomPhases;
-  let totalWeight=0;
-  const randomPhaseCases=phases?.map(phase=>{
-    if(!machine?.states[phase.state]||!Number.isSafeInteger(phase.weight)||phase.weight<1)
-      throw Error("Invalid random phase: "+e.id);
-    totalWeight+=phase.weight;
-    return `if(roll<${totalWeight}){rimeweaveSetState("${phase.state}");return;}`;
-  }).join("");
-  if(totalWeight>2147483647)throw Error("Random phase weights overflow: "+e.id);
   const stateCode = machine
     ? `
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
@@ -205,7 +194,6 @@ export function javaEntitySource(
   ${trackFields}
   ${targetData}
   private int rimeweaveTimer;
-  ${phases?.length ? `private void rimeweaveRandomPhase(){int roll=random.nextInt(${totalWeight});${randomPhaseCases}}` : ""}
   ${timelineSource}
   @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(RW_STATE,"${initial}");builder.define(RW_STATE_START,0L);${targetDefault}${trackDefaults}}
   public String rimeweaveState(){return entityData.get(RW_STATE);}
@@ -224,7 +212,7 @@ export function javaEntitySource(
   @Override public void tick(){super.tick();${life.tick}${e.bossBar ? "updateBossBar();" : ""}${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
     ${states
       .filter((s) => s.after)
-      .map((s) => `case "${s.name}" -> ${phases?.length ? "rimeweaveRandomPhase()" : `rimeweaveEvent("${namespace}:${s.after!.event}")`};`)
+      .map((s) => `case "${s.name}" -> rimeweaveEvent("${namespace}:${s.after!.event}");`)
       .join("")}
     default -> {}
   }}}

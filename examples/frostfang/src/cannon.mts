@@ -15,7 +15,7 @@ const muzzleSpeed = 2.6; // 格 / tick
 const gravity = vec.of(0, -0.035, 0);
 const maxFlightTicks = 40;
 const blastRadius = 4;
-const explosion = { bedrock: "random.explode", java: "minecraft:entity.generic.explode" };
+const explosion = "minecraft:entity.generic.explode";
 
 // 由模型换算，16 像素对应一格。
 const gunHeight = 28 / 16;

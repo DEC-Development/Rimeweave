@@ -1,3 +1,4 @@
+import type { Resource, ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
 import type { BlockSnapshot, PlayerSnapshot, EventListener, CancelableEvent } from "./events.mts";
 import type { EffectDefinition } from "./effects.mts";
 import type {
@@ -40,10 +41,8 @@ export interface ItemEquipmentEvent extends ItemUseEvent {
 /** Native use timing, measured in game ticks. An unspecified duration is instant, or 32 ticks for food. */
 export interface ItemUseDefinition {
   readonly durationTicks?: number;
-  /** Override only Bedrock's native use duration, in ticks. */
-  readonly bedrockDurationTicks?: number;
   readonly animation?: ItemUseAnimation;
-  /** Bedrock movement multiplier; "default" leaves the native value unspecified. */
+  /** Movement multiplier; "default" leaves the native value unspecified. */
   readonly movementModifier?: number | "default";
 }
 
@@ -95,6 +94,9 @@ export interface ToolDefinition {
   readonly unbreakable?: boolean;
   readonly tier?: ToolTier;
   readonly miningSpeed?: number;
+  /** Override mining speed for exceptional blocks. */
+  readonly effectiveAgainst?: Readonly<Record<ItemId, number>>;
+  readonly useEfficiency?: boolean;
   readonly enchantability?: number;
 }
 /** Base melee damage in health points, including the player's base attack. */
@@ -107,15 +109,10 @@ export interface ItemWearDefinition {
   readonly onMine?: number;
 }
 /** Material repair at an anvil (one ingredient restores a quarter of max durability). */
-export interface ItemRepairDefinition {
-  readonly items: readonly ItemId[];
-  /** Per-material repair rates on Bedrock, expressed as a fraction of maximum durability. */
-  readonly rates?: readonly { readonly items: readonly ItemId[]; readonly fraction: number }[];
-}
-/** Bedrock mining filters in their original order; tags use Bedrock's query syntax. */
-export interface BedrockDiggingDefinition {
-  readonly useEfficiency: boolean;
-  readonly speeds: readonly { readonly block: string | { readonly tags: string }; readonly speed: number }[];
+export interface ItemRepairDefinition<Material = ItemId> {
+  readonly items: readonly Material[];
+  /** Per-material repair rates, expressed as a fraction of maximum durability. */
+  readonly rates?: readonly { readonly items: readonly Material[]; readonly fraction: number }[];
 }
 export type DurabilityCause = "attack" | "mine" | "shoot" | "script" | "repair";
 export interface ItemDurabilityEvent extends ItemUseEvent {
@@ -197,23 +194,18 @@ export interface ProjectileDefinition extends ProjectileCallbacks {
   readonly inertia?: number;
   readonly liquidInertia?: number;
   readonly lifetimeTicks?: number;
-  /** Java defaults to a single fixed damage value unless this upper bound is supplied. */
-  readonly java?: {
-    readonly damageMax?: number;
-    /** Apply even for zero damage. Durations are ticks for easy, normal and hard. */
-    readonly hitEffect?: {
-      readonly id: string;
-      readonly duration: readonly [number, number, number];
-      readonly amplifier: number;
-    };
-    readonly impactExperience?: readonly [number, number];
-    readonly igniteBlocks?: boolean;
-    readonly respectMobGriefing?: boolean;
-    readonly onImpact?: ExplosionProfile;
-    readonly onExpiry?: ExplosionProfile;
+  readonly damageMax?: number;
+  /** Apply even for zero damage. Durations are ticks for easy, normal and hard. */
+  readonly hitEffect?: {
+    readonly id: string;
+    readonly duration: readonly [number, number, number];
+    readonly amplifier: number;
   };
-  /** When the supplied Bedrock entity handles its own impacts, avoid running them twice. */
-  readonly bedrock?: { readonly nativeImpact?: boolean };
+  readonly impactExperience?: readonly [number, number];
+  readonly igniteBlocks?: boolean;
+  readonly respectMobGriefing?: boolean;
+  readonly impactExplosion?: ExplosionProfile;
+  readonly expiryExplosion?: ExplosionProfile;
   /** Ignites a successfully hit entity for this many game ticks. */
   readonly igniteTicks?: number;
   /** Increase damage during flight at a fixed tick interval, up to the given number of stages. */
@@ -226,7 +218,7 @@ export interface ProjectileDefinition extends ProjectileCallbacks {
 export function defineProjectile<const Id extends string>(
   definition: ProjectileDefinition & { readonly id: Id },
 ) {
-  return definition;
+  return definition as typeof definition & Resource<"projectile">;
 }
 
 export interface ItemEvents {
@@ -259,8 +251,6 @@ export interface ItemProperties {
   /** Explicit Bedrock enchantment category and enchantability. */
   readonly enchantable?: { readonly slot: string; readonly value: number };
   readonly fuelTicks?: number;
-  /** Exact destroy speeds for individual blocks, before tier defaults. */
-  readonly destroySpeeds?: Readonly<Record<string,number>>;
   readonly compostChance?: number;
   readonly cooldownCategory?: string;
   readonly id: string;
@@ -276,16 +266,8 @@ export interface ItemProperties {
   /** Native Bedrock entity placement; other platforms can use onUseOnBlock. */
   readonly entityPlacer?: { readonly entity: ItemId; readonly useOn?: readonly ItemId[]; readonly dispenseOn?: readonly ItemId[] };
   readonly durability?: number;
-  /** Bedrock durability damage chance range, in percent. */
+  /** Durability damage chance range, in percent. */
   readonly durabilityDamageChance?: { readonly min: number; readonly max: number } | "default";
-  /** Native Bedrock combat and mining values when they differ from shared tool defaults. */
-  readonly bedrockDamage?: number;
-  /** Preserve the legacy Bedrock item component; support depends on the target game version. */
-  readonly legacyBedrockKnockbackResistance?: number;
-  readonly bedrockMiningSpeed?: number;
-  readonly bedrockDigging?: BedrockDiggingDefinition;
-  /** Set false when native Bedrock components are explicitly declared instead of tier defaults. */
-  readonly bedrockToolDefaults?: boolean;
   readonly canDestroyInCreative?: boolean;
   readonly tool?: ToolDefinition;
   readonly weapon?: WeaponDefinition;
@@ -327,7 +309,13 @@ export type ItemScript<D extends ScriptData> = {
 };
 export type ItemDefinition<D extends ScriptData = {}> = ItemProperties & ItemScript<D>;
 export function defineItem<const Id extends string, D extends ScriptData = {}>(
-  definition: ItemDefinition<D> & { readonly id: Id },
+  definition: Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair"> & {
+    readonly id: Id;
+    readonly repair?: ItemRepairDefinition<ItemId | ItemRef>;
+    readonly blockPlacer?: BlockRef | ItemId;
+    readonly entityPlacer?: Omit<NonNullable<ItemProperties["entityPlacer"]>, "entity"> & { readonly entity: EntityRef | ItemId };
+    readonly projectile?: ProjectileRef;
+  },
 ) {
-  return definition;
+  return definition as typeof definition & Resource<"item">;
 }

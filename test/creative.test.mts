@@ -81,7 +81,7 @@ test("Bedrock use movement multiplier is declared per item", () => {
   bedrockContent(runtime, validateContent(runtime, {
     items: [{ ...item("food"), use: { durationTicks: 32, animation: "eat", movementModifier: 0.4 } },
       { ...item("default"), use: { durationTicks: 32, animation: "eat" } },
-      { ...item("instant"), use: { bedrockDurationTicks: 200, movementModifier: 0.7 } }],
+      { ...item("instant"), use: { durationTicks: 200, movementModifier: 0.7 } }],
     blocks: [],
   }), files);
   const modifier = (id: string) => JSON.parse(String(files[`winter_catalog_BP/items/${id}.json`]))["minecraft:item"].components["minecraft:use_modifiers"];
@@ -150,13 +150,13 @@ test("Bedrock block declarations preserve plant placement, geometry and defaults
   const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
   bedrockContent(runtime, validateContent(runtime, {
     items: [], blocks: [{ id: "plant", texture: "textures/item/orb", mapColor: "#123456", lightDampening: 0,
-      renderMethod: "alpha_test", tags: ["plant"], redstoneConductor: false, pistonReaction: "destroy", friction: 0.45,
-      bedrockGeometry: "geometry.plant", bedrockPlacement: [{ faces: ["up"], blocks: ["dirt"] }],
-      bedrockDefaultExplosion: true, bedrockDefaultLight: true }],
+      opacity: "cutout", tags: ["plant"], redstoneConductor: false, pistonReaction: "destroy", friction: 0.45,
+      mesh: "plant", support: { face: "up", blocks: ["minecraft:dirt"] },
+      }],
   }), files);
   const components = JSON.parse(String(files["winter_catalog_BP/blocks/plant.json"]))["minecraft:block"].components;
   assert.equal(components["minecraft:geometry"], "geometry.plant");
-  assert.deepEqual(components["minecraft:placement_filter"], { conditions: [{ allowed_faces: ["up"], block_filter: ["dirt"] }] });
+  assert.deepEqual(components["minecraft:placement_filter"], { conditions: [{ allowed_faces: ["up"], block_filter: ["minecraft:dirt"] }] });
   assert.equal(components["minecraft:destructible_by_explosion"], undefined);
   assert.equal(components["minecraft:light_emission"], undefined);
   assert.deepEqual(components["minecraft:movable"], { movement_type: "popped" });
@@ -171,8 +171,8 @@ test("Bedrock face materials keep named references and base-game texture keys", 
   const files: Files = {};
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
   bedrockContent(runtime, validateContent(runtime, {
-    items: [], blocks: [{ id: "faced", texture: "textures/item/orb", bedrockMaterials: {
-      north: "sides", sides: { texture: "textures/item/orb", renderMethod: "alpha_test" },
+    items: [], blocks: [{ id: "faced", texture: "textures/item/orb", materials: {
+      north: "sides", sides: { texture: "textures/item/orb", opacity: "cutout" },
       down: { textureKey: "end_stone" },
     } }],
   }), files);
@@ -189,11 +189,11 @@ test("Bedrock crop stages retain transparent textures and state-specific drops",
   const files: Files = {};
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
   bedrockContent(runtime, validateContent(runtime, {
-    items: [], blocks: [{ id: "crop", texture: "textures/item/orb", renderMethod: "alpha_test",
+    items: [], blocks: [{ id: "crop", texture: "textures/item/orb", opacity: "cutout",
       states: { age: [0, 1, 2] }, variants: [
-        { when: { age: 0 }, texture: "textures/item/orb", bedrockDrop: "none" },
-        { when: { age: 1 }, texture: "textures/item/orb", bedrockDrop: "block" },
-        { when: { age: 2 }, texture: "textures/item/orb", bedrockLoot: { id: "crop_mature", pools: [] } },
+        { when: { age: 0 }, texture: "textures/item/orb", drop: "none" },
+        { when: { age: 1 }, texture: "textures/item/orb", drop: "block" },
+        { when: { age: 2 }, texture: "textures/item/orb", loot: { id: "crop_mature", pools: [] } },
       ] }],
   }), files);
   const block = JSON.parse(String(files["winter_catalog_BP/blocks/crop.json"]))["minecraft:block"];
@@ -209,7 +209,7 @@ test("Bedrock block variants emit their declared orientation", () => {
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
   bedrockContent(runtime, validateContent(runtime, {
     items: [], blocks: [{ id: "rotated", texture: "textures/item/orb", states: { facing: ["up", "side"] },
-      variants: [{ when: { facing: "side" }, bedrockRotation: [90, 90, 0] }] }],
+      variants: [{ when: { facing: "side" }, rotation: [90, 90, 0] }] }],
   }), files);
   const block = JSON.parse(String(files["winter_catalog_BP/blocks/rotated.json"]))["minecraft:block"];
   assert.deepEqual(block.permutations[0].components["minecraft:transformation"], { rotation: [90, 90, 0] });
@@ -218,12 +218,12 @@ test("Bedrock block variants emit their declared orientation", () => {
 test("Bedrock separate material and rotation permutations cover all states", () => {
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
   const block = { id: "fence", texture: "textures/item/orb" as const,
-    bedrockVariantMaterialsOnly: true, bedrockVariantGeometryOnly: true,
+    materials: "variants" as const, mesh: "variants" as const,
     states: { part: [0, 1], facing: ["north", "south"] },
     variants: [
-      { when: { part: 0 }, texture: "textures/item/orb" as const, bedrockGeometry: "geometry.fence" as const },
-      { when: { part: 1 }, texture: "textures/item/orb" as const, bedrockGeometry: "geometry.fence" as const },
-      { when: { facing: "south" }, bedrockRotation: [0, 180, 0] as const },
+      { when: { part: 0 }, texture: "textures/item/orb" as const, mesh: "fence" as const },
+      { when: { part: 1 }, texture: "textures/item/orb" as const, mesh: "fence" as const },
+      { when: { facing: "south" }, rotation: [0, 180, 0] as const },
     ],
   };
   const files: Files = {};
@@ -239,13 +239,11 @@ test("Bedrock separate material and rotation permutations cover all states", () 
 
 test("Bedrock blocks may explicitly declare the native full collision box", () => {
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
-  const block = { id: "trellis", texture: "textures/item/orb" as const, bedrockFullCollision: true };
+  const block = { id: "trellis", texture: "textures/item/orb" as const, collision: { from: [0, 0, 0], to: [16, 16, 16] } as const };
   const files: Files = {};
   bedrockContent(runtime, validateContent(runtime, { items: [], blocks: [block] }), files);
   const result = JSON.parse(String(files["winter_catalog_BP/blocks/trellis.json"]))["minecraft:block"];
   assert.equal(result.components["minecraft:collision_box"], true);
-  assert.throws(() => validateContent(runtime, { items: [], blocks: [{ ...block, collision: false }] }),
-    /full collision cannot override/);
 });
 
 test("Bedrock scheduled ticks retain a declared random interval", () => {
@@ -265,7 +263,7 @@ test("Bedrock tick ranges apply only to the matching block state", () => {
   bedrockContent(runtime, validateContent(runtime, {
     items: [], blocks: [{ id: "altar", texture: "textures/item/orb", states: { state: ["empty", "active"] },
       tickInterval: 20, tickRanges: [{ when: { state: "empty" }, range: [20, 40] }], events: { onTick() {} },
-      bedrockVariantMaterialsOnly: true, variants: [
+      materials: "variants" as const, variants: [
         { when: { state: "empty" }, texture: "textures/item/orb", mapColor: "#112233", lightDampening: 15, destroyTime: 2, explosionResistance: 4 },
         { when: { state: "active" }, texture: "textures/item/orb" },
       ] }],

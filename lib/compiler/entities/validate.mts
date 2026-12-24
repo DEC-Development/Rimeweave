@@ -58,15 +58,15 @@ export function effectiveStates(entity: EntityPlan) {
 }
 
 export function validateEntityStateMachine(entity: EntityPlan) {
-  if (entity.bedrockExplosiveDevice) {
-    const d = entity.bedrockExplosiveDevice;
-    if (!Array.isArray(d.family) || !d.family.length || d.family.some(name => !/^[a-z0-9_]+$/.test(name)) ||
-        !d.collision || !nonnegative(d.collision.width) || !nonnegative(d.collision.height) ||
-        !nonnegative(d.fuseSeconds) || !nonnegative(d.power) || typeof d.causesFire !== "boolean" ||
-        typeof d.pushable !== "boolean" || typeof d.pushableByPiston !== "boolean" ||
-        entity.stateMachine || entity.controller || entity.events || entity.triggers || entity.parallelActions || entity.client || entity.behaviors?.length)
-      throw Error("Invalid Bedrock explosive device: " + entity.id);
+  if (entity.transform) {
+    const { on, into, delayTicks = 0 } = entity.transform;
+    if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(into) || !["hurt", "fatalDamage"].includes(on) ||
+        !Number.isSafeInteger(delayTicks) || delayTicks < 0 || (on === "hurt" && delayTicks > 0))
+      throw Error("Invalid entity transformation: " + entity.id);
   }
+  if (entity.fuse && (!Number.isSafeInteger(entity.fuse.ticks) || entity.fuse.ticks < 0 ||
+      !nonnegative(entity.fuse.explosion?.power) || entity.fuse.explosion.power > 128))
+    throw Error("Invalid entity fuse: " + entity.id);
   if(entity.rideable){const seat=entity.rideable.seat;if(seat&&(seat.length!==3||seat.some(value=>!Number.isFinite(value)||Math.abs(value)>16)))throw Error("Invalid entity seat: "+entity.id);if(entity.rideable.control!==false&&((entity.navigation??"walk")!=="walk"||!entity.movement))throw Error("Controlled riding requires walking navigation and movement: "+entity.id);}
   for(const [cause,value] of Object.entries(entity.damageResistance??{}))if(!Object.hasOwn(nativeDamageCauses,cause)||typeof value!=="number"||!Number.isFinite(value)||value< -1||value>1)throw Error("Invalid native damage resistance: "+entity.id);
   if (entity.attackDamage !== undefined && !nonnegative(entity.attackDamage))

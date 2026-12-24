@@ -2,6 +2,8 @@
 
 战利品表通过 `defineLootTable` 注册，构建器自动发现入口模块中的声明。实体和方块可直接引用注册对象，四端均使用游戏的原生战利品引擎进行抽取。
 
+玩家可以通过 `player.giveLoot("gems")` 抽取下方注册的表。参数与 `defineLootTable` 的 `id` 相同，资源路径由框架生成。
+
 ```ts
 import { defineLootTable } from "@dec-development/rimeweave/loot";
 import { defineEntity } from "@dec-development/rimeweave/entity";

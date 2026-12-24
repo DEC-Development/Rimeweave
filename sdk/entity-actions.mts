@@ -1,3 +1,5 @@
+import type { EntityRef } from "./resource.mts";
+import type { EntityBehavior } from "./entity-ai.mts";
 import { motion as animation } from "./motion.mts";
 import type { EntityProperties } from "./entity.mts";
 import type { EntityPlan, EntityEvent, EntityState } from "./entity-plan.mts";
@@ -33,9 +35,16 @@ type Decision<Name extends string> = (
 ) => Name | undefined | void;
 
 /** A reusable native action. Its clock advances independently of rendering. */
+type Ranged = Extract<EntityBehavior, { kind: "rangedAttack" }>;
+type Goal = Exclude<EntityBehavior, Ranged> | (Omit<Ranged, "projectile"> & { projectile: Ranged["projectile"] | EntityRef });
+type Properties = Omit<EntityProperties, "transform" | "behaviors"> & {
+  behaviors?: Goal[];
+  transform?: Omit<NonNullable<EntityProperties["transform"]>, "into"> & { into: string | EntityRef };
+};
+
 export interface EntityAction<Name extends string = string>
   extends
-    Pick<EntityState, "movement" | "behaviors">,
+    Pick<Properties, "movement" | "behaviors">,
     Pick<AnimationPose, "blendTicks" | "effects" | "attachments"> {
   /** The main channel owns movement and goals. Other channels can run concurrently. */
   channel?: string;
@@ -74,7 +83,7 @@ export interface ActionModel extends Omit<EntityClientDefinition, "controller" |
   ik?: readonly import("./kinematics.mts").JointChain[];
 }
 
-export type ActionEntity<Name extends string> = EntityProperties & {
+export type ActionEntity<Name extends string> = Properties & {
   actions: Record<Name, EntityAction<NoInfer<Name> | "idle">>;
   on?: {
     /** Runs on the attacker after a successful native melee hit. */
@@ -125,7 +134,16 @@ function locomotion({ idle, walk, blendTicks }: Locomotion): AnimationController
 }
 
 /** The same lowering runs during static discovery and registration in the game. */
-export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): EntityPlan {
+export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, namespace = "preview"): EntityPlan {
+  function goals(list?: Goal[]): EntityBehavior[] | undefined {
+    return list?.map(goal => goal.kind === "rangedAttack"
+      ? { ...goal, projectile: typeof goal.projectile === "string" ? goal.projectile : `${namespace}:${goal.projectile.id}` as const }
+      : goal);
+  }
+  function properties({ behaviors, transform, ...rest }: Properties): EntityProperties {
+    return { ...rest, ...(behaviors && { behaviors: goals(behaviors) }),
+      ...(transform && { transform: { ...transform, into: typeof transform.into === "string" ? transform.into : namespace + ":" + transform.into.id } }) };
+  }
   if (
     ["stateMachine", "events", "triggers", "controller"].some((key) => key in input) ||
     (input.client && ("controller" in input.client || "animate" in input.client))
@@ -135,7 +153,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
     const { on, ...base } = input as SimpleEntity;
     if (base.client && "locomotion" in base.client)
       throw Error("Locomotion requires actions: " + input.id);
-    const result: EntityPlan = base;
+    const result: EntityPlan = properties(base);
     for (const [key, fn] of Object.entries(on ?? {})) {
       if (typeof fn !== "function") throw Error("Expected a script callback: " + key);
       if (key === "hurt" || key === "interact") {
@@ -225,7 +243,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
       fn && ((self: Entity) => fn(actor(self)));
     const state: EntityState = {
       movement,
-      behaviors,
+      behaviors: goals(behaviors),
       run: run && ((self: Entity & TickScope) => run(self as ActionActor & TickScope)),
       onEnter: wrap(onEnter),
       onExit: wrap(onExit),
@@ -313,7 +331,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>): 
   if (typeof hit === "string") known(hit);
   const tick = on?.tick;
   const result: EntityPlan = {
-    ...base,
+    ...properties(base),
     ...(hit !== undefined && { onMeleeHit(entity: Entity) {
       decide(entity, typeof hit === "function" ? hit : () => hit);
     }}),

@@ -42,13 +42,13 @@ system.runInterval(() => {
         world.spawnParticle(effects[kind].id, { ...at, dimension: dimension.id });
         if (kind === "impact")
           dimension.playSound(
-            { bedrock: "random.explode", java: "minecraft:entity.generic.explode" },
+            "minecraft:entity.generic.explode",
             at,
             { volume: 0.8, pitch: 0.77 },
           );
         if (kind === "parry")
           dimension.playSound(
-            { bedrock: "random.anvil_land", java: "minecraft:block.anvil.land" },
+            "minecraft:block.anvil.land",
             at,
             { volume: 0.8, pitch: 1.35 },
           );

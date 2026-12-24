@@ -1,3 +1,4 @@
+import type { ItemRef, BlockRef, EntityRef } from "./resource.mts";
 import type { Entity, EntityLocation } from "./runtime.d.mts";
 
 export interface Vector3 {
@@ -37,7 +38,7 @@ export interface DataStore {
 }
 
 export interface EntityQuery {
-  typeId?: string;
+  typeId?: string | EntityRef;
   location?: Vector3;
   radius?: number;
   exclude?: readonly Entity[];
@@ -63,7 +64,7 @@ export interface BlockEntityAccess {
   readonly inventory?: Inventory;
 }
 
-export type Sound = string | { readonly java: string; readonly bedrock: string };
+export type Sound = string;
 export interface SoundOptions {
   /** Linear volume multiplier. */
   readonly volume?: number;
@@ -75,7 +76,7 @@ export interface Dimension {
   readonly id: DimensionId;
   getEntities(query?: EntityQuery): Entity[];
   /** Supplying an owner attributes projectile impacts to the shooter. */
-  spawnEntity(typeId: string, position: Vector3, owner?: Pick<Entity,"id">): Entity;
+  spawnEntity(type: EntityRef | string, position: Vector3, owner?: Pick<Entity,"id">): Entity;
   /** Ticks since sunrise, in the interval [0, 24000). */
   getTimeOfDay?(): number;
   /** Whether precipitation reaches this position. */
@@ -89,7 +90,7 @@ export interface Dimension {
   getInventory(position: Vector3): Inventory | undefined;
   getBlockEntity(position: Vector3): BlockEntityAccess | undefined;
   getRedstonePower(position: Vector3): number;
-  setBlock(position: Vector3, typeId: string, states?: Readonly<Record<string,string|number|boolean>>): void;
+  setBlock(position: Vector3, block: BlockRef | string, states?: Readonly<Record<string,string|number|boolean>>): void;
   raycastBlock(origin: Vector3, direction: Vector3, distance: number): BlockRaycastHit | undefined;
   raycastEntities(origin: Vector3, direction: Vector3, distance: number): EntityRaycastHit[];
 }
@@ -98,23 +99,24 @@ export type DamageCause = "generic" | "melee" | "projectile" | "magic" | "fire" 
 export interface DamageOptions { source?: Entity; cause?: DamageCause; damageType?: string; }
 export interface EffectOptions { duration: number; amplifier?: number; showParticles?: boolean; }
 export interface InventoryStack { readonly typeId: string; readonly count: number; }
+export type StackInput = InventoryStack | { readonly item: ItemRef; readonly count: number };
 export interface InventoryItemSnapshot extends InventoryStack { readonly durability?: import("./item.mts").ItemDurability; }
 export interface SlotExchange {
   readonly slot: number;
-  readonly consume: string;
+  readonly consume: ItemRef | string;
   readonly count?: number;
   /** A result replaces the consumed stack only when the slot is fully consumed. */
-  readonly result?: InventoryStack;
+  readonly result?: StackInput;
 }
 export interface Inventory {
   readonly size: number;
   get(slot: number): InventoryItemSnapshot | undefined;
-  set(slot: number, stack?: InventoryStack): void;
+  set(slot: number, stack?: StackInput): void;
   /** Returns the amount that could not fit. */
-  add(stack: InventoryStack | string, count?: number): number;
-  has(typeId: string, count?: number): boolean;
+  add(stack: StackInput | ItemRef | string, count?: number): number;
+  has(item: ItemRef | string, count?: number): boolean;
   /** Removes the full amount or leaves all slots unchanged. */
-  take(typeId: string, count?: number): boolean;
+  take(item: ItemRef | string, count?: number): boolean;
   /** Validate every input before applying a recipe. A mismatch leaves the inventory intact. */
   exchange(changes: readonly SlotExchange[]): boolean;
   /** Moves the actual native stack, preserving its data, and returns the number moved. */
@@ -148,6 +150,11 @@ export interface EntityAccess {
   readonly eyePosition: Vector3;
   readonly viewDirection: Vector3;
   readonly isAlive: boolean;
+  /** Current AI attack target, if any. */
+  readonly attackTarget?: Entity;
+  equip(slot: import("./player.mts").PlayerEquipmentSlot, stack: StackInput): boolean;
+  explode(profile: import("./item.mts").ExplosionProfile): void;
+  readonly isHostile: boolean;
   setState(state:string):void;
   readonly passengers: readonly Entity[];
   readonly vehicle: Entity|undefined;

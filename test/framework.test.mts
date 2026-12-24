@@ -13,14 +13,14 @@ test("dialects, escaped messages, independent tag namespaces and grouped interva
   const ir = defineMod(({ every }) => {
     every(5, (p) => p.message('a"b'));
     every(5, (p) =>
-      p.whenTagged("seen", (x) => x.run({ java: "say java", bedrock: "say bedrock" }), false),
+      p.whenTagged("seen", (x) => x.run("say seen"), false),
     );
   });
   for (const java of [true, false]) {
     const { files, timers } = lower("test", ir, java ? "fabric" : "bedrock");
     assert.equal(timers.length, 1);
     assert.match(files["every_5.mcfunction"], /tag=!test.user.seen/);
-    assert.equal(files["condition_0.mcfunction"].trim(), java ? "say java" : "say bedrock");
+    assert.equal(files["condition_0.mcfunction"].trim(), "say seen");
     const json = JSON.parse(files["every_5.mcfunction"].split("\n")[0].slice("tellraw @s ".length));
     assert.equal((java ? json : json.rawtext[0]).text, 'a"b');
   }

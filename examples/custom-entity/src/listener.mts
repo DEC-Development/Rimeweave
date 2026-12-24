@@ -5,7 +5,7 @@ export const listener = defineEntity({
   id: "listener",
   health: 30,
   size: { width: 0.8, height: 0.9 },
-  java: { model: "pig" },
+  appearance: { model: "pig" },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
   on: {
     interact(entity) {

@@ -38,8 +38,8 @@ export function registerEntityDefinitions(definitions) {
     registered.set(definition.id,definition);
   }
 }
-export function defineEntity(definition) { const result=lowerEntityActions(definition); registerEntityDefinitions([result]); return result; }
-export function defineEntities(...definitions) { const results=definitions.map(lowerEntityActions); registerEntityDefinitions(results); return results; }`,
+export function defineEntity(definition) { const result=lowerEntityActions(definition,${JSON.stringify(c.id)}); registerEntityDefinitions([result]); return result; }
+export function defineEntities(...definitions) { const results=definitions.map(d=>lowerEntityActions(d,${JSON.stringify(c.id)})); registerEntityDefinitions(results); return results; }`,
             resolveDir: c.root,
             loader: "js",
           }));

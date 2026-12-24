@@ -1,7 +1,7 @@
 import { defineEntity, ai } from "@dec-development/rimeweave/entity";
 
 const appearance = {
-  java: { model: "pig" as const },
+  appearance: { model: "pig" as const },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
 };
 

@@ -98,6 +98,10 @@ export function toolProfile(item: ItemPlan) {
     level: material.level,
     durability: item.durability ?? material.durability,
     miningSpeed: item.tool?.miningSpeed ?? material.speed,
+    effectiveAgainst: {
+      ...(kind === "sword" ? { "minecraft:cobweb": 15, "minecraft:bamboo": 10 } : {}),
+      ...item.tool?.effectiveAgainst,
+    } as Record<string, number>,
     attackDamage: item.weapon?.attackDamage ?? behavior.baseDamage + material.bonus,
     attackSpeed: behavior.attackSpeed,
     enchantability: item.tool?.enchantability ?? material.enchantability,

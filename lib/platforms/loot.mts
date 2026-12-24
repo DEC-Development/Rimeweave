@@ -51,15 +51,15 @@ export function lootResources(
         ...("item" in entry
           ? {
               type: type("item"),
-              name: entry.item,
+              name: typeof entry.item === "string" ? entry.item : c.id + ":" + entry.item.id,
               ...(functions.length ? { functions } : {}),
             }
           : "table" in entry
             ? {
                 type: type("loot_table"),
                 ...(java
-                  ? { value: `${c.id}:rimeweave/${entry.table}` }
-                  : { name: `loot_tables/rimeweave/${entry.table}.json` }),
+                  ? { value: `${c.id}:rimeweave/${entry.table.id}` }
+                  : { name: `loot_tables/rimeweave/${entry.table.id}.json` }),
               }
             : { type: type("empty") }),
         weight: entry.weight ?? 1,

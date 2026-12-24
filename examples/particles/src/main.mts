@@ -19,7 +19,7 @@ events.system.tick.subscribe(({ tick }) => {
       setWind(1 + Math.sin(tick / 100) * 0.5);
       particles.spawn(snowBurst, center, { scale: 1.4, count: 80 });
       world.getDimension(center.dimension).playSound(
-        { java: "minecraft:block.note_block.harp", bedrock: "note.harp" },
+        "minecraft:block.note_block.harp",
         center, { volume: 0.5, pitch: 2 ** (7 / 12) },
       );
     } else {

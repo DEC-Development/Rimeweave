@@ -84,7 +84,7 @@ public final class ForgeServerAdapter {
     public List<? extends Runtime.Player> players(){return server.getPlayerList().getPlayers().stream().map(Player::new).toList();}
     public void sendMessage(String text){for(var player:players())player.sendMessage(text);}
     public String game(String op,String args){return GameAccess.invoke(server,op,args);}
-    public boolean supportsEvent(String name){return Set.of("system.tick","player.join","player.leave","block.break.before","block.interact.before","item.use.before","entity.hurt.before","entity.death","entity.load","entity.unload","entity.spawn").contains(name);}
+    public boolean supportsEvent(String name){return Set.of("system.tick","player.join","player.leave","block.break.before","block.interact.before","item.use.before","entity.hurt.before","entity.hurt.after","entity.death","entity.load","entity.unload","entity.spawn").contains(name);}
     public Map<String,String> spawnEntity(String type,Map<String,Object> location){
       JsonObject args=new JsonObject();args.addProperty("dimension",String.valueOf(location.get("dimension")));args.addProperty("typeId",type);args.add("position",JSON.toJsonTree(location));
       var value=JsonParser.parseString(game("dimension.spawn",args.toString())).getAsJsonObject();return Map.of("id",value.get("id").getAsString(),"typeId",type);

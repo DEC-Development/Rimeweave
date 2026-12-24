@@ -1,3 +1,4 @@
+import { defineLootTable } from "../sdk/loot.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createGameAccess } from "../sdk/game-runtime.mts";
@@ -32,7 +33,9 @@ test("player access uses real equipment slots and preserves existing stack data 
       return true;
     },
   };
+  const commands: string[] = [];
   const actor = {
+    runCommand(command: string) { commands.push(command); },
     id: "player",
     typeId: "minecraft:player",
     name: "Alex",
@@ -114,6 +117,9 @@ test("player access uses real equipment slots and preserves existing stack data 
     (stack: any) => stack && { typeId: stack.typeId, count: stack.amount },
   );
   const player: Player = access.getPlayer("player")!;
+  player.giveLoot(defineLootTable({ id: "gems", drops: ["minecraft:diamond"] }));
+  assert.throws(() => player.giveLoot(defineLootTable({ id: "legacy:chests/reward", drops: [] })), /Invalid loot table ID/);
+  assert.deepEqual(commands, ['loot give @s loot "rimeweave/gems"']);
   assert.equal(access.getPlayer("missing"), undefined);
   assert.deepEqual(player.equipment.get("offhand"), { typeId: shield.typeId, count: 1 });
   assert.equal(player.equipment.swap("offhand", 4), true);

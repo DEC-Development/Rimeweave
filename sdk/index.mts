@@ -2,7 +2,7 @@ import type { PlayerAnimation } from "./motion.mts";
 import type { HudDefinition, ScreenDefinition, HudState, HudPatch } from "./ui/index.mts";
 export type { WikiNotes } from "./wiki.mts";
 export type Target = "fabric" | "neoforge" | "forge" | "bedrock" | "netease" | "levilamina";
-export type Command = string | { java: string; bedrock: string };
+export type Command = string;
 export interface Player {
   message(text: string): void;
   showHud<S extends HudState>(definition: HudDefinition<S>, state?: HudPatch<NoInfer<S>>): void;

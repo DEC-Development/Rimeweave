@@ -1,3 +1,4 @@
+import type { ItemRef, BlockRef } from "./resource.mts";
 import type { ItemId } from "./item.mts";
 
 /** A namespaced or locally registered item, or a native item tag. */
@@ -42,8 +43,32 @@ export interface SmithingRecipe extends RecipeBase {
 }
 export type RecipeDefinition =
   ShapedRecipe | ShapelessRecipe | CookingRecipe | StonecuttingRecipe | SmithingRecipe;
-export function defineRecipe<const Id extends string>(
-  definition: RecipeDefinition & { readonly id: Id },
-) {
-  return definition;
+type IngredientInput = RecipeIngredient | ItemRef;
+type RecipeInput<T = RecipeDefinition> = T extends RecipeDefinition ? {
+  [K in keyof T]: K extends "result" ? string | ItemRef | { item: string | ItemRef; count?: number }
+    : K extends "ingredient" ? IngredientInput
+    : K extends "ingredients" ? readonly IngredientInput[]
+    : K extends "key" ? Readonly<Record<string, IngredientInput>>
+    : K extends "template" | "base" | "addition" ? string | ItemRef
+    : K extends "station" ? BlockRef | string : T[K]
+} : never;
+
+function local(value: string | ItemRef) {
+  return typeof value === "string" ? value : value.id;
+}
+function ingredient(value: IngredientInput) {
+  return typeof value === "object" && "tag" in value ? value : local(value);
+}
+export function defineRecipe<const Id extends string>(definition: RecipeInput & { readonly id: Id }): RecipeDefinition & { readonly id: Id } {
+  const output = definition.result;
+  const result = typeof output === "object" && "item" in output
+    ? { ...output, item: local(output.item) } : { item: local(output) };
+  switch (definition.kind) {
+    case "shaped": return { ...definition, result, station: definition.station && local(definition.station),
+      key: Object.fromEntries(Object.entries(definition.key).map(([key, value]) => [key, ingredient(value)])) };
+    case "shapeless": return { ...definition, result, station: definition.station && local(definition.station),
+      ingredients: definition.ingredients.map(ingredient) };
+    case "smithing": return { ...definition, result, template: local(definition.template), base: local(definition.base), addition: local(definition.addition) };
+    default: return { ...definition, result, ingredient: ingredient(definition.ingredient) };
+  }
 }

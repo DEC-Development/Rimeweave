@@ -8,7 +8,7 @@ import { hintInterval, updateGuide } from "./guide.mts";
 
 system.runInterval(() => updateGuide(world.getPlayers()), hintInterval);
 
-const chime = { java: "minecraft:block.note_block.chime", bedrock: "note.chime" };
+const chime = "minecraft:block.note_block.chime";
 
 // 手臂抬起时，手腕向前转杖。两段旋转共同决定晶体的位置。
 const swing = motion.clip(

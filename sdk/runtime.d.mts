@@ -1,3 +1,4 @@
+export type { ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
 import type { GameEventBus } from "./events.mts";
 import type { DataStore, Dimension, DimensionId, EntityAccess, Vector3 } from "./game.mts";
 export type { Vector3, Rotation, Dimension, DimensionId, EntityQuery, WorldBlock, BlockEntityAccess, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack, SlotExchange } from "./game.mts";

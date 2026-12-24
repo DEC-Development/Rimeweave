@@ -1,3 +1,4 @@
+import { lootTableId } from "./loot.mts";
 import { bindRenderHost } from "./render/host.mts";
 import { entityVisuals } from "./visual-property.mts";
 import { currentModel } from "./entity-model.mts";
@@ -7,7 +8,7 @@ import { captureMotion, restoreMotion } from "./spatial.mts";
 import { createDataStore } from "./data-store.mts";
 export { action } from "./script.mts";
 import { vec, canonicalDimension } from "./game.mts";
-import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, InventoryStack, InventoryItemSnapshot, Rotation, Vector3, WorldBlock } from "./game.mts";
+import type { DataStore, DataValue, Dimension, DimensionId, EntityAccess, EntityQuery, Inventory, StackInput, InventoryItemSnapshot, Rotation, Vector3, WorldBlock } from "./game.mts";
 import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, PlayerExperience } from "./player.mts";
 import type { ItemSnapshot } from "./item.mts";
 import type { Entity, Player } from "./runtime.d.mts";
@@ -22,7 +23,7 @@ type Arguments = Record<string, unknown>;
 
 /** Shared handles; the host resolves the identity in the current game on every access. */
 export function createGameAccess(invoke: (operation: string, args: Arguments) => unknown,
-  base: (identity: Identity) => Pick<Entity, "id" | "typeId" | "state" | "triggerEvent"> & Partial<Pick<Player, "name" | "sendMessage" | "runCommand">>) {
+  base: (identity: Identity) => Pick<Entity, "id" | "typeId" | "state" | "triggerEvent"> & Partial<Pick<Player, "name" | "sendMessage" | "runCommand">>, namespace?: string) {
   const call = <T,>(operation: string, args: Arguments = {}) => invoke(operation, args) as T;
   function point(value: Vector3) {
     if (![value.x,value.y,value.z].every(Number.isFinite)) throw Error("Expected finite coordinates");
@@ -32,7 +33,9 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     if (!Number.isFinite(value) || value < 0) throw Error("Expected a nonnegative finite number");
     return value;
   }
-  function identifier(value: string) {
+  function identifier(resource: string | { readonly id: string }) {
+    if (typeof resource !== "string" && !namespace) throw Error("Missing project namespace");
+    const value = typeof resource === "string" ? resource : namespace + ":" + resource.id;
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value)) throw Error("Expected a namespaced identifier: " + value);
     return value;
   }
@@ -52,8 +55,8 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       throw Error("Unknown equipment slot: " + slot);
     return slot;
   }
-  function stack(value: InventoryStack) {
-    return {typeId:identifier(value.typeId),count:integral(value.count, 1, 64, "stack count")};
+  function stack(value: StackInput) {
+    return {typeId:identifier("item" in value ? value.item : value.typeId),count:integral(value.count, 1, 64, "stack count")};
   }
   function snapshotScale(id:string) {
     return typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? call<number>("player.scale.get",{id}) : undefined;
@@ -63,9 +66,10 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       reduceCooldown(category,ticks) {
         call("player.cooldown.reduce",{id,category,ticks:integral(ticks,1,2147483647,"cooldown ticks")});
       },
-      giveLoot(table){
-        if(!/^[a-z0-9_/-]+$/.test(table.bedrock))throw Error("Invalid Bedrock loot path");
-        call("player.loot",{id,java:identifier(table.java),bedrock:table.bedrock});
+      giveLoot(table) {
+        const tableId = table?.id;
+        if (!Array.isArray(table?.pools) || typeof tableId !== "string" || !lootTableId.test(tableId)) throw Error("Invalid loot table ID");
+        call("player.loot", { id, tableId });
       },
       equipment: {
         damage(slot,amount){return call<boolean>("player.equipment.damage",{id,slot:equipmentSlot(slot),amount:integral(amount,1,65535,"damage")});},
@@ -118,16 +122,16 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       size,
       get(slot) { return call<InventoryItemSnapshot | null>("inventory.get",{...location,slot:index(slot)}) ?? undefined; },
       set(slot,value) { call("inventory.set",{...location,slot:index(slot),stack:value?stack(value):null}); },
-      add(value,count=1) { return call<number>("inventory.add",{...location,stack:stack(typeof value==="string"?{typeId:value,count}:value)}); },
-      has(typeId,count=1) { return call<boolean>("inventory.has",{...location,stack:stack({typeId,count})}); },
-      take(typeId,count=1) { return call<boolean>("inventory.take",{...location,stack:stack({typeId,count})}); },
+      add(value,count=1) { return call<number>("inventory.add",{...location,stack:stack(typeof value === "string" || "id" in value ? { typeId: identifier(value), count } : value)}); },
+      has(typeId,count=1) { return call<boolean>("inventory.has",{...location,stack:stack({typeId:identifier(typeId),count})}); },
+      take(typeId,count=1) { return call<boolean>("inventory.take",{...location,stack:stack({typeId:identifier(typeId),count})}); },
       exchange(changes) {
         if (!changes.length) throw Error("Expected at least one inventory change");
         const seen = new Set<number>();
         const edits = changes.map(({slot, consume, count = 1, result}) => {
           if (seen.has(slot)) throw Error("Duplicate exchange slot: " + slot);
           seen.add(slot);
-          return {slot:index(slot), input:stack({typeId:consume, count}), result:result ? stack(result) : null};
+          return {slot:index(slot), input:stack({typeId:identifier(consume), count}), result:result ? stack(result) : null};
         });
         return call<boolean>("inventory.exchange", {...location, edits});
       },
@@ -173,6 +177,18 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       get isAlive() { return snapshot().alive; },
       setState(state){if(!/^[a-z][a-z0-9_]{0,31}$/.test(state))throw Error("Invalid entity state: "+state);native.triggerEvent("rw_set_state_"+state);},
       get passengers(){return call<Identity[]>("entity.passengers",{id}).map(entity);},
+      equip(slot, value) {
+        return call<boolean>("entity.equip", { id, slot: equipmentSlot(slot), stack: stack(value) });
+      },
+      explode({ power, fire = false, breaksBlocks = true, mobGriefing = false }) {
+        if (!Number.isFinite(power) || power < 0 || power > 128) throw Error("Invalid explosion power");
+        call("entity.explode", { id, power, fire, breaksBlocks, mobGriefing });
+      },
+      get attackTarget() {
+        const target = call<Identity | null>("entity.target", { id });
+        return target ? entity(target) : undefined;
+      },
+      get isHostile() { return call<boolean>("entity.hostile", { id }); },
       get vehicle(){const value=call<Identity|null>("entity.vehicle",{id});return value?entity(value):undefined;},
       ride(vehicle){return call<boolean>("entity.ride",{id,vehicle:vehicle.id});},
       dismount(){call("entity.dismount",{id});},
@@ -230,6 +246,7 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       destroyBlock(position) { return call<boolean>("dimension.destroyBlock",{dimension:id,position:point(position)}); },
       spawnEntity(typeId,position,owner) { return entity(call<Identity>("dimension.spawn",{dimension:id,typeId:identifier(typeId),position:point(position),owner:owner?.id})); },
       playSound(sound, position, options = {}) {
+        if (typeof sound !== "string" || !sound) throw Error("Expected a sound ID");
         const { volume = 1, pitch = 1 } = options;
         if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(pitch) || pitch <= 0)
           throw Error("Invalid sound volume or pitch");

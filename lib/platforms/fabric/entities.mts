@@ -38,10 +38,10 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
     if (
-      entity.java?.texture !== undefined &&
-      (typeof entity.java.texture !== "string" ||
-        !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(entity.java.texture) ||
-        entity.java.texture.split("/").includes(".."))
+      entity.appearance?.texture !== undefined &&
+      (typeof entity.appearance.texture !== "string" ||
+        !/^[a-z0-9_.-]+:textures\/[a-z0-9_./-]+[.]png$/.test(entity.appearance.texture) ||
+        entity.appearance.texture.split("/").includes(".."))
     )
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
@@ -58,19 +58,11 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   const contentSources = hasContent(content) ? javaContentSources(c,content,"fabric") : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "fabric") : undefined;
   const packagePath = pkg.replaceAll(".", "/");
-  const features = content.blocks.flatMap(block=>block.javaFeatures??[]).map(({id,tag,step})=>{
-    if(![id,tag].every(key=>/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(key)) ||
-      !["underground_ores","vegetal_decoration"].includes(step))throw Error("Invalid placed feature "+id);
-    return `net.fabricmc.fabric.api.biome.v1.BiomeModifications.addFeature(
-      net.fabricmc.fabric.api.biome.v1.BiomeSelectors.tag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BIOME,ResourceLocation.parse("${tag}"))),
-      net.minecraft.world.level.levelgen.GenerationStep.Decoration.${step.toUpperCase()},
-      net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.PLACED_FEATURE,ResourceLocation.parse("${id}")));`;
-  });
   const digest = createHash("sha256")
     .update(
       JSON.stringify({
         id: c.id,
-        toolchain: java1211, features,
+        toolchain: java1211,
         entities,
         ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         sources: entities.map((entity, index) => javaEntitySource(entity, "Entity" + index, c.id)),
@@ -182,7 +174,6 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       writeFileSync(join(clientBridge, "ClientParticles.java"), particleSources.client);
       writeFileSync(join(clientBridge, "ParticleClient.java"), particleSources.runtime);
     }
-    attributes.push(...features);
     for (const [index, e] of entities.entries()) {
       const clazz = "Entity" + index,
         constant = "TYPE_" + index;
@@ -196,7 +187,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       attributes.push(
         `FabricDefaultAttributeRegistry.register(${constant},${clazz}.attributes());`,
       );
-      for (const group of e.java?.spawn?.groups ?? []) {
+      for (const group of e.spawn?.groups ?? []) {
         attributes.push(`net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(
           net.fabricmc.fabric.api.biome.v1.BiomeSelectors.tag(net.minecraft.tags.TagKey.create(
             net.minecraft.core.registries.Registries.BIOME,ResourceLocation.parse("${group.tag}"))),

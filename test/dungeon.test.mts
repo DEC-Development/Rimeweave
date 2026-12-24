@@ -70,8 +70,8 @@ test("native loot tables share independent weighted pools, ranges and references
       validateLootTables(
         c,
         [
-          { id: "a", pools: [{ entries: [{ table: "b" }] }] },
-          { id: "b", pools: [{ entries: [{ table: "a" }] }] },
+          { id: "a", pools: [{ entries: [{ table: { id: "b", pools: [] } }] }] },
+          { id: "b", pools: [{ entries: [{ table: { id: "a", pools: [] } }] }] },
         ],
         { blocks: [], items: [] },
         [],

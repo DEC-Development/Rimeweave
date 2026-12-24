@@ -6,7 +6,7 @@ export const frostling = defineEntity({
   health: 20,
   size: { width: 0.8, height: 0.9 },
   movement: 0.2,
-  java: { model: "pig" },
+  appearance: { model: "pig" },
   client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
   actions: {
     idle: {

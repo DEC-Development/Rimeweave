@@ -1,6 +1,10 @@
 import type { PlayerAnimation } from "./motion.mts";
 import type { EquipmentSlot, ItemSnapshot } from "./item.mts";
+<<<<<<< HEAD
 import type { InventoryStack, Vector3 } from "./game.mts";
+=======
+import type { StackInput } from "./game.mts";
+>>>>>>> 6d26414 (Update entity, item and loot declarations, runtimes and examples)
 
 export type PlayerEquipmentSlot = EquipmentSlot | "mainhand";
 export type GameMode = "survival" | "creative" | "adventure" | "spectator";
@@ -26,7 +30,7 @@ export interface PlayerEquipment {
   damage(slot: PlayerEquipmentSlot, amount: number): boolean;
   get(slot: PlayerEquipmentSlot): ItemSnapshot | undefined;
   /** Replaces the slot with a newly created stack, or clears it. */
-  set(slot: PlayerEquipmentSlot, stack?: InventoryStack): boolean;
+  set(slot: PlayerEquipmentSlot, stack?: StackInput): boolean;
   /** Exchanges the actual native stacks without losing enchantments or custom data. */
   swap(slot: PlayerEquipmentSlot, inventorySlot: number): boolean;
 }
@@ -39,8 +43,8 @@ export interface TitleOptions {
 }
 
 export interface PlayerAccess {
-  /** 原生战利品结算，保留附魔和损耗。两个平台分别使用资源 ID 和包内路径。 */
-  giveLoot(table: {java:string; bedrock:string}):void;
+  /** Roll a table registered by defineLootTable in this project. */
+  giveLoot(table: import("./loot.mts").LootTableDefinition): void;
   reduceCooldown(category:string,ticks:number):void;
   readonly equipment: PlayerEquipment;
   selectedSlot: number;

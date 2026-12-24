@@ -310,6 +310,10 @@ public final class ContentEvents {
 }`;
 
 export function javaContentResources(c: Config, content: ContentDefinitions, files: Files) {
+  for (const kind of ["axe", "pickaxe", "shovel", "hoe"]) {
+    const values = content.blocks.filter(b => b.preferredTool === kind).map(b => c.id + ":" + b.id);
+    if (values.length) files["data/minecraft/tags/block/mineable/" + kind + ".json"] = JSON.stringify({ replace: false, values });
+  }
   const catalog = staticBlockCatalog(content.blocks);
   if (catalog.length) files[catalogPath(c.id)] = JSON.stringify(catalog);
   const base = "assets/" + c.id + "/",
@@ -329,7 +333,7 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
       if(name)return name;
       name=models.size?block.id+"_rw_variant_"+models.size:block.id;
       models.set(key,name);
-      json(base+"models/block/"+name+".json",value.model?{parent:"minecraft:block/block",textures:{layer0:texture(value.texture),particle:texture(value.texture)},elements:javaItemElements(loadItemGeometry(c,value.model),[8,0,8])}:{parent:"minecraft:block/cube_all",textures:{all:texture(value.texture)}});
+      json(base+"models/block/"+name+".json",block.plant ? { parent: "minecraft:block/" + block.plant, textures: { [block.plant]: texture(value.texture) } } : value.model?{parent:"minecraft:block/block",textures:{layer0:texture(value.texture),particle:texture(value.texture)},elements:javaItemElements(loadItemGeometry(c,value.model),[8,0,8])}:{parent:"minecraft:block/cube_all",textures:{all:texture(value.texture)}});
       return name;
     }
     const initialModel=model(combinations[0]);

@@ -29,7 +29,8 @@ export function forgeSource(name: string, source: string): string {
       .replaceAll("net.minecraftforge.common.NeoForge", "net.minecraftforge.common.MinecraftForge")
       .replaceAll("NeoForge.EVENT_BUS", "MinecraftForge.EVENT_BUS")
       .replace("LivingIncomingDamageEvent.class,event->", "(LivingHurtEvent event)->")
-      .replace(/^.*LivingDamageEvent\.Post\.class.*$/gm, "")
+      .replace("LivingDamageEvent.Post.class,event->", "(LivingDamageEvent event)->")
+      .replace("event.getNewDamage()", "event.getAmount()")
       .replace(
         /(LivingDeathEvent|EntityJoinLevelEvent|EntityLeaveLevelEvent)\.class,event->/g,
         "($1 event)->",

@@ -114,7 +114,7 @@ export const frostAlembic = defineBlock({
     ]);
     self.data.ticks = completed ? 100 : 0;
     self.data.batch = "";
-    if (completed) self.playSound({ java: "minecraft:block.brewing_stand.brew", bedrock: "random.potion.brewed" });
+    if (completed) self.playSound("minecraft:block.brewing_stand.brew");
   },
 });
 

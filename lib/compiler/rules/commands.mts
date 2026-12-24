@@ -104,8 +104,7 @@ export function lower(id: string, ir: Program, target: Target) {
         );
       }
       case "run": {
-        const cmd =
-          typeof a.command === "string" ? a.command : a.command?.[java ? "java" : "bedrock"];
+        const cmd = a.command;
         if (typeof cmd !== "string" || !cmd.trim() || /^[\s/#]|[\r\n\0]/.test(cmd))
           throw Error("Expected a single command without leading /");
         return cmd;

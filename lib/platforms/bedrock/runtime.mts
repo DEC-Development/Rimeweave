@@ -111,7 +111,7 @@ function damageSnapshot(e,entity){return {entity:identity(entity),source:e.damag
 const sources = {
   "entity.hurt.before": [()=>nativeWorld.beforeEvents?.entityHurt,e=>damageSnapshot(e,e.hurtEntity)],
   "entity.hurt.after": [()=>nativeWorld.afterEvents?.entityHurt,e=>damageSnapshot(e,e.hurtEntity)],
-  "entity.death": [()=>nativeWorld.afterEvents?.entityDie,e=>damageSnapshot(e,e.deadEntity)],
+  "entity.death": [()=>nativeWorld.afterEvents?.entityDie,e=>({...damageSnapshot(e,e.deadEntity),tags:e.deadEntity.getTags(),position:e.deadEntity.location,dimensionId:dimensionId(e.deadEntity.dimension)})],
   "entity.load": [()=>nativeWorld.afterEvents?.entityLoad,e=>({entity:identity(e.entity)})],
   "entity.spawn": [()=>nativeWorld.afterEvents?.entitySpawn,e=>({entity:identity(e.entity)})],
   "block.place.after": [()=>nativeWorld.afterEvents?.playerPlaceBlock,e=>({player:playerSnapshot(e.player.id,e.player.name),block:blockSnapshot(e,e.block.typeId)})],

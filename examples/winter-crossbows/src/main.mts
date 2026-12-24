@@ -31,7 +31,7 @@ export const sunlightArrow = defineItem({
   id: "sunlight_arrow",
   displayName: "日光箭矢",
   texture: "textures/item/sunlight_arrow",
-  projectile: sunlightProjectile.id,
+  projectile: sunlightProjectile,
   allowOffhand: true,
 });
 

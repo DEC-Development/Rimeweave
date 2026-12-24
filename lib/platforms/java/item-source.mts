@@ -248,12 +248,11 @@ export function javaItemSource(
     }`;
     if (mineIndex >= 0) methods[mineIndex] = mine;
     else methods.push(mine);
-    if (tool.kind === "sword"||item.destroySpeeds)
+    if (tool.kind === "sword" || item.tool?.effectiveAgainst)
       methods.push(`@Override public float getDestroySpeed(ItemStack stack,BlockState state){
-      ${Object.entries(item.destroySpeeds??{}).map(([block,speed])=>{
-        if(!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(block)||!Number.isFinite(speed)||speed<=0)throw Error("Invalid destroy speed "+item.id);
-        return `if(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals("${block}"))return ${floats(speed)};`;
-      }).join("\n")}
+      ${Object.entries(tool.effectiveAgainst).map(([block, speed]) =>
+        'if (BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(' + JSON.stringify(block) + ')) return ' + floats(speed) + ';'
+      ).join("\n")}
       return ${tool.kind==="sword"?"state.is(Blocks.COBWEB)||state.is(BlockTags.SWORD_EFFICIENT)?"+floats(tool.miningSpeed)+":":""}super.getDestroySpeed(stack,state);
     }`);
   } else if (item.repair) {

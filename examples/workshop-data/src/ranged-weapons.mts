@@ -17,7 +17,7 @@ export const orb = defineProjectile({
 export const arrow = defineItem({
   id: "frost_arrow",
   texture: "textures/item/arrow",
-  projectile: shard.id,
+  projectile: shard,
   allowOffhand: true,
 });
 export const bow = defineItem({
@@ -34,14 +34,14 @@ export const crossbow = defineItem({
 export const snowball = defineItem({
   id: "frost_ball",
   texture: "textures/item/orb",
-  projectile: orb.id,
+  projectile: orb,
   throwable: {},
   maxStackSize: 16,
 });
 export const chargedBall = defineItem({
   id: "charged_ball",
   texture: "textures/item/orb",
-  projectile: orb.id,
+  projectile: orb,
   throwable: { chargeTicks: 15 },
   maxStackSize: 16,
 });
