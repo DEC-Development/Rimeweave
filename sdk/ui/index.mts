@@ -107,7 +107,14 @@ export interface PlayerHud {
 export function definePlayerHud(definition: PlayerHud): PlayerHud {
   return definition;
 }
+export interface ChoiceForm {
+  title:string;
+  rows:readonly {label:string;choices:readonly string[];selected:number}[];
+  preview:(values:readonly number[])=>HudNode;
+}
 export interface HudAPI {
+  /** Poll until the player confirms (indices) or cancels (null). Currently backed by Fabric. */
+  openChoices(player:Pick<Player,"id">,form:ChoiceForm):()=>number[]|null|undefined;
   mount(hud: PlayerHud): () => void;
   open(player: { readonly id: string }, screen: import("./screen.mts").ScreenDefinition): void;
   show<S extends HudState>(

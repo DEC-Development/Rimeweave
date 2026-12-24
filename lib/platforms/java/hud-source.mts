@@ -1,3 +1,4 @@
+import {choicePackets,choiceScreen} from "../fabric/choices.mts";
 import type { Config } from "../../project/types.mts";
 import { ruleEvents } from "./rule-events.mts";
 import { clientScreen } from "./screen.mts";
@@ -32,9 +33,10 @@ public final class HudPackets {
       ? `public static void register(IEventBus bus){${events.hooks}bus.addListener(HudPackets::payloads);}
   private static void payloads(RegisterPayloadHandlersEvent event){event.registrar("1").playToClient(Frame.TYPE,Frame.CODEC,(packet,context)->context.enqueueWork(()->receiver.accept(packet.json())));}
   public static void send(ServerPlayer player,String frame){PacketDistributor.sendToPlayer(player,new Frame(frame));}`
-      : `public static void register(){${events.hooks}PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);}
+      : `public static void register(){${events.hooks}${rendering?"registerChoices();":""}PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);}
   public static void send(ServerPlayer player,String frame){if(ServerPlayNetworking.canSend(player,Frame.TYPE))ServerPlayNetworking.send(player,new Frame(frame));}`
   }
+  ${rendering && target==="fabric" ? choicePackets(c.id) : ""}
   ${events.methods}
 }`;
   const reset = rendering ? `{frame=null;surfaces.clear();${target==="fabric"?"HudWorldViews.clear();":""}}` : "frame=null";
@@ -61,9 +63,11 @@ public final class HudClient {
     }
   }
   ${rendering ? worldRenderSource(target==="fabric") : ""}
+  ${rendering && target==="fabric" ? choiceScreen : ""}
   ${screens.length ? clientScreen(c.id, screens) : ""}
   private static void receive(String data){
     JsonElement value=JsonParser.parseString(data);JsonObject next=value.isJsonObject()?value.getAsJsonObject():null;
+    ${rendering && target==="fabric" ? 'if(next!=null&&next.has("choiceSession")){var game=Minecraft.getInstance();if(next.has("rows"))game.setScreen(new ChoiceScreen(next));else if(game.screen instanceof ChoiceScreen form&&form.session==number(next,"choiceSession"))form.preview=next.getAsJsonArray("draw");return;}' : ""}
     ${screens.length ? 'if(next!=null&&next.has("screen")){openScreen(next.get("screen").getAsString());return;}' : ""}
     ${rendering && target==="fabric" ? 'if(next!=null&&next.has("worldView")){HudWorldViews.receive(next);return;}' : ""}
     ${rendering ? 'if(next!=null&&next.has("surface")){surface(next);return;}' : ""}

@@ -1,29 +1,11 @@
-import { render, type Surface } from "@dec-development/rimeweave/render";
+import { render } from "@dec-development/rimeweave/render";
 import { vec, type Player, type Vector3 } from "@dec-development/rimeweave/runtime";
-import { options, ratios, type Gate } from "./gate-tools.mts";
+import { options, type Gate } from "./gate-tools.mts";
 
 type Bars = [number, number, number, number, number][];
 const cyan = 0x39eee1,
   gold = 0xffb540,
   red = 0xff475d;
-// Five-bit rows, read from top to bottom. Each run becomes one rectangle.
-const buttons = [
-  ["减宽", 0, 17, 31, 17, 0, 14],
-  ["加宽", 0, 17, 31, 17, 4, 14, 4],
-  ["减高", 14, 4, 4, 14, 0, 14],
-  ["加高", 14, 4, 4, 14, 4, 14, 4],
-  ["重置尺寸", 31, 21, 31, 21, 31],
-  ["竖直", 14, 10, 10, 10, 10, 31],
-  ["地板", 4, 14, 21, 4, 0, 31],
-  ["天花板", 31, 0, 4, 21, 14, 4],
-  ["沿视线", 1, 2, 4, 8, 16, 31],
-  ["嵌入", 27, 17, 0, 17, 27],
-  ["边框", 31, 17, 17, 17, 31],
-  ["倍率", 7, 1, 5, 8, 23, 16, 28],
-  ["恢复体型", 4, 0, 14, 4, 10],
-  ["漩涡", 15, 16, 23, 21, 17, 14],
-  ["完成", 0, 1, 2, 20, 8],
-] as const;
 const shown = new Map<string, { token: string; age: number }>();
 export function forget(p: Player) {
   if (shown.delete(p.id)) {
@@ -47,65 +29,6 @@ function changed(p: Player, token: string, title: string) {
   shown.set(p.id, { token, age: 0 });
   p.actionBar(title);
   return true;
-}
-function panel(p: Player, dir: Vector3): Surface {
-  return {
-    center: vec.add(p.eyePosition, vec.scale(dir, 0.8)),
-    normal: vec.scale(dir, -1),
-    width: 1.2,
-    height: 0.72,
-  };
-}
-export function hovered(p: Player, dir: Vector3) {
-  const hit = render.intersectSurface(
-    panel(p, dir),
-    p.eyePosition,
-    vec.add(p.eyePosition, vec.scale(p.viewDirection, 2)),
-  );
-  if (!hit) return -1;
-  const col = Math.round(hit.horizontal / 0.24),
-    row = Math.round(-hit.vertical / 0.24);
-  return Math.abs(col) <= 2 && Math.abs(row) <= 1 ? 7 + row * 5 + col : -1;
-}
-export function showPanel(p: Player, dir: Vector3, warped: boolean) {
-  const s = options(p),
-    i = hovered(p, dir),
-    face = panel(p, dir);
-  const title = `${s.width} × ${s.height}   ${buttons[i]?.[0] ?? ""}   ${s.ratio ? ratios[s.ratio] + "×" : "自动"}`;
-  if (!changed(p, JSON.stringify([face, i, s, warped]), title)) return;
-  const back: Bars = [],
-    icons: Bars = [];
-  buttons.forEach(([_, ...rows], n) => {
-    const x = ((n % 5) - 2) * 0.24,
-      y = (1 - Math.floor(n / 5)) * 0.24;
-    const active = n === 5 + s.plane || (n === 10 && !s.invisible) || (n === 13 && warped);
-    back.push([x, y, 0.229, 0.229, i === n ? 0x986124 : active ? 0x126862 : 0x201f38]);
-    const color = i === n ? 0xffedac : active || n === 14 ? cyan : 0xd5defa;
-    rows.forEach((bits, r) => {
-      for (let j = 0; j < 5;) {
-        if (!(bits & (16 >> j))) {
-          j++;
-          continue;
-        }
-        const start = j++;
-        while (j < 5 && bits & (16 >> j)) j++;
-        icons.push([
-          x + ((start + j) / 2 - 2.5) * 0.022,
-          y + ((rows.length - 1) / 2 - r) * 0.022,
-          (j - start) * 0.022,
-          0.022,
-          color,
-        ]);
-      }
-    });
-  });
-  render.drawRects(p, "guide", face, back);
-  render.drawRects(
-    p,
-    "arrow",
-    { ...face, center: vec.add(face.center, vec.scale(face.normal, 0.003)) },
-    icons,
-  );
 }
 export function mark(p: Player, block: Vector3, invalid: boolean) {
   const center = vec.add(block, vec.of(0.5, 0.5, 0.5)),

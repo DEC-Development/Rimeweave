@@ -12,6 +12,7 @@ import {
 } from "./layout.mts";
 import { encodeHud, hideTitle } from "./title-packet.mts";
 interface Transport {
+  choices?(op:"open"|"read"|"preview", args:object):unknown;
   open?(player: string, screen: string): void;
   send(player: string, frame: HudFrame | null, wire?: string): void;
   players(): readonly { id: string }[];
@@ -138,6 +139,24 @@ export function createHudRuntime(
           stop();
           stopMotion();
         }
+      };
+    },
+    openChoices({id},{title,rows,preview}) {
+      const send=transport.choices;
+      if(!send)throw Error("This runtime does not support choice forms");
+      if(!rows.length||rows.length>7||rows.some(r=>!Number.isInteger(r.selected)||r.selected<0||r.selected>=r.choices.length))throw RangeError("Invalid choice rows");
+      const draw=(values:number[])=>resolveHud(layoutHud({id:"preview",anchor:"center",state:{},root:preview(values)}),{}).draw;
+      send("open",{id,title,rows,draw:draw(rows.map(row=>row.selected))});
+      return ()=>{
+        const reply=send("read",{id});
+        if(reply==null)return undefined;
+        if(typeof reply!=="string"||!/^~?\[\d+(, ?\d+)*\]$/.test(reply))return null;
+        const update=reply.startsWith("~");
+        const values:number[]=JSON.parse(update?reply.slice(1):reply);
+        if(values.length!==rows.length||!values.every((v,i)=>v<rows[i].choices.length))return null;
+        if(!update)return values;
+        send("preview",{id,draw:draw(values)});
+        return undefined;
       };
     },
     open(player, definition) {

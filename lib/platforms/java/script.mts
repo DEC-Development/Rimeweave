@@ -45,7 +45,7 @@ export const items=createItemAPI(itemSource);
 export const system = ${global}.system;
 export const particles = createParticleManager({spawn:world.spawnParticle},system);
 world.spawnParticle=particles.spawn;
-export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),livePlayers:()=>world.getPlayers(),open:(player,screen)=>nativeWorld.__hud(player,JSON.stringify({screen})),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
+export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),livePlayers:()=>world.getPlayers(),choices:typeof __RIMEWEAVE_FABRIC__!=="undefined"&&__RIMEWEAVE_FABRIC__?(op,args)=>JSON.parse(nativeWorld.__game("player.choices."+op,JSON.stringify(args))):undefined,open:(player,screen)=>nativeWorld.__hud(player,JSON.stringify({screen})),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
 export const entities = createEntityBindings({world, system}, {watch(typeId) { world.__watchEntityEvents(typeId,true); return {
   drain() { return world.__entityEvents(typeId).map(record => {const [entityId,eventId]=record.split('\\t');return {entityId,eventId};}); },
   dispose() {world.__watchEntityEvents(typeId,false);}

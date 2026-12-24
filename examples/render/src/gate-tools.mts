@@ -1,5 +1,5 @@
 import { render, type Surface } from "@dec-development/rimeweave/render";
-import { vec, type Player, type Vector3 } from "@dec-development/rimeweave/runtime";
+import { hud, vec, type Player, type Vector3 } from "@dec-development/rimeweave/runtime";
 
 export const ratios = [0, 0.5, 2, 1] as const;
 export interface Settings {
@@ -8,7 +8,7 @@ export interface Settings {
   plane: number;
   invisible: boolean;
   ratio: number;
-  panel?: Vector3;
+  panel?: ReturnType<typeof hud.openChoices>;
   corner?: Vector3;
   dimension: string;
 }

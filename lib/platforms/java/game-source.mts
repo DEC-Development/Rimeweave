@@ -354,6 +354,7 @@ public final class GameAccess {
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
       case "player.animation.play":{${playerMotions?'PlayerMotionPackets.send(player,str(args,"name"));return null;':'throw new IllegalArgumentException("No player animations registered");'}}
       case "player.animation.stop":{${playerMotions?'PlayerMotionPackets.send(player,"");return null;':'return null;'}}
+      ${fabricViews && rendering ? 'case "player.choices.open":HudPackets.openChoices(player,args);return null;case "player.choices.preview":HudPackets.previewChoices(player,args);return null;case "player.choices.read":return HudPackets.readChoices(player);' : ""}
       ${rendering ? 'case "player.render":HudPackets.send(player,args.toString());return null;' : ""}
       case "player.actionBar":player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));return null;
       case "player.title":{

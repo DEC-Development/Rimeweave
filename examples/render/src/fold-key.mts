@@ -1,18 +1,11 @@
+import { At, Stack, Rect, Text, type Color } from "@dec-development/rimeweave/ui";
 import { defineItem } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
-import { guide, mark, showPanel, hovered, forget, disconnected } from "./gate-preview.mts";
-import {
-  ratios,
-  framed,
-  placed,
-  ratio,
-  settings,
-  options,
-  factors,
-  type Gate,
-} from "./gate-tools.mts";
+import { guide, mark, forget, disconnected } from "./gate-preview.mts";
+import { framed, placed, ratio, settings, options, factors, type Gate } from "./gate-tools.mts";
 import { render, type Surface } from "@dec-development/rimeweave/render";
 import {
+  hud,
   system,
   world,
   vec,
@@ -197,41 +190,109 @@ function outline(player: Player, surface: Gate, first: boolean) {
   );
 }
 
-function adjust(player: Player, dir: Vector3, pair?: Pair) {
-  const s = options(player),
-    i = hovered(player, dir);
-  if (i < 0 || i === 14) {
-    delete s.panel;
-    forget(player);
-    return;
+const sizes = Array.from({ length: 12 }, (_, i) => `${i + 1} 格`);
+function openPanel(player: Player, pair?: Pair) {
+  const s = options(player);
+  const rows = [
+    { label: "宽度", choices: sizes, selected: s.width - 1 },
+    { label: "高度", choices: sizes, selected: s.height - 1 },
+    { label: "朝向", choices: ["竖直", "地板", "天花板", "倾斜", "嵌入"], selected: s.plane },
+    { label: "门框", choices: ["显示", "隐藏"], selected: Number(s.invisible) },
+    { label: "缩放", choices: ["自动", "0.5×", "2×", "1×"], selected: s.ratio },
+    { label: "自身", choices: ["保持", "恢复原大"], selected: 0 },
+  ];
+  if (pair?.second)
+    rows.push({ label: "门面", choices: ["线性", "漩涡"], selected: Number(pair.warped) });
+  s.panel = hud.openChoices(player, {
+    title: pair?.second
+      ? "折界器   /   已连通    ·    尺寸与方向用于下次放置"
+      : pair
+        ? "折界器   /   放置金门"
+        : "折界器   /   放置青门",
+    rows,
+    preview: ([x, y, plane, hidden, mode]) => {
+      const accent: Color = pair ? "#ffbf61" : "#44e4cd";
+      const width = x + 1,
+        height = y + 1,
+        unit = Math.min(64 / width, 62 / height, 16);
+      const w = Math.round(width * unit),
+        h = Math.round(height * unit * (plane === 1 || plane === 2 ? 0.42 : 1));
+      const left = 45 - Math.floor(w / 2),
+        top = 52 - Math.floor(h / 2);
+      const rect = (x: number, y: number, w: number, h: number, color: Color) =>
+        At(x, y, Rect(color, w, h));
+      const text = (y: number, t: string, color: Color) =>
+        At(0, y, Text(t, { width: 90, align: "center", color }));
+      const lines = [
+        text(8, ["竖直门", "地板门", "天花板门", "倾斜门", "嵌入门洞"][plane], accent),
+      ];
+      for (let i = 0; i < 7; i++)
+        lines.push(rect(9 + i * 12, 21, 1, 63, "#182638"), rect(9, 22 + i * 10, 73, 1, "#182638"));
+      for (let i = 0; i < h; i++) {
+        const shift = plane === 3 ? Math.round((0.5 - i / h) * 13) : 0;
+        const inset =
+          plane === 1 || plane === 2 ? Math.floor((plane === 1 ? 1 - i / h : i / h) * w * 0.12) : 0;
+        const edge = i < 2 || i >= h - 2;
+        const color = hidden || plane === 4 ? "#54758a" : accent;
+        lines.push(rect(left + shift + inset, top + i, w - 2 * inset, 1, color));
+        if (!edge && w - 2 * inset > 4)
+          lines.push(
+            rect(
+              left + shift + inset + 2,
+              top + i,
+              w - 2 * inset - 4,
+              1,
+              pair ? "#463322" : "#103b46",
+            ),
+          );
+      }
+      const scale = [pair ? (pair.second?.height ?? height) / pair.first.height : 0, 0.5, 2, 1][
+        mode
+      ];
+      lines.push(
+        text(90, plane === 4 ? "选择两个外角" : `${width} × ${height} 格`, "#edf3ff"),
+        rect(10, 105, 70, 1, "#304155"),
+        text(
+          113,
+          `青 → 金  ${scale ? +Math.max(0.25, Math.min(4, scale)).toFixed(2) + "×" : "自动"}`,
+          "#ffd287",
+        ),
+      );
+      return Stack(lines);
+    },
+  });
+}
+function adjust(player: Player, values: number[], pair?: Pair) {
+  const s = options(player);
+  const [width, height, plane, hidden, mode, reset, warp] = values;
+  s.width = width + 1;
+  s.height = height + 1;
+  if (s.plane !== plane) delete s.corner;
+  s.plane = plane;
+  s.invisible = !!hidden;
+  s.ratio = mode;
+  if (pair) {
+    const update = pair.second && pair.warped !== !!warp;
+    if (pair.second) {
+      pair.warped = !!warp;
+      const scale = ratio(player, pair.first, pair.second);
+      if (update || scale !== pair.scale) {
+        pair.scale = scale;
+        attach(player, pair);
+      }
+    }
+    persist(player);
   }
-  if (i < 4) {
-    const axis = i < 2 ? "width" : "height";
-    s[axis] = Math.min(12, Math.max(1, s[axis] + (i % 2 ? 1 : -1)));
-  } else if (i === 4) {
-    s.width = s.height = 3;
-  } else if (i <= 9) {
-    s.plane = i - 5;
-    delete s.corner;
-  } else if (i === 10) s.invisible = !s.invisible;
-  else if (i === 11) {
-    s.ratio = (s.ratio + 1) % ratios.length;
-    if (pair && !pair.second) persist(player);
-  } else if (i === 12) {
+  if (reset) {
     const pos = player.position;
     if (!player.findFreePosition!(pos, pos, pos, 1 / (factors.get(player.id) ?? 1))) {
-      player.actionBar("§c×");
+      player.actionBar("空间不足，无法恢复体型");
       return;
     }
     player.setScaleFactor!(1);
     factors.delete(player.id);
     player.data.delete("fold.factor");
-  } else if (i === 13 && pair?.second) {
-    pair.warped = !pair.warped;
-    persist(player);
-    attach(player, pair);
   }
-  showPanel(player, dir, !!pair?.warped);
 }
 function target(player: Player) {
   const reach = (player.gameMode === "creative" ? 5 : 4.5) * (player.scale ?? 1);
@@ -259,7 +320,10 @@ function preview(player: Player, pair?: Pair) {
   }
   const s = options(player);
   if (s.panel) {
-    showPanel(player, s.panel, !!pair?.warped);
+    const values = s.panel();
+    if (values === undefined) return;
+    delete s.panel;
+    if (values) adjust(player, values, pair);
     return;
   }
   if (pair?.second) {
@@ -288,18 +352,18 @@ function use(player: Player, block?: Vector3) {
     else if (s.plane === 4) {
       delete s.corner;
       s.plane = 0;
-    } else clear(player);
+    } else {
+      const { width, height, plane, invisible, ratio } = s;
+      clear(player);
+      Object.assign(options(player), { width, height, plane, invisible, ratio });
+    }
     forget(player);
     return;
   }
-  if (s.panel) {
-    adjust(player, s.panel, pair);
-    return;
-  }
+  if (s.panel) return;
   if (!block || pair?.second) {
     forget(player);
-    s.panel = player.viewDirection;
-    showPanel(player, s.panel, !!pair?.warped);
+    openPanel(player, pair);
     return;
   }
   // Match the collision ray even when the vanilla outline selects grass above the ground.
@@ -509,13 +573,6 @@ if (render.supportsWorldView)
       if (!pair) continue;
       const { first, second, previous } = pair;
       if (!second) continue;
-      const selected = ratio(player, first, second);
-      if (selected !== pair.scale) {
-        pair.scale = selected;
-        persist(player);
-        bind(player, "cyan", first, second, pair.warped, selected);
-        bind(player, "gold", second, first, pair.warped, 1 / selected);
-      }
       animals(player, first, second, pair.scale, locks);
       animals(player, second, first, 1 / pair.scale, locks);
       const end = player.position;
