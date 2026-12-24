@@ -234,6 +234,54 @@ public final class GameAccess {
       case "entity.tags":return e.getTags().stream().sorted().toList();
       case "entity.tag.add":return e.addTag(str(a,"tag"));
       case "entity.tag.remove":return e.removeTag(str(a,"tag"));
+      case "entity.body":{
+        var scale=e instanceof LivingEntity living?living.getAttribute(Attributes.SCALE):null;
+        var modifier=scale==null?null:scale.getModifier(ResourceLocation.fromNamespaceAndPath("${modId}","player_scale"));
+        boolean animal=e instanceof net.minecraft.world.entity.animal.Animal
+          || e instanceof net.minecraft.world.entity.animal.WaterAnimal
+          || e instanceof net.minecraft.world.entity.ambient.AmbientCreature;
+        return Map.of("position",point(e.position()),"previous",point(new Vec3(e.xo,e.yo,e.zo)),
+          "width",e.getBbWidth(),"height",e.getBbHeight(),"factor",modifier==null?1:1+modifier.amount(),"animal",animal);
+      }
+      case "entity.scale.set":{
+        var body=living(e);
+        var key=ResourceLocation.fromNamespaceAndPath("${modId}","player_scale");
+        double factor=num(a,"factor");
+        // Keep distances in body lengths per tick consistent. Existing modifiers stay intact.
+        for(var attribute:List.of(Attributes.SCALE,Attributes.MOVEMENT_SPEED,Attributes.STEP_HEIGHT,
+            Attributes.BLOCK_INTERACTION_RANGE,Attributes.ENTITY_INTERACTION_RANGE,Attributes.JUMP_STRENGTH,
+            Attributes.GRAVITY,Attributes.SAFE_FALL_DISTANCE)){
+          var instance=body.getAttribute(attribute);
+          if(instance==null)continue;
+          instance.removeModifier(key);
+          if(factor==1)continue;
+          var modifier=new net.minecraft.world.entity.ai.attributes.AttributeModifier(key,factor-1,
+            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+          if(e instanceof ServerPlayer)instance.addTransientModifier(modifier);
+          else instance.addPermanentModifier(modifier);
+        }
+        body.refreshDimensions();return null;
+      }
+      case "entity.findFreePosition":{
+        var level=(ServerLevel)e.level();
+        Vec3 target=vector(a.getAsJsonObject("target"));
+        AABB range=new AABB(vector(a.getAsJsonObject("min")),vector(a.getAsJsonObject("max")));
+        if(range.getXsize()>18||range.getYsize()>18||range.getZsize()>18)throw new IllegalArgumentException("Search range too large");
+        double ratio=a.has("sizeRatio")?num(a,"sizeRatio"):1;
+        var current=e.getBoundingBox().move(e.position().scale(-1));
+        AABB body=new AABB(current.minX*ratio,current.minY*ratio,current.minZ*ratio,current.maxX*ratio,current.maxY*ratio,current.maxZ*ratio);
+        java.util.function.Predicate<Vec3> fits=feet->{
+          var box=body.move(feet).deflate(1e-7);
+          return level.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),BlockPos.containing(box.maxX,box.maxY,box.maxZ))
+            && level.getWorldBorder().isWithinBounds(box) && !level.getBlockCollisions(e,box).iterator().hasNext();
+        };
+        if(range.inflate(1e-7).contains(target)&&fits.test(target))return point(target);
+        // Vanilla searches for a box center. Script positions refer to the feet.
+        Vec3 offset=body.getCenter();
+        var allowed=net.minecraft.world.phys.shapes.Shapes.create(range.move(offset));
+        return level.findFreePosition(e,allowed,target.add(offset),body.getXsize(),body.getYsize(),body.getZsize())
+          .map(center->center.subtract(offset)).filter(fits).map(GameAccess::point).orElse(null);
+      }
       case "entity.snapshot":return snapshot(e);
       case "entity.passengers":return e.getPassengers().stream().map(GameAccess::identity).toList();
       case "entity.target":return e instanceof Mob mob && mob.getTarget()!=null ? identity(mob.getTarget()) : null;
@@ -289,41 +337,6 @@ public final class GameAccess {
       case "player.mode.get":return player.gameMode.getGameModeForPlayer().getName();
       case "player.mode.set":player.setGameMode(net.minecraft.world.level.GameType.byName(str(args,"mode")));return null;
       case "player.scale.get":return player.getScale();
-      case "player.scale.set":{
-        var key=ResourceLocation.fromNamespaceAndPath("${modId}","player_scale");
-        double factor=num(args,"factor");
-        // Keep distances in body lengths per tick consistent. Existing modifiers stay intact.
-        for(var attribute:List.of(Attributes.SCALE,Attributes.MOVEMENT_SPEED,Attributes.STEP_HEIGHT,
-            Attributes.BLOCK_INTERACTION_RANGE,Attributes.ENTITY_INTERACTION_RANGE,Attributes.JUMP_STRENGTH,
-            Attributes.GRAVITY,Attributes.SAFE_FALL_DISTANCE)){
-          var instance=player.getAttribute(attribute);
-          if(instance==null)continue;
-          if(factor==1)instance.removeModifier(key);
-          else instance.addOrUpdateTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(key,factor-1,
-            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-        }
-        player.refreshDimensions();return null;
-      }
-      case "player.findFreePosition":{
-        var level=player.serverLevel();
-        Vec3 target=vector(args.getAsJsonObject("target"));
-        AABB range=new AABB(vector(args.getAsJsonObject("min")),vector(args.getAsJsonObject("max")));
-        if(range.getXsize()>18||range.getYsize()>18||range.getZsize()>18)throw new IllegalArgumentException("Search range too large");
-        double ratio=args.has("sizeRatio")?num(args,"sizeRatio"):1;
-        var current=player.getBoundingBox().move(player.position().scale(-1));
-        AABB body=new AABB(current.minX*ratio,current.minY*ratio,current.minZ*ratio,current.maxX*ratio,current.maxY*ratio,current.maxZ*ratio);
-        java.util.function.Predicate<Vec3> fits=feet->{
-          var box=body.move(feet).deflate(1e-7);
-          return level.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),BlockPos.containing(box.maxX,box.maxY,box.maxZ))
-            && level.getWorldBorder().isWithinBounds(box) && !level.getBlockCollisions(player,box).iterator().hasNext();
-        };
-        if(range.inflate(1e-7).contains(target)&&fits.test(target))return point(target);
-        // Vanilla searches for a box center. Script positions refer to the feet.
-        Vec3 offset=body.getCenter();
-        var allowed=net.minecraft.world.phys.shapes.Shapes.create(range.move(offset));
-        return level.findFreePosition(player,allowed,target.add(offset),body.getXsize(),body.getYsize(),body.getZsize())
-          .map(center->center.subtract(offset)).filter(fits).map(GameAccess::point).orElse(null);
-      }
       case "player.movement":return Map.of("sneaking",player.isShiftKeyDown(),"sprinting",player.isSprinting(),"swimming",player.isSwimming(),"onGround",player.onGround(),
         "input",Map.of("forward",player.zza,"right",-player.xxa));
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());

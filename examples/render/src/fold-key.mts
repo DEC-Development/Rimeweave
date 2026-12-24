@@ -12,7 +12,14 @@ import {
   type Gate,
 } from "./gate-tools.mts";
 import { render, type Surface } from "@dec-development/rimeweave/render";
-import { system, world, vec, type Player, type Vector3 } from "@dec-development/rimeweave/runtime";
+import {
+  system,
+  world,
+  vec,
+  type Entity,
+  type Player,
+  type Vector3,
+} from "@dec-development/rimeweave/runtime";
 
 export const key = defineItem({
   id: "fold_key",
@@ -330,10 +337,21 @@ function use(player: Player, block?: Vector3) {
 }
 
 // Search only on the outgoing side. Native collision uses the destination body size.
-function exitPosition(player: Player, gate: Surface, target: Vector3, sizeRatio: number) {
+function exitPosition(
+  player: Entity,
+  gate: Surface,
+  target: Vector3,
+  sizeRatio: number,
+  body?: Body,
+) {
   const { up, right, front } = render.surfaceAxes(gate);
-  const scale = (player.scale ?? 1) * sizeRatio;
-  const half = vec.of(0.3 * scale, 0.9 * scale, 0.3 * scale);
+  const scale = (player as Player).scale ?? 1;
+  const half = vec.scale(
+    body
+      ? vec.of(body.width, body.height, body.width)
+      : vec.of(0.6 * scale, 1.8 * scale, 0.6 * scale),
+    sizeRatio / 2,
+  );
   const center = vec.add(gate.center, vec.scale(front, 1.5));
   const span = (axis: "x" | "y" | "z") =>
     Math.max(
@@ -353,44 +371,71 @@ function exitPosition(player: Player, gate: Surface, target: Vector3, sizeRatio:
   );
 }
 
+type Body = ReturnType<NonNullable<Entity["getBody"]>>;
+// A creature can rest on a solid block slightly below the floor portal.
+// Treat that contact as entry only until it has moved clear of the exit.
 function travel(
-  player: Player,
+  actor: Entity,
   a: Surface,
   b: Surface,
   start: Vector3,
   end: Vector3,
   ratio: number,
+  body?: Body,
 ) {
-  const size = player.scale ?? 1;
-  // Use the leading face on floors and ceilings, so solid supports do not prevent crossing.
-  const support = vec.of(0, 0.9 * size * (1 - a.normal.y), 0);
-  const hit = render.intersectSurface(a, vec.add(start, support), vec.add(end, support));
+  const player = actor as Player;
+  const size = body ? 1 : (player.scale ?? 1);
+  const radius = body ? body.width / 2 : 0.3 * size,
+    half = body ? body.height / 2 : 0.9 * size;
+  const support = vec.of(0, half * (1 - a.normal.y), 0);
+  const tip = vec.add(end, support);
+  let hit = render.intersectSurface(a, vec.add(start, support), tip);
+  if (
+    !hit &&
+    body &&
+    a.normal.y > 0.999 &&
+    body.position.y <= start.y &&
+    Math.abs(tip.y - a.center.y) <= 0.09
+  ) {
+    hit = render.intersectSurface(
+      a,
+      vec.add(tip, vec.of(0, 0.1, 0)),
+      vec.subtract(tip, vec.of(0, 0.1, 0)),
+    );
+  }
   if (!hit) return false;
   const { right, up } = render.surfaceAxes(a);
-  const extent = (v: Vector3) =>
-    size * (0.3 * (Math.abs(v.x) + Math.abs(v.z)) + 0.9 * Math.abs(v.y));
+  const extent = (v: Vector3) => radius * (Math.abs(v.x) + Math.abs(v.z)) + half * Math.abs(v.y);
   if (
     Math.abs(hit.horizontal) + extent(right) > a.width / 2 + 0.001 ||
     Math.abs(hit.vertical) + extent(up) > a.height / 2 + 0.001
   )
     return false;
-  const old = factors.get(player.id) ?? 1;
+  const old = body?.factor ?? factors.get(player.id) ?? 1;
   const next = Math.max(0.0625, Math.min(16, old * ratio));
   const transform = render.surfaceTransform(a, scaledWindow(a, b, next / old), next / old);
   const mapped = transform.point(vec.add(end, support));
-  const feet = vec.subtract(mapped, vec.of(0, 0.9 * size * (next / old) * (1 - b.normal.y), 0));
-  const landing = exitPosition(player, b, feet, next / old);
+  const feet = vec.subtract(mapped, vec.of(0, half * (next / old) * (1 - b.normal.y), 0));
+  const landing = exitPosition(actor, b, feet, next / old, body);
   if (!landing) {
+    if (body) return false;
     player.teleport({ ...start, dimension: player.dimension.id });
     return true;
   }
-  const look = transform.direction(player.viewDirection);
-  const rotation = player.rotation;
+  const look = transform.direction(actor.viewDirection);
   const horizontal = Math.hypot(look.x, look.z);
   const fallback = Math.abs(b.normal.y) > 0.999 ? render.surfaceAxes(b).up : b.normal;
   const heading = horizontal < 0.01 ? fallback : look;
   const yaw = (Math.atan2(-heading.x, heading.z) * 180) / Math.PI;
   let pitch = (-Math.atan2(look.y, horizontal) * 180) / Math.PI;
+  if (body) {
+    const velocity = transform.direction(actor.velocity);
+    if (next !== old) actor.setScaleFactor!(next);
+    actor.teleport({ ...landing, dimension: actor.dimension.id }, { yaw, pitch });
+    actor.velocity = velocity;
+    return true;
+  }
+  const rotation = player.rotation;
   if (Math.abs(a.normal.y) > 1e-5 || Math.abs(b.normal.y) > 1e-5) {
     // Ease the camera back to an upright horizon while momentum follows the full 3D rotation.
     pitch = 0;
@@ -411,9 +456,40 @@ function travel(
   return true;
 }
 
+let exits = new Map<string, Surface>();
+function animals(player: Player, from: Gate, to: Gate, scale: number, locks: Map<string, Surface>) {
+  const radius = Math.hypot(from.width, from.height) / 2 + 3;
+  for (const mob of player.dimension.getEntities({ location: from.center, radius })) {
+    if (locks.has(mob.id) || mob.typeId === "minecraft:player") continue;
+    const body = mob.getBody!();
+    if (!body.animal) continue;
+    const { position, previous } = body;
+    if (exits.get(mob.id) === from) {
+      const center = vec.add(position, vec.of(0, body.height / 2, 0));
+      const { front, right, up } = render.surfaceAxes(from);
+      const delta = vec.subtract(center, from.center);
+      if (
+        Math.abs(vec.dot(delta, front)) <= 0.14 + (Math.abs(front.y) * body.height) / 2 &&
+        Math.abs(vec.dot(delta, right)) <= from.width / 2 &&
+        Math.abs(vec.dot(delta, up)) <= from.height / 2
+      )
+        locks.set(mob.id, from);
+      continue;
+    }
+    if (
+      vec.distance(previous, position) > 8 ||
+      !mob.isAlive ||
+      mob.vehicle ||
+      mob.passengers.length
+    )
+      continue;
+    if (travel(mob, from, to, previous, position, scale, body)) locks.set(mob.id, to);
+  }
+}
 if (render.supportsWorldView)
   system.runInterval(() => {
     const online = new Set<string>();
+    const locks = new Map<string, Surface>();
     // The connection list can outlive the level entity by one tick during shutdown.
     for (const { id } of world.getPlayers()) {
       const player = world.getPlayer(id);
@@ -440,6 +516,8 @@ if (render.supportsWorldView)
         bind(player, "cyan", first, second, pair.warped, selected);
         bind(player, "gold", second, first, pair.warped, 1 / selected);
       }
+      animals(player, first, second, pair.scale, locks);
+      animals(player, second, first, 1 / pair.scale, locks);
       const end = player.position;
       if (vec.distance(previous, end) <= 8) {
         if (!travel(player, first, second, previous, end, pair.scale))
@@ -447,6 +525,7 @@ if (render.supportsWorldView)
       }
       pair.previous = player.position;
     }
+    exits = locks;
     for (const id of sessions.keys())
       if (!online.has(id)) {
         disconnected(id);

@@ -131,6 +131,12 @@ export interface Rotation {
 }
 
 export interface EntityAccess {
+  /** Fabric: current collision dimensions and feet positions at the last tick and now. */
+  getBody?(): {position:Vector3; previous:Vector3; width:number; height:number; factor:number; animal:boolean};
+  /** Fabric: nearest feet position in the box that fits the current pose, without requiring ground. */
+  findFreePosition?(target: Vector3, min: Vector3, max: Vector3, sizeRatio?: number): Vector3 | undefined;
+  /** Fabric multiplier, transient on players and saved on mobs. Set to one to remove this project's modifier. */
+  setScaleFactor?(factor: number): void;
   readonly visuals: import("./visual-property.mts").EntityVisuals;
   readonly model?: import("./entity-model.mts").EntityModel;
   readonly motion: {

@@ -84,16 +84,6 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         if(!["survival","creative","adventure","spectator"].includes(mode))throw Error("Unknown game mode: "+mode);
         call("player.mode.set",{id,mode});
       },
-      ...(typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? {
-        setScaleFactor(factor: number) {
-          if (!(factor >= 0.0625 && factor <= 16)) throw RangeError("Invalid scale factor");
-          call("player.scale.set", {id,factor});
-        },
-        findFreePosition(target: Vector3, min: Vector3, max: Vector3, sizeRatio = 1) {
-          if (!Number.isFinite(sizeRatio) || sizeRatio<=0) throw RangeError("Invalid size ratio");
-          return call<Vector3 | null>("player.findFreePosition", {id,target:point(target),min:point(min),max:point(max),sizeRatio}) ?? undefined;
-        },
-      } : {}),
       get scale() { return snapshotScale(id); },
       get movement() { return call<PlayerMovement>("player.movement",{id}); },
       get experience() { return call<PlayerExperience>("player.experience",{id}); },
@@ -146,6 +136,17 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     const native=base(identity);
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
     const access: EntityAccess = {
+      ...(typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? {
+        getBody() { return call<ReturnType<NonNullable<EntityAccess["getBody"]>>>("entity.body",{id}); },
+        setScaleFactor(factor: number) {
+          if (!(factor >= 0.0625 && factor <= 16)) throw RangeError("Invalid scale factor");
+          call("entity.scale.set", {id,factor});
+        },
+        findFreePosition(target: Vector3, min: Vector3, max: Vector3, sizeRatio = 1) {
+          if (!Number.isFinite(sizeRatio) || sizeRatio<=0) throw RangeError("Invalid size ratio");
+          return call<Vector3 | null>("entity.findFreePosition", {id,target:point(target),min:point(min),max:point(max),sizeRatio}) ?? undefined;
+        },
+      } : {}),
       get visuals() { return entityVisuals(native, invoke); },
       get model() {
         return currentModel(native, () => call<{position: Vector3; yaw: number; age?: number}>("entity.pose", {id}));
