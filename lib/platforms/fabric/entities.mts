@@ -1,3 +1,4 @@
+import { worldViewSources } from "./world-view.mts";
 import { javaPlayerMotionSources } from "../java/player-motion.mts";
 import { java1211 } from "../java/versions/1.21.1.mts";
 import { createHash } from "node:crypto";
@@ -32,7 +33,7 @@ import {
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
 export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
   if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
-  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering):undefined;
+  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,!!content.rendering):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
@@ -46,7 +47,9 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   }
   const pkg = "rimeweave.generated_" + c.id;
   const rules=javaItemRules(c.id,content,true);
+  const views = content.rendering ? worldViewSources(c.id) : undefined;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
+  const mixins = [playerMotion?.mixinName, rules?.name, views?.name].filter(Boolean);
   const hudSources=hud||content.rendering?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,false);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
@@ -74,6 +77,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        views,
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
@@ -124,7 +128,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         version: "1.0.0",
         environment: "*",
         entrypoints: { main: [pkg + ".EntityInit"], client: [pkg + ".EntityClient"] },
-        mixins:[...(playerMotion?[playerMotion.mixinName]:[]),...(rules?[rules.name]:[])],
+        ...(mixins.length ? {mixins} : {}),
         depends: {
           fabricloader: ">=" + java1211.fabric.loader,
           minecraft: java1211.minecraft,
@@ -153,6 +157,16 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       writeFileSync(join(clientBridge,"PlayerMotionHandMixin.java"),playerMotion.handMixin);
       writeFileSync(join(clientBridge,"PlayerMotionItemMixin.java"),playerMotion.itemMixin);
       writeFileSync(join(dir,"src","main","resources",playerMotion.mixinName),playerMotion.mixin);
+    }
+    if (views) {
+      const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);
+      mkdirSync(clientBridge,{recursive:true});
+      writeFileSync(join(clientBridge,"HudWorldViews.java"),views.client);
+      writeFileSync(join(clientBridge,"WorldViewMixin.java"),views.mixin);
+      writeFileSync(join(clientBridge,"ViewSectionsMixin.java"),views.sections);
+      writeFileSync(join(clientBridge,"ViewCameraMixin.java"),views.camera);
+      writeFileSync(join(clientBridge,"ViewMotionMixin.java"),views.motion);
+      writeFileSync(join(dir,"src","main","resources",views.name),JSON.stringify(views.config));
     }
     if(hudSources){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});writeFileSync(join(bridge,"HudPackets.java"),hudSources.common);writeFileSync(join(clientBridge,"HudClient.java"),hudSources.client);}
     if(containerSources||uiMotion){const clientBridge=join(dir,"src","client","java","rimeweave","mod_"+c.id);mkdirSync(clientBridge,{recursive:true});if(containerSources){writeFileSync(join(bridge,"ContainerMenus.java"),containerSources.common);writeFileSync(join(clientBridge,"ContainerClient.java"),containerSources.client);}if(uiMotion)writeFileSync(join(clientBridge,"UiMotion.java"),uiMotion);}
@@ -228,6 +242,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         name === "rimeweave/mod_" + c.id + "/RWBlockData.class" ||
         name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
         name.startsWith("rimeweave/mod_" + c.id + "/rules/Content") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/mixin/view/") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
         name.startsWith("rimeweave/mod_" + c.id + "/PlayerMotion") ||
         name.startsWith("rimeweave/mod_" + c.id + "/mixin/PlayerMotion") ||
@@ -240,6 +255,14 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       name.endsWith(".class")
     )
       out[name] = bytes;
+  if (views) {
+    const archive=unzipSync(readFileSync(artifact));
+    const entry=Object.entries(archive).find(([name,bytes])=>name.endsWith("refmap.json")&&Buffer.from(bytes).toString().includes("WorldViewMixin"));
+    if(!entry)throw Error("Fabric world view mixin reference map is missing");
+    const refmap=c.id+".world-view.refmap.json";
+    out[refmap]=entry[1];
+    out[views.name]=JSON.stringify({...views.config,refmap});
+  }
   if(playerMotion){
     const archive=unzipSync(readFileSync(artifact));
     const entry=Object.entries(archive).find(([name,bytes])=>name.endsWith("refmap.json")&&Buffer.from(bytes).toString().includes("PlayerMotionModelMixin"));
@@ -285,6 +308,7 @@ export function applyFabricEntities(
   metadata.entrypoints.client ??= [];
   metadata.entrypoints.client.push(`rimeweave.generated_${c.id}.EntityClient`);
   metadata.depends["fabric-api"] = ">=" + java1211.fabric.api;
+  if(content.rendering)metadata.mixins=[...(metadata.mixins??[]),c.id+".world-view.mixins.json"];
   if(content.playerAnimations?.length)metadata.mixins=[...(metadata.mixins??[]),c.id+".player-motion.mixins.json"];
   if(files[c.id+".item-rules.mixins.json"])metadata.mixins=[...(metadata.mixins??[]),c.id+".item-rules.mixins.json"];
   files["fabric.mod.json"] = JSON.stringify(metadata, null, 2);

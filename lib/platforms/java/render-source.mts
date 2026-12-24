@@ -3,8 +3,11 @@ import { skins } from "../../../sdk/render/skins.mts";
 /** Client world pass. Frames share the existing per-player payload channel with HUDs. */
 export function worldRenderHook(loader: "fabric" | "neoforge" | "forge") {
   if (loader === "fabric")
-    return `net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(ctx ->
-      drawSurfaces(ctx.matrixStack(),ctx.camera()));`;
+    return `net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(HudWorldViews::rememberMotion);
+    net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+      HudWorldViews.draw(ctx.matrixStack(),ctx.camera());
+      drawSurfaces(ctx.matrixStack(),ctx.camera());
+    });`;
   const neo = loader === "neoforge";
   const event =
     (neo ? "net.neoforged.neoforge" : "net.minecraftforge") + ".client.event.RenderLevelStageEvent";
@@ -13,7 +16,7 @@ export function worldRenderHook(loader: "fabric" | "neoforge" | "forge") {
     });`;
 }
 
-export const worldRenderSource = `
+export function worldRenderSource(fabric: boolean) { return `
   private record Surface(net.minecraft.client.multiplayer.ClientLevel world,long expires,float[] vertices,int[] colors,float[] uv,ResourceLocation[] textures,double x,double y,double z) {}
   private static final java.util.Map<String,Surface> surfaces=new java.util.HashMap<>();
   private static final net.minecraft.core.Direction[] faces={
@@ -63,6 +66,9 @@ export const worldRenderSource = `
     if(tiles.size()>2048 || (surfaces.size()>=64&&!surfaces.containsKey(key)))return;
     JsonObject origin=data.getAsJsonObject("center"),right=data.getAsJsonObject("right");
     float rx=right.get("x").getAsFloat(),rz=right.get("z").getAsFloat();
+    float ry=right.has("y")?right.get("y").getAsFloat():0;
+    var up=data.getAsJsonObject("up");
+    float ux=up==null?0:up.get("x").getAsFloat(),uy=up==null?1:up.get("y").getAsFloat(),uz=up==null?0:up.get("z").getAsFloat();
     float[] xyz=new float[12*tiles.size()];int[] rgb=new int[tiles.size()];
     float[] uv=new float[4*tiles.size()];
     ResourceLocation[] textures=new ResourceLocation[tiles.size()];
@@ -81,10 +87,10 @@ export const worldRenderSource = `
           py=y+u*a.get(13).getAsFloat()+v*a.get(16).getAsFloat();
           pz=a.get(11).getAsFloat()+u*a.get(14).getAsFloat()+v*a.get(17).getAsFloat();
         }
-        xyz[i++]=px*rx+pz*rz;xyz[i++]=py;xyz[i++]=px*rz-pz*rx;
+        xyz[i++]=px*rx+py*ux+pz*rz;xyz[i++]=px*ry+py*uy;xyz[i++]=px*rz+py*uz-pz*rx;
       }
     }
-    surfaces.put(key,new Surface(world,world.getGameTime()+data.get("ttl").getAsInt(),xyz,rgb,uv,textures,
+    surfaces.put(key,new Surface(world,data.get("ttl").getAsInt()<0?Long.MAX_VALUE:world.getGameTime()+data.get("ttl").getAsInt(),xyz,rgb,uv,textures,
       origin.get("x").getAsDouble(),origin.get("y").getAsDouble(),origin.get("z").getAsDouble()));
   }
   private static void drawSurfaces(com.mojang.blaze3d.vertex.PoseStack pose,net.minecraft.client.Camera camera) {
@@ -103,7 +109,9 @@ export const worldRenderSource = `
     boolean textured=texture!=null;
     var type=textured?net.minecraft.client.renderer.RenderType.entityCutoutNoCull(texture):net.minecraft.client.renderer.RenderType.debugQuads();
     var vertices=buffers.getBuffer(type);
-    for(Surface s:surfaces.values()){
+    for(var entry:surfaces.entrySet()){
+      ${fabric ? "if(!HudWorldViews.includeSurface(entry.getKey()))continue;" : ""}
+      Surface s=entry.getValue();
       pose.pushPose();
       pose.translate(s.x-eye.x,s.y-eye.y,s.z-eye.z);
       var matrix=pose.last().pose();
@@ -119,6 +127,7 @@ export const worldRenderSource = `
     }
     buffers.endBatch(type);
   }`;
+}
 
 export const captureBlocksSource = `
         case "dimension.capture":{

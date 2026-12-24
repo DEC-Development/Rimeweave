@@ -2,6 +2,35 @@
 
 `@dec-development/rimeweave/render` 将场景投影到可读取的颜色和深度缓冲。相机和网格只依赖 TypeScript。读取维度、调度和显示使用 SDK 运行时。项目选择 `"mode": "runtime"`。
 
+## Fabric 世界视图
+
+`render.supportsWorldView` 标识 Fabric 运行时。`render.setWorldView(player, id, view, screen)` 把世界的一个视角显示到独立的空间矩形 `screen` 上。`screen.normal` 指向观看者，`view.window.normal` 指向取景方向。`view.near` 默认裁到取景窗口，`far` 默认 256。每个 ID 绑定一次，替换时复用 ID，停止时调用 `render.clearWorldView(player, id)`。同一客户端最多八个视图，每个可见视图都要额外渲染一次世界，避免在每刻重新绑定。
+
+机位可以使用固定的 `position`、相对客户端眼睛的 `offset` 或从函数采样的 `grid`。下面的取景窗口朝正 Z。观察者沿 Z 前进一格，虚拟机位前进两格，横向偏移随深度弯曲。
+
+```ts
+import { render } from "@dec-development/rimeweave/render";
+import { vec, type Vector3, type Player } from "@dec-development/rimeweave/runtime";
+
+function show(player: Player) {
+  if (!render.supportsWorldView) return;
+  const screen = { center: vec.of(0, 66, 0), normal: vec.of(0, 0, -1), width: 3, height: 3 };
+  const window = { ...screen, center: vec.of(12, 66, 0), normal: vec.of(0, 0, 1) };
+  const map = (p: Vector3) => vec.of(12 + p.x + 0.03 * p.z * p.z, p.y, 2 * p.z);
+  const grid = render.sampleSpace(map, vec.of(-8, 58, -16), vec.of(16, 16, 16), 6);
+  render.setWorldView(player, "bend", { grid, window }, screen);
+  return () => render.clearWorldView(player, "bend");
+}
+```
+
+`sampleSpace(map, min, size, count)` 每轴采 2 至 8 个点。客户端逐帧对眼睛位置做三线性插值，超出采样范围不显示。仿射变换每轴两个点即可。`render.intersectSurface(screen, start, end)` 返回正面穿过矩形的交点、线段比例 `t` 和局部坐标。脚本可用 `map(end)` 保留越界位移，用 `render.mapVector(map, end, velocity)` 计算局部速度，视线方向变换后应归一化。反向移动需另给逆映射。Fabric 世界视图项目在同维度传送玩家时，可给 `player.teleport` 的第二个参数传入 `{ relativeYaw }`，按角度同步旋转客户端当前视线和水平速度，传 0 保持原方向，俯仰角和竖直速度不变。`render.drawRects` 在平面局部坐标画色块，省略 ttl 时保留至显式清除、换维度或断线，`render.clearSurface` 可提前清除。
+
+`render.surfaceAxes(surface)` 从 `normal` 和可选的 `up` 得到正交基。`render.surfaceTransform(from, to, depthScale)` 的 `point` 按两个矩形宽高比和深度比例映射位置，`direction` 只旋转方向。设置投影窗口的宽高为源矩形宽高乘以 `k`，深度比例也取 `k`，三个轴就使用相同的线性尺度。折界器让竖直门的底边对齐，并把同一比例用于眼睛、出口点和玩家的空间尺度。`player.setScaleFactor(k)` 通过此模组独立的原生属性修饰符改变玩家大小、步距、交互距离、跳跃和重力大小。重力方向保持竖直向下。`player.findFreePosition` 最后一个参数是相对当前体型的倍率，可在传送前测试空间。原生属性修饰符是临时的，示例另存 `fold.factor`，重进时恢复。
+
+`view.warp` 可选用 `render.sampleWarp((u,v) => [u,v], fadeDistance)` 生成的 32 × 32 网格。参数和返回值均为左下角起算的 0 至 1 纹理坐标。网格只改变像素采样，不改碰撞。默认不开启。`follow` 预览穿面时的视角，跨朝向时通过 `relativeYaw` 和 `relativePitch` 传递转角，客户端旋转速度并逐渐消除相机侧倾。
+
+当前只使用本维度已加载场景，门内只合成出口前方可见的视图及对应同名边框，排除出口自身。每帧最多额外更新一个嵌套视图，缓存上限为 512 × 512。更深的重复图像来自上一轮缓存，快速移动时会有延迟。参见[折界器](../examples/render/src/fold-key.mts)。
+
 ## 场景
 
 用 `render.scene()` 创建场景，加入模型，再对一个或多个玩家调用 `show`。下面的函数接收一个 SDK 玩家，返回场景供调用方隐藏或释放。

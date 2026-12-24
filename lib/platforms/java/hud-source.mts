@@ -37,7 +37,7 @@ public final class HudPackets {
   }
   ${events.methods}
 }`;
-  const reset = rendering ? "{frame=null;surfaces.clear();}" : "frame=null";
+  const reset = rendering ? `{frame=null;surfaces.clear();${target==="fabric"?"HudWorldViews.clear();":""}}` : "frame=null";
   const client = `package ${pkg};
 import com.google.gson.*;
 import net.minecraft.client.Minecraft;
@@ -60,11 +60,12 @@ public final class HudClient {
     HudRenderCallback.EVENT.register((graphics,tick)->render(graphics));`
     }
   }
-  ${rendering ? worldRenderSource : ""}
+  ${rendering ? worldRenderSource(target==="fabric") : ""}
   ${screens.length ? clientScreen(c.id, screens) : ""}
   private static void receive(String data){
     JsonElement value=JsonParser.parseString(data);JsonObject next=value.isJsonObject()?value.getAsJsonObject():null;
     ${screens.length ? 'if(next!=null&&next.has("screen")){openScreen(next.get("screen").getAsString());return;}' : ""}
+    ${rendering && target==="fabric" ? 'if(next!=null&&next.has("worldView")){HudWorldViews.receive(next);return;}' : ""}
     ${rendering ? 'if(next!=null&&next.has("surface")){surface(next);return;}' : ""}
     if(next!=null&&(frame==null||!java.util.Objects.equals(frame.get("id"),next.get("id"))))opened=System.nanoTime();frame=next;
   }

@@ -1,7 +1,7 @@
 import { javaStatusOperations } from "./status.mts";
 /** Compiled with each loader's actual game dependencies, then called by the V8 host. */
 import { captureBlocksSource } from "./render-source.mts";
-export function javaGameSource(modId: string, playerMotions=false, rendering=false) { return `package rimeweave.mod_${modId};
+export function javaGameSource(modId: string, playerMotions=false, rendering=false, fabricViews=false) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -234,7 +235,24 @@ public final class GameAccess {
       case "entity.health":{LivingEntity living=living(e);living.setHealth((float)Math.min(num(a,"value"),living.getMaxHealth()));return null;}
       case "entity.velocity":e.setDeltaMovement(vector(a.getAsJsonObject("value")));e.hurtMarked=true;return null;
       case "entity.impulse":e.setDeltaMovement(e.getDeltaMovement().add(vector(a.getAsJsonObject("value"))));e.hurtMarked=true;return null;
-      case "entity.teleport":{JsonObject location=a.getAsJsonObject("location");Vec3 pos=vector(location);e.teleportTo(level(server,str(location,"dimension")),pos.x,pos.y,pos.z,Set.of(),e.getYRot(),e.getXRot());return null;}
+      case "entity.teleport":{JsonObject location=a.getAsJsonObject("location");Vec3 pos=vector(location);
+        JsonObject rotation=a.getAsJsonObject("rotation");
+        boolean relative=rotation!=null && rotation.has("relativeYaw");
+        float turn=relative?(float)num(rotation,"relativeYaw"):0;
+        float yaw=rotation==null||relative?e.getYRot()+turn:(float)num(rotation,"yaw");
+        float pitch=rotation==null||relative?e.getXRot():(float)num(rotation,"pitch");
+        if(relative && rotation.has("relativePitch"))pitch=Math.clamp(pitch+(float)num(rotation,"relativePitch"),-90f,90f);
+        var destination=level(server,str(location,"dimension"));
+        ${fabricViews ? `if(relative && e instanceof ServerPlayer p && destination==p.serverLevel()){
+          double angle=Math.toRadians(turn);
+          var before=p.getDeltaMovement();
+          // The connection subtracts the server angles. The client applies the delta to its latest look.
+          p.connection.teleport(pos.x,pos.y,pos.z,yaw,pitch,Set.of(RelativeMovement.Y_ROT,RelativeMovement.X_ROT));
+          p.setYHeadRot(yaw);
+          p.setDeltaMovement(before.yRot((float)-angle));
+          return null;
+        }` : ""}
+        e.teleportTo(destination,pos.x,pos.y,pos.z,Set.of(),yaw,pitch);return null;}
       case "entity.damage":{Entity source=str(a,"source")==null?null:require(server,str(a,"source"));var damage=e.damageSources();var cause=switch(str(a,"cause")){case "melee"->source instanceof LivingEntity living?damage.mobAttack(living):damage.generic();case "projectile"->source==null?damage.generic():damage.thrown(source,source);case "magic"->source==null?damage.magic():damage.indirectMagic(source,source);case "fire"->damage.onFire();case "fall"->damage.fall();case "explosion"->damage.explosion(source,source);default->source instanceof LivingEntity living?damage.mobAttack(living):damage.generic();};String custom=str(a,"damageType");if(custom!=null){var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DAMAGE_TYPE,ResourceLocation.parse(custom));var holder=server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE).getHolderOrThrow(key);cause=new net.minecraft.world.damagesource.DamageSource(holder,source);}return e.hurt(cause,(float)num(a,"amount"));}
       case "entity.addEffect","entity.removeEffect":{var effect=BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse(str(a,"typeId"))).orElseThrow();if(op.equals("entity.removeEffect"))living(e).removeEffect(effect);else living(e).addEffect(new MobEffectInstance(effect,integer(a,"duration",1),integer(a,"amplifier",0),false,bool(a,"showParticles",true)));return null;}
       case "entity.remove":if(e instanceof ServerPlayer)throw new IllegalArgumentException("Players cannot be removed");e.discard();return null;
@@ -253,6 +271,42 @@ public final class GameAccess {
       }
       case "player.mode.get":return player.gameMode.getGameModeForPlayer().getName();
       case "player.mode.set":player.setGameMode(net.minecraft.world.level.GameType.byName(str(args,"mode")));return null;
+      case "player.scale.get":return player.getScale();
+      case "player.scale.set":{
+        var key=ResourceLocation.fromNamespaceAndPath("${modId}","player_scale");
+        double factor=num(args,"factor");
+        // Keep distances in body lengths per tick consistent. Existing modifiers stay intact.
+        for(var attribute:List.of(Attributes.SCALE,Attributes.MOVEMENT_SPEED,Attributes.STEP_HEIGHT,
+            Attributes.BLOCK_INTERACTION_RANGE,Attributes.ENTITY_INTERACTION_RANGE,Attributes.JUMP_STRENGTH,
+            Attributes.GRAVITY,Attributes.SAFE_FALL_DISTANCE)){
+          var instance=player.getAttribute(attribute);
+          if(instance==null)continue;
+          if(factor==1)instance.removeModifier(key);
+          else instance.addOrUpdateTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(key,factor-1,
+            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
+        player.refreshDimensions();return null;
+      }
+      case "player.findFreePosition":{
+        var level=player.serverLevel();
+        Vec3 target=vector(args.getAsJsonObject("target"));
+        AABB range=new AABB(vector(args.getAsJsonObject("min")),vector(args.getAsJsonObject("max")));
+        if(range.getXsize()>18||range.getYsize()>18||range.getZsize()>18)throw new IllegalArgumentException("Search range too large");
+        double ratio=args.has("sizeRatio")?num(args,"sizeRatio"):1;
+        var current=player.getBoundingBox().move(player.position().scale(-1));
+        AABB body=new AABB(current.minX*ratio,current.minY*ratio,current.minZ*ratio,current.maxX*ratio,current.maxY*ratio,current.maxZ*ratio);
+        java.util.function.Predicate<Vec3> fits=feet->{
+          var box=body.move(feet).deflate(1e-7);
+          return level.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),BlockPos.containing(box.maxX,box.maxY,box.maxZ))
+            && level.getWorldBorder().isWithinBounds(box) && !level.getBlockCollisions(player,box).iterator().hasNext();
+        };
+        if(range.inflate(1e-7).contains(target)&&fits.test(target))return point(target);
+        // Vanilla searches for a box center. Script positions refer to the feet.
+        Vec3 offset=body.getCenter();
+        var allowed=net.minecraft.world.phys.shapes.Shapes.create(range.move(offset));
+        return level.findFreePosition(player,allowed,target.add(offset),body.getXsize(),body.getYsize(),body.getZsize())
+          .map(center->center.subtract(offset)).filter(fits).map(GameAccess::point).orElse(null);
+      }
       case "player.movement":return Map.of("sneaking",player.isShiftKeyDown(),"sprinting",player.isSprinting(),"swimming",player.isSwimming(),"onGround",player.onGround(),
         "input",Map.of("forward",player.zza,"right",-player.xxa));
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());

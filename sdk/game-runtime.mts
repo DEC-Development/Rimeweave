@@ -12,6 +12,8 @@ import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, Playe
 import type { ItemSnapshot } from "./item.mts";
 import type { Entity, Player } from "./runtime.d.mts";
 
+declare const __RIMEWEAVE_FABRIC__: boolean;
+
 type Identity = { id: string; typeId: string; name?: string };
 type Snapshot = { position: Vector3; velocity: Vector3; viewDirection: Vector3; dimension: DimensionId; alive: boolean; health?: number; maxHealth?: number; inventorySize?: number };
 type NativeBlockHit = { position: Vector3; distance: number; block: WorldBlock };
@@ -53,6 +55,9 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   function stack(value: InventoryStack) {
     return {typeId:identifier(value.typeId),count:integral(value.count, 1, 64, "stack count")};
   }
+  function snapshotScale(id:string) {
+    return typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? call<number>("player.scale.get",{id}) : undefined;
+  }
   function playerAccess(id: string): PlayerAccess {
     return {
       reduceCooldown(category,ticks) {
@@ -75,6 +80,17 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         if(!["survival","creative","adventure","spectator"].includes(mode))throw Error("Unknown game mode: "+mode);
         call("player.mode.set",{id,mode});
       },
+      ...(typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? {
+        setScaleFactor(factor: number) {
+          if (!(factor >= 0.0625 && factor <= 16)) throw RangeError("Invalid scale factor");
+          call("player.scale.set", {id,factor});
+        },
+        findFreePosition(target: Vector3, min: Vector3, max: Vector3, sizeRatio = 1) {
+          if (!Number.isFinite(sizeRatio) || sizeRatio<=0) throw RangeError("Invalid size ratio");
+          return call<Vector3 | null>("player.findFreePosition", {id,target:point(target),min:point(min),max:point(max),sizeRatio}) ?? undefined;
+        },
+      } : {}),
+      get scale() { return snapshotScale(id); },
       get movement() { return call<PlayerMovement>("player.movement",{id}); },
       get experience() { return call<PlayerExperience>("player.experience",{id}); },
       addExperience(points) { call("player.experience.add",{id,amount:integral(points,-2147483647,2147483647,"experience amount")}); },
@@ -169,7 +185,11 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       },
       data:data(id),
       get inventory() { const size=snapshot().inventorySize;return size == null ? undefined : inventory({id},size); },
-      teleport(location) { call("entity.teleport",{id,location:{...point(location),dimension:location.dimension}}); },
+      teleport(location,rotation) {
+        if(rotation && ("relativeYaw" in rotation ? !Number.isFinite(rotation.relativeYaw)||!Number.isFinite(rotation.relativePitch??0) :
+          !Number.isFinite(rotation.pitch)||Math.abs(rotation.pitch)>90||!Number.isFinite(rotation.yaw)))throw RangeError("Invalid rotation");
+        call("entity.teleport",{id,location:{...point(location),dimension:location.dimension},...(rotation?{rotation}:{})});
+      },
       applyImpulse(impulse) { call("entity.impulse",{id,value:point(impulse)}); },
       damage(amount,options={}) { return call<boolean>("entity.damage",{id,amount:positive(amount),source:options.source?.id,cause:options.cause??"generic",damageType:options.damageType?identifier(options.damageType):undefined}); },
       addEffect(typeId,options) {

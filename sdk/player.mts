@@ -1,6 +1,6 @@
 import type { PlayerAnimation } from "./motion.mts";
 import type { EquipmentSlot, ItemSnapshot } from "./item.mts";
-import type { InventoryStack } from "./game.mts";
+import type { InventoryStack, Vector3 } from "./game.mts";
 
 export type PlayerEquipmentSlot = EquipmentSlot | "mainhand";
 export type GameMode = "survival" | "creative" | "adventure" | "spectator";
@@ -45,6 +45,11 @@ export interface PlayerAccess {
   readonly equipment: PlayerEquipment;
   selectedSlot: number;
   gameMode: GameMode;
+  /** Fabric: nearest feet position in the box that fits the current pose, without requiring ground. */
+  findFreePosition?(target: Vector3, min: Vector3, max: Vector3, sizeRatio?: number): Vector3 | undefined;
+  /** Fabric transient multiplier. Set to one to remove this project's modifier. */
+  setScaleFactor?(factor: number): void;
+  readonly scale?: number;
   readonly movement: PlayerMovement;
   readonly experience: PlayerExperience;
   addExperience(points: number): void;

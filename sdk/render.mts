@@ -1,3 +1,16 @@
+import {
+  drawRects,
+  clearSurface,
+  sampleSpace,
+  sampleWarp,
+  mapVector,
+  setWorldView,
+  clearWorldView,
+  supportsWorldView,
+} from "./render/world-view.mts";
+import { surfaceAxes } from "./render/geometry.mts";
+import { surfaceTransform, intersectSurface } from "./render/crossing.mts";
+export type { WorldView, SpaceGrid, ViewWarp } from "./render/world-view.mts";
 import { onFrame } from "./render/frame.mts";
 import { scene, portal } from "./render/scene.mts";
 import { Camera, portalCamera, type CameraOptions } from "./render/camera.mts";
@@ -26,6 +39,17 @@ export type {
 export type { BoxOptions, SceneMesh } from "./render/object.mts";
 
 export const render = {
+  drawRects,
+  clearSurface,
+  sampleSpace,
+  sampleWarp,
+  mapVector,
+  supportsWorldView,
+  setWorldView,
+  clearWorldView,
+  surfaceAxes,
+  surfaceTransform,
+  intersectSurface,
   scene,
   portal,
   createTarget: (width: number, height: number) => new RenderTarget(width, height),

@@ -31,7 +31,7 @@ export async function compileJava(
   const files = runtime
     ? {
         ...java(c, { schema: 1, rules: [] }, target, true),
-        ...javaV8Runtime(c, await bundleJavaRuntime(c, entities.map((e) => e.id), content)),
+        ...javaV8Runtime(c, await bundleJavaRuntime(c, entities.map((e) => e.id), content, target === "fabric")),
       }
     : java(c, rules!, target);
   if (target === "fabric") {

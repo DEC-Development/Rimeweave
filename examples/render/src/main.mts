@@ -1,3 +1,5 @@
+import { render } from "@dec-development/rimeweave/render";
+import "./fold-key.mts";
 import type { Scene } from "@dec-development/rimeweave/render";
 import { system, vec, world, type Player } from "@dec-development/rimeweave/runtime";
 import { gates } from "./gates.mts";
@@ -7,7 +9,7 @@ import { turntable } from "./turntable.mts";
 function selectedScene(player: Player) {
   switch (player.equipment.get("mainhand")?.typeId) {
     case "minecraft:amethyst_shard":
-      return gates;
+      return render.supportsWorldView ? undefined : gates;
     case "minecraft:compass":
       return lookingGlass;
     case "minecraft:clock":
@@ -37,7 +39,9 @@ function close(id: string) {
 
 system.runInterval(() => {
   const disconnected = new Set(active.keys());
-  for (const player of world.getPlayers()) {
+  for (const listed of world.getPlayers()) {
+    const player = render.supportsWorldView ? world.getPlayer(listed.id) : listed;
+    if (!player) continue;
     disconnected.delete(player.id);
     const current = active.get(player.id);
     const create = selectedScene(player);

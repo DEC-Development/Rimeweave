@@ -88,11 +88,11 @@ globalThis.__rimeweaveDispose = () => {try {particles.dispose();__scripts.dispos
 }
 
 /** Bundle the SDK facade against the Java host supplied by ServerAdapter. */
-export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[],content:ContentDefinitions={blocks:[],items:[]}): Promise<string> {
-  return bundleNativeRuntime(c,nativeEntityIds,content,"java");
+export async function bundleJavaRuntime(c: Config, nativeEntityIds?: string[],content:ContentDefinitions={blocks:[],items:[]}, fabric=false): Promise<string> {
+  return bundleNativeRuntime(c,nativeEntityIds,content,"java",fabric);
 }
 
-export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|undefined,content:ContentDefinitions,host:"java"|"levilamina"):Promise<string>{
+export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|undefined,content:ContentDefinitions,host:"java"|"levilamina",fabric=false):Promise<string>{
   const registry = entityEntry(c, nativeEntityIds, content.modelRigs);
   const result = await build({
     entryPoints: [c.entry],
@@ -103,6 +103,7 @@ export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|unde
     target: "es2020",
     sourcemap: "inline",
     logLevel: "silent",
+    define: { __RIMEWEAVE_FABRIC__: String(fabric) },
     inject: registry.inject,
     plugins: [
       projectSources(c,"runtime"),

@@ -23,8 +23,10 @@ export interface Mesh {
 }
 export interface Surface {
   center: Vector3;
-  /** Horizontal normal pointing out of the front of the screen. */
+  /** Outward normal. Fabric world views also accept tilted and horizontal planes. */
   normal: Vector3;
+  /** Local top edge direction. Defaults to world up, or north for horizontal planes. */
+  up?: Vector3;
   width: number;
   height: number;
 }
@@ -37,6 +39,16 @@ export function unit(v: Vector3) {
 
 export function cross(a: Vector3, b: Vector3) {
   return vec.of(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+export function surfaceAxes(surface: Surface) {
+  const { center, width, height } = surface;
+  if (![center.x, center.y, center.z, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+    throw RangeError("Invalid surface bounds");
+  const front = unit(surface.normal);
+  const hint = surface.up ?? (Math.abs(front.y) > .99999 ? vec.of(0,0,-1) : vec.of(0,1,0));
+  const right = unit(cross(hint, front));
+  return {front, right, up: cross(front, right)};
 }
 
 export function axes(surface: Surface) {

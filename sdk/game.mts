@@ -160,7 +160,7 @@ export interface EntityAccess {
   setBaseMaxHealth?(value:number):boolean;
   readonly data: DataStore;
   readonly inventory: Inventory | undefined;
-  teleport(location: EntityLocation): void;
+  teleport(location: EntityLocation, rotation?: Rotation | { relativeYaw: number; relativePitch?: number }): void;
   applyImpulse(impulse: Vector3): void;
   damage(amount: number, options?: DamageOptions): boolean;
   addEffect(typeId: string, options: EffectOptions): void;

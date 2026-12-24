@@ -61,7 +61,7 @@ function link(dimension: Dimension, from: Gate, to: Gate) {
 }
 
 const air = new Set(["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]);
-function clearLanding(dimension: Dimension, p: Vector3, floor: number) {
+export function clearLanding(dimension: Dimension, p: Vector3, floor: number) {
   // Test the player's footprint, not just the single block under their centre.
   if (p.y < floor - 0.001 || p.y > floor + height - 1.8) return false;
   for (let x = Math.floor(p.x - 0.3); x <= Math.floor(p.x + 0.3); x++) {
@@ -77,7 +77,7 @@ function clearLanding(dimension: Dimension, p: Vector3, floor: number) {
         return false;
       for (let y = floor; y < Math.ceil(p.y + 1.8); y++) {
         const block = dimension.getBlock(vec.of(x, y, z));
-        if (!block || !air.has(block.typeId)) return false;
+        if (!block || !air.has(block.typeId) && !/:(short_grass|tall_grass|fern|large_fern)$/.test(block.typeId)) return false;
       }
     }
   }
