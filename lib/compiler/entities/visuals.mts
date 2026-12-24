@@ -18,7 +18,7 @@ import { projectAssets } from "../../project/assets.mts";
 import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 import { motionAssets, clipIdentifier } from "./motion.mts";
-import { visualCondition, visualNumber } from "./visual-condition.mts";
+import { visualCondition, visualNumber, type VisualTarget } from "./visual-condition.mts";
 
 import type { FaceName, FaceUv, ModelCube, ModelBone, ModelGeometry } from "../../../simulator/geometry.mts";
 export type { FaceName, FaceUv, ModelCube, ModelBone, ModelGeometry } from "../../../simulator/geometry.mts";
@@ -165,7 +165,7 @@ export function transitionCondition(
   t: VisualTransition,
   entity: EntityPlan,
   namespace: string,
-  target: "java" | "bedrock",
+  target: VisualTarget,
 ) {
   if (t.behavior !== undefined && t.channel)
     return target === "java"

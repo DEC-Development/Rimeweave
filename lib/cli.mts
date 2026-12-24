@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { resolve, join } from "node:path";
 import { create } from "./project/create.mts";
 import { spawnSync } from "node:child_process";
-import { worldPreview } from "./compiler/world-preview.mts";
+import { worldPreview } from "./dev/preview/world.mts";
 import { watch } from "chokidar";
 import { build } from "./build/build.mts";
 import { startHudPreview } from "./dev/ui/preview.mts";

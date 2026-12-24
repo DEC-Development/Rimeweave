@@ -11,7 +11,9 @@ import {
   transitionCondition,
   zero,
 } from "../../compiler/entities/visuals.mts";
-import { bedrockMotionAssets, clipIdentifier } from "../../compiler/entities/motion.mts";
+import * as molang from "./property-layout.mts";
+import { bedrockMotionAssets } from "./motion.mts";
+import { clipIdentifier } from "../../compiler/entities/motion.mts";
 import { visualCondition, visualNumber } from "../../compiler/entities/visual-condition.mts";
 import { attachedParticle } from "../../compiler/particles/attachments.mts";
 import {
@@ -107,7 +109,7 @@ export function bedrockEntityVisuals(
         return playback.weight === undefined && !playback.when
           ? key
           : {
-              [key]: `${visualNumber(playback.weight ?? 1, entity, c.id, "bedrock", true, true)} * (${visualCondition(playback.when, entity, c.id, "bedrock")})`,
+              [key]: `${visualNumber(playback.weight ?? 1, entity, c.id, molang, true, true)} * (${visualCondition(playback.when, entity, c.id, molang)})`,
             };
       });
       if (state.cues?.length) {
@@ -147,7 +149,7 @@ export function bedrockEntityVisuals(
         ...(state.transitions.length
           ? {
               transitions: state.transitions.map((t) => ({
-                [t.to]: transitionCondition(t, entity, c.id, "bedrock"),
+                [t.to]: transitionCondition(t, entity, c.id, molang),
               })),
             }
           : {}),
@@ -240,7 +242,7 @@ export function bedrockEntityVisuals(
       const selected = new Set(mask ?? plan.bones.keys());
       const visibility = Array.from(plan.bones.keys(), (bone) => ({
         [bone]: selected.has(bone)
-          ? visualCondition(client.render!.visibility?.[bone], entity, c.id, "bedrock", false)
+          ? visualCondition(client.render!.visibility?.[bone], entity, c.id, molang, false)
           : "0.0",
       }));
       const id = `controller.render.${stem}.rw_${key}`;
@@ -248,10 +250,10 @@ export function bedrockEntityVisuals(
       for (const [i, variant] of Array.from((variants ?? []).entries()).reverse()) {
         const alias = `${key}_variant_${i}`;
         textures[alias] = variant.texture.replace(/\.png$/, "");
-        textureExpression = `(${visualCondition(variant.when, entity, c.id, "bedrock", false)}) ? Texture.${alias} : (${textureExpression})`;
+        textureExpression = `(${visualCondition(variant.when, entity, c.id, molang, false)}) ? Texture.${alias} : (${textureExpression})`;
       }
       const channel = (i: number) =>
-        visualNumber(spec.tint[i], entity, c.id, "bedrock", false, true);
+        visualNumber(spec.tint[i], entity, c.id, molang, false, true);
       definitions[id] = {
         geometry: "Geometry.default",
         materials: [{ "*": `Material.${key}` }],
@@ -268,17 +270,17 @@ export function bedrockEntityVisuals(
           ? {
               uv_anim: {
                 offset: (spec.uv.offset ?? [0, 0]).map((n) =>
-                  visualNumber(n, entity, c.id, "bedrock", false),
+                  visualNumber(n, entity, c.id, molang, false),
                 ),
                 scale: (spec.uv.scale ?? [1, 1]).map((n) =>
-                  visualNumber(n, entity, c.id, "bedrock", false),
+                  visualNumber(n, entity, c.id, molang, false),
                 ),
               },
             }
           : {}),
       };
       renderControllers.push(
-        when ? { [id]: visualCondition(when, entity, c.id, "bedrock", false) } : id,
+        when ? { [id]: visualCondition(when, entity, c.id, molang, false) } : id,
       );
     }
     render(0, client.texture, client.render.material, undefined);
@@ -307,7 +309,7 @@ export function bedrockEntityVisuals(
   const imports=legacyBindings(entity);
   const parameters = Object.entries(client.parameters ?? {}).map(([name,value]) => {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw Error("Invalid animation parameter: " + name);
-    return `variable.${name}=${visualNumber(value,entity,c.id,"bedrock",false)};`;
+    return `variable.${name}=${visualNumber(value,entity,c.id, molang,false)};`;
   });
   const preAnimation=[...(imports?.preAnimation??[]),...parameters,...trailUpdates];
   const initialize=imports?.initialize??[];

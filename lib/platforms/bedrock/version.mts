@@ -1,6 +1,7 @@
 import type { Config } from "../../project/types.mts";
 import { compareVersions,versionParts } from "../../project/versions.mts";
-export const bedrockVersion=(c:Config)=>c.resolvedMinecraft??"1.21.50";
+export const bedrockReleases = ["1.21.50", "1.21.120", "1.26.32", "1.26.50", "1.26.70"] as const;
+export const bedrockVersion = (c: Config) => c.resolvedMinecraft ?? bedrockReleases[0];
 export const bedrockEngine=(c:Config)=>versionParts(bedrockVersion(c));
 export const nativeBlockEntities=(c:Config)=>compareVersions(bedrockVersion(c),"1.26.50")>=0;
 /** Stable DDUI arrived before native block inventories. Keep the two gates independent. */

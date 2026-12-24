@@ -52,6 +52,25 @@ test("simulation steps, combat transitions and save/restore are deterministic wi
   assert.equal(sim.actors.length, 0);
 });
 
+test("a timed transition uses the new state's goals in the same tick", () => {
+  const sim = new Simulation({
+    world: floor(),
+    definitions: [{
+      ...guard,
+      states: {
+        initial: "ready",
+        states: { ready: { after: { ticks: 1, event: "calm" } }, idle: { behaviors: [] } },
+      },
+    }],
+  });
+  const actor = sim.spawn("guard", { x: 1, y: 0, z: 0 });
+  sim.step();
+  assert.equal(actor.state, "idle");
+  assert.equal(actor.age, 0);
+  assert.equal(sim.player.health, 20);
+  assert.equal(actor.cooldown, 0);
+});
+
 test("map import, fractional collision, movement, jump and reach", () => {
   const world = floor();
   world.setBlock(1, 0, 0, "demo:slab");

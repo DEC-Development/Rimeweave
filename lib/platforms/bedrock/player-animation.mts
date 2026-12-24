@@ -2,7 +2,7 @@ import type { Config } from "../../project/types.mts";
 import type { PlayerAnimation } from "../../../sdk/motion.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { compilePlayerClips, nativePlayerBones, playerBones } from "../../compiler/entities/player-animation.mts";
-import { bedrockMotionAssets } from "../../compiler/entities/motion.mts";
+import { bedrockMotionAssets } from "./motion.mts";
 
 export function bedrockPlayerAnimations(
   c: Config,

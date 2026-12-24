@@ -1,0 +1,51 @@
+import type { CompiledArtifact } from "../../build/artifacts.mts";
+import { loadJavaParticles } from "../../compiler/particles/assets.mts";
+import type { PreparedContent } from "../../compiler/prepare.mts";
+import type { Config } from "../../project/types.mts";
+import { applyFabricEntities, fabricEntities } from "../fabric/entities.mts";
+import { applyNeoForgeEntities } from "../neoforge/entities.mts";
+import { hasContent } from "./content-source.mts";
+import { javaDamageTypes } from "./damage-types.mts";
+import { java } from "./pack.mts";
+import { bundleJavaRuntime } from "./script.mts";
+import { javaStatusResources } from "./status.mts";
+import { javaV8Runtime } from "./v8.mts";
+import { javaDimensions } from "./worldgen.mts";
+
+export async function compileJava(
+  c: Config,
+  target: "fabric" | "neoforge" | "forge",
+  plan: PreparedContent,
+): Promise<CompiledArtifact> {
+  const { content, entities, rules } = plan;
+  if (target === "forge" && content.dimensions?.length)
+    throw Error("World generation requires Bedrock 1.26.32+, NetEase, Fabric or NeoForge");
+  const runtime = c.mode === "runtime";
+  const particles = loadJavaParticles(c, plan.particles);
+  const needsBridge = !!(plan.huds.length || plan.screens.length || content.itemUses?.length);
+  const generateFabric = target === "fabric" &&
+    (runtime || entities.length || particles.length || hasContent(content) || needsBridge);
+  const generated = generateFabric
+    ? fabricEntities(c, entities, particles, content, needsBridge)
+    : undefined;
+  const files = runtime
+    ? {
+        ...java(c, { schema: 1, rules: [] }, target, true),
+        ...javaV8Runtime(c, await bundleJavaRuntime(c, entities.map((e) => e.id), content)),
+      }
+    : java(c, rules!, target);
+  if (target === "fabric") {
+    if (generateFabric)
+      applyFabricEntities(c, entities, files, generated, particles, content, needsBridge);
+  } else {
+    applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target);
+  }
+  javaDamageTypes(c, plan.damageTypes, files);
+  javaStatusResources(c, content, files);
+  if (content.dimensions?.length) javaDimensions(c.id, content.dimensions, files);
+  return {
+    files,
+    extension: "jar",
+    ...(runtime ? { classifier: `v8-${process.platform}-${process.arch}` } : {}),
+  };
+}

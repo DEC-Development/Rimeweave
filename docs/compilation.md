@@ -37,7 +37,7 @@ rimeweave watch bedrock --minecraft "1.21.50"
 | Fabric | 1.21.1 | JDK 21、Loom 1.10.5、Fabric API 0.116.12+1.21.1 |
 | NeoForge | 1.21.1 | JDK 21、ModDev 1.0.11、NeoForge 21.1.172 |
 | Forge | 1.21.1 | JDK 21、ForgeGradle 7.0.42、Forge 52.1.22、V8 |
-| Bedrock | 1.21.50 | Script API 1.16.0 |
+| Bedrock | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 | 按目标版本和使用的功能选择 [Script API 依赖](#基岩版依赖) |
 | 网易 | 1.19.50 | 原有规则后端，尚无 TS 运行时 |
 | LeviLamina | 1.21.120 | LeviLamina 1.7.5、LegacyScriptEngine Node.js 0.16.1、基岩资源包格式 |
 
@@ -46,6 +46,20 @@ Forge 使用其官方映射与注册接口编译 Java 类。公共 Java 内容�
 LeviLamina 产物包含 `plugins/<id>/` 和配套 `.mcaddon`。runtime 项目默认由基岩原生 Script API 执行 TypeScript 编译后的脚本，实体控制器、动画、状态效果、附魔和粒子变量沿用基岩后端的实现与版本约束。需要直接调用 LSE Node.js 宿主的项目可设置 `"levilaminaRuntime": "node"`，该模式目前支持基础世界、实体、玩家访问、同步取消事件、持久化及无变量粒子。rules 项目由 LSE 游戏 tick 调度规则。
 
 `java-dev` 支持已安装的 Fabric、NeoForge 和 Forge 1.21.1 客户端，使用 V8 Inspector 调试。`levilamina-dev` 启动隔离的 LeviLamina 开发服务器，使用 Minecraft Bedrock Debugger 连接 Script API。两者均在启动前进行正常构建。
+
+## 基岩版依赖
+
+下表列出内置后端可构建的国际基岩版版本和生成的行为包清单依赖。省略 `minecraft.bedrock` 时使用 1.21.50。指定 `1.21.x` 会分别构建 1.21.50 和 1.21.120。各版本的实机验证进度见 [平台与版本](../README.md#平台与版本)。
+
+| 游戏版本 | `@minecraft/server` | 功能差异 |
+| --- | --- | --- |
+| 1.21.50 | 1.16.0 | 不支持按玩家渲染 |
+| 1.21.120 | 1.16.0，按玩家渲染时为 1.18.0 | 支持按玩家渲染 |
+| 1.26.32 | 1.16.0，按玩家渲染时为 1.18.0，启用动态表单或世界生成时为 2.8.0 | 通过脚本注册自定义维度 |
+| 1.26.50 | 2.10.0 | 支持原生方块实体和维度文件 |
+| 1.26.70 | 2.12.0 | 采用新版方块挖掘时间字段 |
+
+版本由 [基岩版后端](../lib/platforms/bedrock/version.mts) 声明。这里描述的是编译器输出，各版本仍需在对应客户端或服务器中验证。
 
 ## 可替换后端
 

@@ -547,6 +547,20 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         );
       evaluate(node);
     }
+    // Only the right operand of a short-circuit expression is conditional.
+    if (ts.isBinaryExpression(node)) {
+      switch (node.operatorToken.kind) {
+        case ts.SyntaxKind.AmpersandAmpersandToken:
+        case ts.SyntaxKind.BarBarToken:
+        case ts.SyntaxKind.QuestionQuestionToken:
+        case ts.SyntaxKind.AmpersandAmpersandEqualsToken:
+        case ts.SyntaxKind.BarBarEqualsToken:
+        case ts.SyntaxKind.QuestionQuestionEqualsToken:
+          visit(node.left, conditional);
+          visit(node.right, true);
+          return;
+      }
+    }
     const nested =
       conditional ||
       ts.isFunctionLike(node) ||

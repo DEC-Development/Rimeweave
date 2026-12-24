@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import type { Config } from "../../project/types.mts";
 import type { Declarations } from "../../compiler/declarations.mts";
 import type { Program } from "../../../sdk/index.mts";
-import type { CompiledArtifact } from "../../build/backend.mts";
+import type { CompiledArtifact } from "../../build/artifacts.mts";
 import { validateContent } from "../../compiler/content.mts";
 import { bundleNativeRuntime } from "../java/script.mts";
 import { leviHost } from "./host.mts";
@@ -18,6 +18,8 @@ export async function leviArtifact(
     rules: Program | undefined,
   ) => Promise<CompiledArtifact>,
 ): Promise<CompiledArtifact> {
+  if (declarations.rendering && c.levilaminaRuntime === "node")
+    throw Error("World rendering on LeviLamina requires the Script API runtime");
   const bedrock: Config = { ...c, targets: ["bedrock"] };
   const scriptApi = c.mode === "runtime" && c.levilaminaRuntime !== "node";
   const content = validateContent(bedrock, declarations);

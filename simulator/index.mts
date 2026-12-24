@@ -301,9 +301,13 @@ export class Simulation {
     for (const a of this.actors) {
       if (!a.health) continue;
       const d = this.definitions.get(a.type)!;
-      const state = entry(d.states?.states, a.state);
+      const states = d.states?.states;
+      let state = entry(states, a.state);
       ++a.age;
-      if (state?.after && a.age === state.after.ticks) this.trigger(a, state.after.event);
+      if (state?.after && a.age === state.after.ticks) {
+        this.trigger(a, state.after.event);
+        state = entry(states, a.state);
+      }
       const goals = state?.behaviors?.map((b) => b.kind) ?? d.goals ?? [];
       const dist = distance(a, p);
       const near = dist <= (d.range ?? 12);

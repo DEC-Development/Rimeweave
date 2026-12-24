@@ -7,20 +7,23 @@ lib/
   cli.mts                  参数解析与流程调用
   project/                 配置、类型检查、公共路径、脚手架
   compiler/
+    prepare.mts            解析资源引用，校验实体、物品、界面和规则之间的关系
     rules/                 规则加载与命令中间表示
     entities/              实体加载、校验和运行时绑定入口
-  build/                   产物类型、构建编排、资源合并
+  build/                   后端注册、版本调度、资源合并和产物发布
   platforms/
-    java/                  Java 包、脚本、QuickJS/V8、共享实体源码
+    placement.mts          将允许放置的地图转换成各平台的函数文件
+    java/                  Java 三种加载器的编译流程、脚本、QuickJS/V8、共享实体源码
     fabric/                Fabric 注册、映射和渲染器生成
     neoforge/              NeoForge 注册和渲染器生成
-    bedrock/               行为包、SAPI 适配和实体 JSON
+    bedrock/               基岩包编译、Script API 适配、实体 JSON 和属性编码
     netease/               网易包与 Python 入口
+    levilamina/            插件入口和配套基岩包
   dev/
     java/                  隔离客户端、调试会话和退出控制
     bedrock/               隔离服务器、调试会话和退出控制
     inspector/             V8 调试协议传输
-    preview/               离线预览
+    preview/               规则、运行时和世界生成的离线预览
     benchmark/             JVM 引擎基准
 ```
 

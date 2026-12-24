@@ -1,0 +1,89 @@
+import type { CompiledArtifact, Files } from "../../build/artifacts.mts";
+import { serializeBedrockParticle } from "../../compiler/particles/registry.mts";
+import type { PreparedContent } from "../../compiler/prepare.mts";
+import type { Config } from "../../project/types.mts";
+import { compareVersions } from "../../project/versions.mts";
+import { neteaseContent } from "../netease/content.mts";
+import { netease } from "../netease/pack.mts";
+import { neteaseScreens } from "../netease/screen.mts";
+import { neteaseStorageResources } from "../netease/storage.mts";
+import { neteaseWorldgen } from "../netease/worldgen.mts";
+import { bedrockBossBars } from "./boss-bars.mts";
+import { bedrockContainerScreens } from "./container-ui.mts";
+import { bedrockContent } from "./content.mts";
+import { bedrockEntities } from "./entities.mts";
+import { bedrockHuds } from "./hud.mts";
+import { bedrock } from "./pack.mts";
+import { bedrockPlayerAnimations } from "./player-animation.mts";
+import { bedrockRuntime } from "./runtime.mts";
+import { bedrockScreens } from "./screen.mts";
+import { bedrockVersion } from "./version.mts";
+import { bedrockWorldgen } from "./worldgen.mts";
+
+async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boolean) {
+  const { content, entities, particles, rules } = plan;
+  if (content.dimensions?.length && compareVersions(bedrockVersion(c), "1.26.32") < 0)
+    throw Error("World generation requires Bedrock 1.26.32+, NetEase, Fabric or NeoForge");
+  const surface = c.id + ":rw_surface";
+  if (content.rendering && particles.some((p) => p.id === surface || p.id.startsWith(surface + "_")))
+    throw Error("Particle ID " + surface + " is reserved for world rendering");
+  const runtime = c.mode === "runtime";
+  const files = runtime
+    ? await bedrockRuntime(c, entities.map((entity) => entity.id), content, false, entities)
+    : bedrock(c, rules!, "bedrock", scheduleRules);
+  bedrockEntities(c, entities, files, "bedrock", particles);
+  bedrockContent(c, content, files);
+  if (content.dimensions?.length) await bedrockWorldgen(c, content.dimensions, files);
+  if (!runtime && (content.effects?.length || content.enchantments?.length)) {
+    const bundle = await bedrockRuntime(c, [], content, true);
+    const prefix = c.id + "_BP/scripts/";
+    files[prefix + "status.js"] = String(bundle[prefix + "main.js"]).replace(
+      "sourceMappingURL=main.js.map", "sourceMappingURL=status.js.map",
+    );
+    files[prefix + "status.js.map"] = bundle[prefix + "main.js.map"];
+    files[prefix + "main.js"] += '\nimport "./status.js";\n';
+  }
+  return files;
+}
+
+/** The international and NetEase editions share the resource pack format. */
+export async function compileBedrockPack(
+  c: Config,
+  target: "bedrock" | "netease",
+  plan: PreparedContent,
+  scheduleRules: boolean,
+): Promise<CompiledArtifact> {
+  const { content, entities, huds, particles, rules } = plan;
+  let files: Files;
+  if (target === "netease") {
+    files = netease(c, rules!, huds, content);
+    bedrockEntities(c, entities, files, target, particles);
+    neteaseContent(c, content, files);
+  } else {
+    files = await compileAddon(c, plan, scheduleRules);
+  }
+  const prefix = target === "bedrock" ? c.id + "_RP" : "resource_pack";
+  bedrockHuds(c, huds, files, prefix);
+  bedrockPlayerAnimations(c, content.playerAnimations ?? [], files, prefix);
+  if (target === "bedrock") bedrockContainerScreens(c, content, files);
+  else neteaseStorageResources(c, content, files);
+  for (const definition of particles) {
+    const path = `${prefix}/particles/rimeweave/${definition.id.replace(":", "/")}.particle.json`;
+    files[path] = serializeBedrockParticle(definition);
+  }
+  if (target === "netease" && content.dimensions?.length)
+    neteaseWorldgen(c.root, c.id, content.dimensions, files);
+  return { files, extension: target === "bedrock" ? "mcaddon" : "zip" };
+}
+
+/** UI generators patch files from the merged resource pack. */
+export function finishBedrockPack(
+  c: Config,
+  target: "bedrock" | "netease",
+  plan: PreparedContent,
+  files: Files,
+) {
+  bedrockBossBars(c.id, plan.entities, files, target === "bedrock" ? c.id + "_RP" : "resource_pack");
+  if (target === "bedrock") bedrockScreens(c, plan.screens, files);
+  else neteaseScreens(c, plan.screens, files);
+}

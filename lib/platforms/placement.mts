@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Config } from "../../project/types.mts";
-import type { Files } from "../../build/artifacts.mts";
-import { isJavaTarget } from "../../project/config.mts";
-import type { VoxelBlock } from "../../../simulator/world.mts";
+import type { Config } from "../project/types.mts";
+import type { Files } from "../build/artifacts.mts";
+import { isJavaTarget } from "../project/config.mts";
+import type { VoxelBlock } from "../../simulator/world.mts";
 
 // Only explicitly placeable snapshots produce game commands. Never run them on join.
 export function placementResources(c: Config, files: Files, declared: Set<string>) {

@@ -1,9 +1,9 @@
 import type { Config } from "../project/types.mts";
 import type { Declarations } from "../compiler/declarations.mts";
 import type { Program, Target } from "../../sdk/index.mts";
-import type { Files } from "./artifacts.mts";
+import type { Files, CompiledArtifact } from "./artifacts.mts";
 
-export type { Config, Declarations, Program, Target, Files };
+export type { Config, Declarations, Program, Target, Files, CompiledArtifact };
 export type { MinecraftVersions } from "../project/versions.mts";
 
 export interface CompileContext {
@@ -15,13 +15,6 @@ export interface CompileContext {
   /** Shared frontend output. Backends must not mutate declarations or rules. */
   readonly declarations: Declarations;
   readonly rules?: Program;
-}
-
-export interface CompiledArtifact {
-  files: Files;
-  extension: "jar" | "mcaddon" | "zip";
-  /** For example v8-win32-x64. Included in the output filename. */
-  classifier?: string;
 }
 
 /** Build-time API, deliberately separate from the gameplay SDK and runtime. */

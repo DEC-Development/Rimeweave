@@ -65,6 +65,15 @@ world.sendMessage(frost.id);particles.spawn(snow,{dimension:"overworld",x:0,y:80
       `import {defineEntity} from "@dec-development/rimeweave/entity";function onTick(){defineEntity({id:"dynamic"});}onTick();`,
     );
     await assert.rejects(discoverDeclarations(project), /outside runtime callbacks/);
+
+    const item = `defineItem({id:"hidden",texture:"textures/item/hidden"})`;
+    const imports = `import {defineItem} from "@dec-development/rimeweave/item";`;
+    for (const condition of ["enabled &&", "enabled ||", "enabled ??", "enabled &&=", "enabled ||=", "enabled ??="]) {
+      write("main.mts", `${imports} let enabled = false; ${condition} ${item};`);
+      await assert.rejects(discoverDeclarations(project), /statically imported module.*defineItem/);
+    }
+    write("main.mts", `${imports} ${item} && console.log("registered");`);
+    assert.deepEqual((await discoverDeclarations(project)).items.map((item) => item.id), ["hidden"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

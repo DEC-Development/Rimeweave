@@ -1,4 +1,3 @@
-import { propertyExpression } from "../../platforms/bedrock/property-layout.mts";
 import ts from "typescript";
 import type {
   AnimationContext,
@@ -10,6 +9,12 @@ import type { VisualProperty } from "../../../sdk/visual-property.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { actionProperty } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+
+// During validation the logical property name is sufficient. The pack writer supplies
+// the native expression for properties stored together in a single field.
+export type VisualTarget = "java" | "bedrock" | {
+  propertyExpression(namespace: string, entity: EntityPlan, key: string): string;
+};
 
 type Field = keyof AnimationContext;
 type Value = number | boolean | string | undefined;
@@ -439,7 +444,7 @@ export function visualCondition(
   predicate: AnimationPredicate | undefined,
   entity: EntityPlan,
   namespace: string,
-  target: "java" | "bedrock",
+  target: VisualTarget,
   inController = true,
 ) {
   if (!predicate) return target === "java" ? "true" : "1.0";
@@ -459,7 +464,7 @@ export function visualNumber(
   value: VisualNumber,
   entity: EntityPlan,
   namespace: string,
-  target: "java" | "bedrock",
+  target: VisualTarget,
   inController = true,
   unitInterval = false,
   clock: "state" | "clip" = "state",
@@ -484,7 +489,7 @@ function emitVisualExpression(
   expression: Expr,
   entity: EntityPlan,
   namespace: string,
-  target: "java" | "bedrock",
+  target: VisualTarget,
   inController: boolean,
   clock: "state" | "clip" = "state",
 ) {
@@ -551,7 +556,8 @@ function emitVisualExpression(
       const { key, initial } = node.property;
       if (!entity.client?.properties?.includes(node.property))
         throw Error("Undeclared visual property for " + entity.id + ": " + key);
-      if (!java) return propertyExpression(namespace, entity, key);
+      if (typeof target === "object") return target.propertyExpression(namespace, entity, key);
+      if (!java) return "query.property('" + namespace + ":rw_view_" + key + "')";
       const read = `((rimeweave.mod_${namespace}.GameAccess.ViewerVisuals)(Object)entity).rwVisual("${key}")`;
       return typeof initial === "boolean" ? `(${read} != 0)` : read;
     }

@@ -181,7 +181,7 @@ npm run preview -- 300
 | Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
 | NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
 | Forge | Java 1.21.1 · Forge 52.1.22 | `.jar` | 真实服务器运行 V8、持久化及自定义实体、方块、物品注册 |
-| 国际基岩版 | 1.21.50 · `@minecraft/server` 1.16.0 | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，待实机验证 |
+| 国际基岩版 | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 · [Script API 版本](docs/compilation.md#基岩版依赖) | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，各版本仍待实机验证 |
 | 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
 | LeviLamina | Bedrock 1.21.120 · 1.7.5 · LegacyScriptEngine Node.js 0.16.1 | `.zip` | 真实服务器加载插件与行为包，运行 TS、持久化及插件热重载 |
 
@@ -245,7 +245,7 @@ Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.12+
 
 V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。QuickJS WebAssembly 仍通过 Chicory 在 JVM 上运行，供引擎基准对比使用。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
 
-基岩目标使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。模型、贴图、材质、动画与粒子等公共资产统一放入 `assets/`，构建器自动生成基岩资源包 manifest 和行为包依赖，并将共享贴图打入 Java 模组。平台专属行为包文件仍可放进 `native/behavior/` 或 `native/bedrock/`。旧项目的 `native/resource/` 布局兼容，已有文件不能覆盖生成的 manifest 或脚本。
+基岩目标默认使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。选择其他版本时，构建器按游戏版本和启用的功能写入 [Script API 依赖](docs/compilation.md#基岩版依赖)。模型、贴图、材质、动画与粒子等公共资产统一放入 `assets/`，构建器自动生成基岩资源包 manifest 和行为包依赖，并将共享贴图打入 Java 模组。平台专属行为包文件仍可放进 `native/behavior/` 或 `native/bedrock/`。旧项目的 `native/resource/` 布局兼容，已有文件不能覆盖生成的 manifest 或脚本。
 
 </details>
 
