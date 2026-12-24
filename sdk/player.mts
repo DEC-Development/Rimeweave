@@ -1,10 +1,6 @@
 import type { PlayerAnimation } from "./motion.mts";
 import type { EquipmentSlot, ItemSnapshot } from "./item.mts";
-<<<<<<< HEAD
-import type { InventoryStack, Vector3 } from "./game.mts";
-=======
-import type { StackInput } from "./game.mts";
->>>>>>> 6d26414 (Update entity, item and loot declarations, runtimes and examples)
+import type { StackInput, Vector3 } from "./game.mts";
 
 export type PlayerEquipmentSlot = EquipmentSlot | "mainhand";
 export type GameMode = "survival" | "creative" | "adventure" | "spectator";
