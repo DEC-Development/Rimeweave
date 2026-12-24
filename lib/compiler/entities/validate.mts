@@ -29,7 +29,7 @@ export function validateEntityBehavior(
     const kind=behavior.kind==="custom"?"custom:"+behavior.id:behavior.kind;
     if (kinds.has(kind)) throw Error("Duplicate behavior kind for " + id);
     kinds.add(kind);
-    if (controls(behavior).includes("move") && !movement && behavior.kind!=="summon"&&behavior.kind!=="custom")
+    if (controls(behavior).includes("move") && !movement && behavior.kind!=="summon"&&behavior.kind!=="custom"&&behavior.kind!=="rangedAttack")
       throw Error(
         behavior.kind === "wander"
           ? "Wander requires movement for " + id
@@ -58,6 +58,15 @@ export function effectiveStates(entity: EntityPlan) {
 }
 
 export function validateEntityStateMachine(entity: EntityPlan) {
+  if (entity.bedrockExplosiveDevice) {
+    const d = entity.bedrockExplosiveDevice;
+    if (!Array.isArray(d.family) || !d.family.length || d.family.some(name => !/^[a-z0-9_]+$/.test(name)) ||
+        !d.collision || !nonnegative(d.collision.width) || !nonnegative(d.collision.height) ||
+        !nonnegative(d.fuseSeconds) || !nonnegative(d.power) || typeof d.causesFire !== "boolean" ||
+        typeof d.pushable !== "boolean" || typeof d.pushableByPiston !== "boolean" ||
+        entity.stateMachine || entity.controller || entity.events || entity.triggers || entity.parallelActions || entity.client || entity.behaviors?.length)
+      throw Error("Invalid Bedrock explosive device: " + entity.id);
+  }
   if(entity.rideable){const seat=entity.rideable.seat;if(seat&&(seat.length!==3||seat.some(value=>!Number.isFinite(value)||Math.abs(value)>16)))throw Error("Invalid entity seat: "+entity.id);if(entity.rideable.control!==false&&((entity.navigation??"walk")!=="walk"||!entity.movement))throw Error("Controlled riding requires walking navigation and movement: "+entity.id);}
   for(const [cause,value] of Object.entries(entity.damageResistance??{}))if(!Object.hasOwn(nativeDamageCauses,cause)||typeof value!=="number"||!Number.isFinite(value)||value< -1||value>1)throw Error("Invalid native damage resistance: "+entity.id);
   if (entity.attackDamage !== undefined && !nonnegative(entity.attackDamage))

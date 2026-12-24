@@ -41,14 +41,18 @@ export function lootResources(
     const pools = table.pools.map((pool) => ({
       rolls: range(pool.rolls ?? 1),
       conditions: conditions(pool),
-      entries: pool.entries.map((entry) => ({
+      entries: pool.entries.map((entry) => {
+        const functions = "item" in entry ? [
+          ...(entry.count !== undefined ? [{ function: type("set_count"), count: range(entry.count) }] : []),
+          ...(!java && entry.damageFraction !== undefined ? [{ function: "set_damage", damage: range(entry.damageFraction) }] : []),
+          ...(!java && entry.enchantLevels ? [{ function: "enchant_with_levels", levels: range(entry.enchantLevels.levels), treasure: entry.enchantLevels.treasure }] : []),
+        ] : [];
+        return {
         ...("item" in entry
           ? {
               type: type("item"),
               name: entry.item,
-              ...(entry.count !== undefined
-                ? { functions: [{ function: type("set_count"), count: range(entry.count) }] }
-                : {}),
+              ...(functions.length ? { functions } : {}),
             }
           : "table" in entry
             ? {
@@ -60,7 +64,7 @@ export function lootResources(
             : { type: type("empty") }),
         weight: entry.weight ?? 1,
         conditions: conditions(entry),
-      })),
+      }; }),
     }));
     if (Object.hasOwn(files, prefix + path + ".json"))
       throw Error("Duplicate loot resource: " + path);

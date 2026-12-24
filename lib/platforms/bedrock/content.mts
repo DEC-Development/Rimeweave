@@ -24,6 +24,17 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
   bedrockProjectileEntities(c,content,files);
   const terrain: Record<string, object> = {},
     icons: Record<string, object> = {};
+  const nativeMaterials = (definitions: import("../../../sdk/block.mts").BedrockBlockMaterials, prefix: string) => {
+    const materials: Record<string, unknown> = {};
+    let index = 0;
+    for (const [face, definition] of Object.entries(definitions)) {
+      if (typeof definition === "string") { materials[face] = definition; continue; }
+      const texture = definition.textureKey ?? prefix + "_mat_" + index++;
+      if (definition.texture) terrain[texture] = { textures: definition.texture.replace(/\.png$/, "") };
+      materials[face] = { texture, ...(definition.renderMethod ? { render_method: definition.renderMethod } : {}) };
+    }
+    return materials;
+  };
   bedrockStorageResources(c,content,files);
   for (const block of content.blocks) {
     const identifier = c.id + ":" + block.id,
@@ -32,7 +43,7 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
     const components: Record<string, unknown> = {
       "minecraft:display_name": block.displayName ?? block.id,
       "minecraft:geometry": block.model?loadItemGeometry(c,block.model).description.identifier:"minecraft:geometry.full_block",
-      "minecraft:material_instances": { "*": { texture: alias, render_method: "opaque" } },
+      "minecraft:material_instances": { "*": { texture: alias, render_method: block.renderMethod ?? "opaque" } },
       "minecraft:destructible_by_mining": { [bedrockVersion(c)==="1.26.70"?"base_time_to_destroy":"seconds_to_destroy"]: block.destroyTime ?? 1 },
       "minecraft:destructible_by_explosion": {
         explosion_resistance: block.explosionResistance ?? block.destroyTime ?? 1,
@@ -40,23 +51,76 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
       "minecraft:light_emission": block.light ?? 0,
       "minecraft:loot": "loot_tables/blocks/" + block.id + ".json",
     };
+    if (block.bedrockMaterials) components["minecraft:material_instances"] = nativeMaterials(block.bedrockMaterials, alias);
+    if (block.bedrockVariantMaterialsOnly) delete components["minecraft:material_instances"];
+    if (block.bedrockVariantGeometryOnly) delete components["minecraft:geometry"];
+    if (block.bedrockGeometry) components["minecraft:geometry"] = block.bedrockGeometry;
+    if (block.bedrockPlacement) components["minecraft:placement_filter"] = {
+      conditions: block.bedrockPlacement.map((rule) => ({ allowed_faces: rule.faces,
+        ...(rule.blocks ? { block_filter: rule.blocks } : {}) })),
+    };
+    if (block.bedrockDefaultExplosion) delete components["minecraft:destructible_by_explosion"];
+    if (block.bedrockDefaultLight) delete components["minecraft:light_emission"];
+    if (block.redstoneConductor !== undefined) components["minecraft:redstone_conductivity"] = {
+      allows_wire_to_step_down: block.redstoneConductor, redstone_conductor: block.redstoneConductor,
+    };
+    if (block.pistonReaction) components["minecraft:movable"] = {
+      movement_type: block.pistonReaction === "block" ? "immovable" : "popped",
+    };
+    if (block.mapColor !== undefined) components["minecraft:map_color"] = block.mapColor;
+    if (block.lightDampening !== undefined) components["minecraft:light_dampening"] = block.lightDampening;
+    // Shared friction is Java velocity retention; Bedrock uses the inverse value.
+    if (block.friction !== undefined) components["minecraft:friction"] = Number((1 - block.friction).toFixed(6));
+    if (block.flammability) components["minecraft:flammable"] = block.bedrockFlammabilityStyle === "legacy"
+      ? { flame_odds: block.flammability.spread, burn_odds: block.flammability.burn }
+      : { catch_chance_modifier: block.flammability.spread, destroy_chance_modifier: block.flammability.burn };
+    for (const tag of block.tags ?? []) components["tag:" + tag] = {};
     const box=(box:import("../../../sdk/block.mts").BlockBox)=>({origin:[box.from[0]-8,box.from[1],box.from[2]-8],size:box.to.map((value,i)=>value-box.from[i])});
     if(block.collision!==undefined)components["minecraft:collision_box"]=block.collision===false?false:box(block.collision);
+    if (block.bedrockFullCollision) components["minecraft:collision_box"] = true;
     if(block.selection)components["minecraft:selection_box"]=box(block.selection);
     if(block.redstone||block.variants?.some(variant=>variant.redstone))components["minecraft:redstone_producer"]={power:block.redstone?.output??0};
     if(block.events?.onRandomTick)components["minecraft:random_ticking"]={};
-    if(block.tickInterval)components["minecraft:tick"]={interval_range:[block.tickInterval,block.tickInterval],looping:true};
+    if (block.tickInterval) {
+      const baseRange = block.tickRanges?.find((rule) => Object.keys(rule.when).length === 0)?.range;
+      if (baseRange || !block.tickRanges?.length)
+        components["minecraft:tick"] = { interval_range: baseRange ?? [block.tickInterval, block.tickInterval], looping: true };
+    }
     if (block.events?.onPlace || block.events?.onInteract || block.events?.onRandomTick || block.events?.onTick)
       components["minecraft:custom_components"] = [c.id + ":rw_block_" + block.id];
     const permutations=block.variants?.map((variant,index)=>{
       const textureAlias=alias+"_variant_"+index;
       const overrides:Record<string,unknown>={};
-      if(variant.texture){terrain[textureAlias]={textures:variant.texture.replace(/\.png$/, "")};overrides["minecraft:material_instances"]={"*":{texture:textureAlias,render_method:"opaque"}};}
+      if(variant.texture){terrain[textureAlias]={textures:variant.texture.replace(/\.png$/, "")};overrides["minecraft:material_instances"]={"*":{texture:textureAlias,render_method:block.renderMethod??"opaque"}};}
+      if (variant.bedrockMaterials) overrides["minecraft:material_instances"] = nativeMaterials(variant.bedrockMaterials, textureAlias);
+      if (variant.bedrockPlacement) overrides["minecraft:placement_filter"] = {
+        conditions: variant.bedrockPlacement.map((rule) => ({ allowed_faces: rule.faces,
+          ...(rule.blocks ? { block_filter: rule.blocks } : {}) })),
+      };
       if(variant.model!==undefined)overrides["minecraft:geometry"]=variant.model?loadItemGeometry(c,variant.model).description.identifier:"minecraft:geometry.full_block";
+      if (variant.bedrockGeometry) overrides["minecraft:geometry"] = variant.bedrockGeometry;
       if(variant.light!==undefined)overrides["minecraft:light_emission"]=variant.light;
       if(variant.collision!==undefined)overrides["minecraft:collision_box"]=variant.collision===false?false:box(variant.collision);
       if(variant.selection)overrides["minecraft:selection_box"]=box(variant.selection);
       if(variant.redstone)overrides["minecraft:redstone_producer"]={power:variant.redstone.output};
+      if (variant.bedrockRotation) overrides["minecraft:transformation"] = { rotation: variant.bedrockRotation };
+      if (variant.mapColor !== undefined) overrides["minecraft:map_color"] = variant.mapColor;
+      if (variant.lightDampening !== undefined) overrides["minecraft:light_dampening"] = variant.lightDampening;
+      if (variant.destroyTime !== undefined) overrides["minecraft:destructible_by_mining"] = {
+        [bedrockVersion(c) === "1.26.70" ? "base_time_to_destroy" : "seconds_to_destroy"]: variant.destroyTime,
+      };
+      if (variant.explosionResistance !== undefined) overrides["minecraft:destructible_by_explosion"] = { explosion_resistance: variant.explosionResistance };
+      const tick = block.tickRanges?.find((rule) => Object.keys(rule.when).length > 0 &&
+        Object.entries(rule.when).every(([key, value]) => variant.when[key] === value));
+      if (tick) overrides["minecraft:tick"] = { interval_range: tick.range, looping: true };
+      if (variant.bedrockDrop === "none") {
+        const empty = bp + "/loot_tables/rimeweave/empty_block.json";
+        files[empty] ??= JSON.stringify({ pools: [] });
+        overrides["minecraft:loot"] = "loot_tables/rimeweave/empty_block.json";
+      } else if (variant.bedrockDrop === "block")
+        overrides["minecraft:loot"] = "loot_tables/blocks/" + block.id + ".json";
+      else if (variant.bedrockLoot)
+        overrides["minecraft:loot"] = "loot_tables/rimeweave/" + variant.bedrockLoot.id + ".json";
       return {condition:Object.entries(variant.when).map(([key,value])=>`query.block_state('${c.id}:${key}') == ${typeof value==="string"?`'${value}'`:Number(value)}`).join(" && "),components:overrides};
     });
     if(block.craftingTable)components["minecraft:crafting_table"]={table_name:block.craftingTable.title,crafting_tags:[stationTag(c.id,block.id)]};
@@ -88,12 +152,24 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
     const components: Record<string, unknown> = {
       "minecraft:display_name": { value: item.displayName ?? item.id },
       "minecraft:icon": { textures: { default: alias } },
-      "minecraft:max_stack_size": item.maxStackSize ?? (durability || item.equipment ? 1 : 64),
+      "minecraft:max_stack_size": item.maxStackSize ?? (durability || item.equipment || tool ? 1 : 64),
       "minecraft:hand_equipped": item.handEquipped ?? !!(tool||item.ranged),
     };
-    if (durability) components["minecraft:durability"] = { max_durability: durability,...(tool?{damage_chance:{min:100,max:100}}:{}) };
+    if (item.glint !== undefined) components["minecraft:glint"] = item.glint;
+    if (item.hoverTextColor !== undefined) components["minecraft:hover_text_color"] = item.hoverTextColor;
+    if (item.blockPlacer) components["minecraft:block_placer"] = { block: item.blockPlacer };
+    if (item.entityPlacer) components["minecraft:entity_placer"] = {
+      entity: item.entityPlacer.entity,
+      ...(item.entityPlacer.useOn ? { use_on: item.entityPlacer.useOn } : {}),
+      ...(item.entityPlacer.dispenseOn ? { dispense_on: item.entityPlacer.dispenseOn } : {}),
+    };
+    if (item.stackedByData !== undefined) components["minecraft:stacked_by_data"] = item.stackedByData;
+    if (item.compostChance !== undefined)
+      components["minecraft:compostable"] = { composting_chance: Math.round(item.compostChance * 100) };
+    if (item.fuelTicks !== undefined) components["minecraft:fuel"] = { duration: item.fuelTicks / 20 };
+    if (durability) components["minecraft:durability"] = { max_durability: durability,...(item.durabilityDamageChance === "default"?{}:item.durabilityDamageChance?{damage_chance:item.durabilityDamageChance}:tool?{damage_chance:{min:100,max:100}}:{}) };
     if(item.allowOffhand)components["minecraft:allow_off_hand"]=true;
-    if(tool) {
+    if(tool && item.bedrockToolDefaults !== false) {
       if(tool.attackDamage>1)components["minecraft:damage"]={value:tool.attackDamage-1};
       const tierTag=tool.tier==="wood"?"wooden":tool.tier==="gold"?"golden":tool.tier;
       const tags=["minecraft:is_"+tool.kind,"minecraft:is_tool","minecraft:"+tierTag+"_tier",...(tool.kind==="sword"?[]:["minecraft:digger"])];
@@ -102,17 +178,28 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
       components["minecraft:digger"]={use_efficiency:true,destroy_speeds:[{block:{tags:"q.any_tag('minecraft:is_"+tool.kind+"_item_destructible')"},speed:tool.miningSpeed}]};
       components["minecraft:enchantable"]={slot:tool.kind,value:tool.enchantability};
     }
-    if(durability&&repair.length)components["minecraft:repairable"]={repair_items:[{items:repair,repair_amount:Math.max(1,Math.floor(durability/4))}]};
-    const duration = item.use?.durationTicks ?? (item.food ? 32 : 0);
+    if (item.bedrockDamage !== undefined) components["minecraft:damage"] = item.bedrockDamage;
+    if (item.legacyBedrockKnockbackResistance !== undefined)
+      components["minecraft:knockback_resistance"] = { protection: item.legacyBedrockKnockbackResistance };
+    if (item.bedrockMiningSpeed !== undefined) components["minecraft:mining_speed"] = item.bedrockMiningSpeed;
+    if (item.canDestroyInCreative !== undefined) components["minecraft:can_destroy_in_creative"] = item.canDestroyInCreative;
+    if (item.bedrockDigging) components["minecraft:digger"] = {
+      use_efficiency: item.bedrockDigging.useEfficiency,
+      destroy_speeds: item.bedrockDigging.speeds,
+    };
+    if(durability&&item.repair?.rates?.length)components["minecraft:repairable"]={repair_items:item.repair.rates.map(rule=>({items:rule.items,repair_amount:`context.other->query.remaining_durability + query.max_durability * ${rule.fraction}`}))};
+    else if(durability&&repair.length)components["minecraft:repairable"]={repair_items:[{items:repair,repair_amount:Math.max(1,Math.floor(durability/4))}]};
+    const duration = item.use?.bedrockDurationTicks ?? item.use?.durationTicks ?? (item.food ? 32 : 0);
     if (duration > 0) {
       components["minecraft:use_modifiers"] = {
         use_duration: duration / 20,
-        movement_modifier: 0.2,
+        ...(item.use?.movementModifier === "default" ? {} : { movement_modifier: item.use?.movementModifier ?? 0.2 }),
       };
-      components["minecraft:use_animation"] = item.use?.animation ?? (item.food ? "eat" : "none");
-    }
+      if (item.use?.bedrockDurationTicks === undefined || item.use?.animation !== undefined || item.food)
+        components["minecraft:use_animation"] = item.use?.animation ?? (item.food ? "eat" : "none");
+    } else if (item.use?.animation !== undefined) components["minecraft:use_animation"] = item.use.animation;
     if (item.use?.cooldownTicks)
-      components["minecraft:cooldown"] = { category: alias, duration: item.use.cooldownTicks / 20 };
+      components["minecraft:cooldown"] = { category: item.cooldownCategory ?? alias, duration: item.use.cooldownTicks / 20 };
     if (item.food)
       components["minecraft:food"] = {
         nutrition: item.food.nutrition,
@@ -135,12 +222,18 @@ export function bedrockContent(c: Config, content: ContentDefinitions, files: Fi
           };
       }
     }
+    // Explicit tags describe the intended native classification. Tool defaults only apply when omitted.
+    if (item.tags) {
+      if (item.tags.length) components["minecraft:tags"] = { tags: item.tags };
+      else delete components["minecraft:tags"];
+    }
+    if (item.enchantable) components["minecraft:enchantable"] = item.enchantable;
     const smithing=smithingTags(c,content,item.id);if(smithing.length)components["minecraft:tags"]={tags:[...new Set([...((components["minecraft:tags"] as {tags:string[]}|undefined)?.tags??[]),...smithing])]};
     bedrockRangedComponents(c,item,components);
     itemAttachable(c, item, rp, files);
     if (
       item.events?.onUse ||
-      item.events?.onUseOnBlock ||
+      (item.events?.onUseOnBlock && !item.blockPlacer && !item.entityPlacer) ||
       item.events?.onHitEntity ||
       item.events?.onMineBlock ||
       item.events?.onConsume ||

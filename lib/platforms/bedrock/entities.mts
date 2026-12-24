@@ -30,6 +30,27 @@ export function bedrockEntities(
   for (const d of defs) {
     if (target === "netease" && (d.stateMachine || d.events || d.triggers))
       throw Error("NetEase entity state machines and triggers are not implemented");
+    if (d.bedrockExplosiveDevice) {
+      const device = d.bedrockExplosiveDevice;
+      files[`${target === "bedrock" ? c.id + "_BP" : "behavior_pack"}/entities/${d.id}.json`] = JSON.stringify({
+        format_version: "1.12.0",
+        "minecraft:entity": {
+          description: { identifier: c.id + ":" + d.id, is_spawnable: d.spawnable ?? false,
+            is_summonable: true, is_experimental: false },
+          component_groups: {},
+          components: {
+            "minecraft:type_family": { family: device.family },
+            "minecraft:collision_box": device.collision,
+            "minecraft:explode": { fuse_length: device.fuseSeconds, fuse_lit: true,
+              power: device.power, causes_fire: device.causesFire },
+            "minecraft:physics": {},
+            "minecraft:pushable": { is_pushable: device.pushable, is_pushable_by_piston: device.pushableByPiston },
+          },
+          events: {},
+        },
+      }, null, 2);
+      continue;
+    }
     const components: Record<string, unknown> = {
       "minecraft:health": { value: d.health, max: d.health },
       "minecraft:collision_box": { width: d.size.width, height: d.size.height },

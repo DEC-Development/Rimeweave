@@ -71,6 +71,10 @@ export type EntityBehavior =
       Speed & {
         kind: "rangedAttack";
         projectile: `${string}:${string}`;
+        /** Ticks between volleys at the outer range, and ticks between consecutive shots. */
+        maxInterval?: number;
+        burstShots?: number;
+        burstInterval?: number;
         interval: number;
         distance: number;
       })

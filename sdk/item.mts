@@ -40,7 +40,11 @@ export interface ItemEquipmentEvent extends ItemUseEvent {
 /** Native use timing, measured in game ticks. An unspecified duration is instant, or 32 ticks for food. */
 export interface ItemUseDefinition {
   readonly durationTicks?: number;
+  /** Override only Bedrock's native use duration, in ticks. */
+  readonly bedrockDurationTicks?: number;
   readonly animation?: ItemUseAnimation;
+  /** Bedrock movement multiplier; "default" leaves the native value unspecified. */
+  readonly movementModifier?: number | "default";
 }
 
 export interface FoodDefinition {
@@ -87,6 +91,8 @@ export type ToolTier = "wood" | "stone" | "iron" | "diamond" | "gold" | "netheri
 /** Native mining category, harvesting tier, and speed on effective blocks. */
 export interface ToolDefinition {
   readonly kind: ToolKind;
+  /** 保留采掘与附魔类别，禁止材料等级自动赋予可消耗的耐久。 */
+  readonly unbreakable?: boolean;
   readonly tier?: ToolTier;
   readonly miningSpeed?: number;
   readonly enchantability?: number;
@@ -103,6 +109,13 @@ export interface ItemWearDefinition {
 /** Material repair at an anvil (one ingredient restores a quarter of max durability). */
 export interface ItemRepairDefinition {
   readonly items: readonly ItemId[];
+  /** Per-material repair rates on Bedrock, expressed as a fraction of maximum durability. */
+  readonly rates?: readonly { readonly items: readonly ItemId[]; readonly fraction: number }[];
+}
+/** Bedrock mining filters in their original order; tags use Bedrock's query syntax. */
+export interface BedrockDiggingDefinition {
+  readonly useEfficiency: boolean;
+  readonly speeds: readonly { readonly block: string | { readonly tags: string }; readonly speed: number }[];
 }
 export type DurabilityCause = "attack" | "mine" | "shoot" | "script" | "repair";
 export interface ItemDurabilityEvent extends ItemUseEvent {
@@ -164,6 +177,12 @@ export interface ProjectileCallbacks {
   >;
   readonly onHitBlock?: EventListener<ProjectileEvent & { readonly block: BlockSnapshot }>;
 }
+export interface ExplosionProfile {
+  readonly power: number;
+  readonly fire?: boolean;
+  readonly breaksBlocks?: boolean;
+  readonly mobGriefing?: boolean;
+}
 /** A registered physical projectile, reusable by ammunition and throwable items. */
 export interface ProjectileDefinition extends ProjectileCallbacks {
   readonly wiki?: import("./wiki.mts").WikiNotes;
@@ -174,6 +193,27 @@ export interface ProjectileDefinition extends ProjectileCallbacks {
   readonly speed?: number;
   /** Downward acceleration per tick. */
   readonly gravity?: number;
+  /** Velocity multiplier applied once per game tick, separately in water. */
+  readonly inertia?: number;
+  readonly liquidInertia?: number;
+  readonly lifetimeTicks?: number;
+  /** Java defaults to a single fixed damage value unless this upper bound is supplied. */
+  readonly java?: {
+    readonly damageMax?: number;
+    /** Apply even for zero damage. Durations are ticks for easy, normal and hard. */
+    readonly hitEffect?: {
+      readonly id: string;
+      readonly duration: readonly [number, number, number];
+      readonly amplifier: number;
+    };
+    readonly impactExperience?: readonly [number, number];
+    readonly igniteBlocks?: boolean;
+    readonly respectMobGriefing?: boolean;
+    readonly onImpact?: ExplosionProfile;
+    readonly onExpiry?: ExplosionProfile;
+  };
+  /** When the supplied Bedrock entity handles its own impacts, avoid running them twice. */
+  readonly bedrock?: { readonly nativeImpact?: boolean };
   /** Ignites a successfully hit entity for this many game ticks. */
   readonly igniteTicks?: number;
   /** Increase damage during flight at a fixed tick interval, up to the given number of stages. */
@@ -211,13 +251,42 @@ export interface ItemEvents {
 /** Registered inventory item, with optional game-backed use and combat hooks. */
 export interface ItemProperties {
   readonly wiki?: import("./wiki.mts").WikiNotes;
+  readonly glint?: boolean;
+  /** Bedrock tooltip title color, for example "light_purple". */
+  readonly hoverTextColor?: string;
+  /** Native Bedrock item tags, including tags consumed by other packs. */
+  readonly tags?: readonly string[];
+  /** Explicit Bedrock enchantment category and enchantability. */
+  readonly enchantable?: { readonly slot: string; readonly value: number };
+  readonly fuelTicks?: number;
+  /** Exact destroy speeds for individual blocks, before tier defaults. */
+  readonly destroySpeeds?: Readonly<Record<string,number>>;
+  readonly compostChance?: number;
+  readonly cooldownCategory?: string;
   readonly id: string;
   /** Leave unset for automatic placement. Set false to hide from creative inventory. */
   readonly creative?: import("./creative.mts").CreativePlacement;
   readonly displayName?: string;
   readonly texture: `textures/${string}`;
   readonly maxStackSize?: number;
+  /** Bedrock stack separation by auxiliary item data. */
+  readonly stackedByData?: boolean;
+  /** Native Bedrock placement. Other platforms may implement the equivalent in onUseOnBlock. */
+  readonly blockPlacer?: ItemId;
+  /** Native Bedrock entity placement; other platforms can use onUseOnBlock. */
+  readonly entityPlacer?: { readonly entity: ItemId; readonly useOn?: readonly ItemId[]; readonly dispenseOn?: readonly ItemId[] };
   readonly durability?: number;
+  /** Bedrock durability damage chance range, in percent. */
+  readonly durabilityDamageChance?: { readonly min: number; readonly max: number } | "default";
+  /** Native Bedrock combat and mining values when they differ from shared tool defaults. */
+  readonly bedrockDamage?: number;
+  /** Preserve the legacy Bedrock item component; support depends on the target game version. */
+  readonly legacyBedrockKnockbackResistance?: number;
+  readonly bedrockMiningSpeed?: number;
+  readonly bedrockDigging?: BedrockDiggingDefinition;
+  /** Set false when native Bedrock components are explicitly declared instead of tier defaults. */
+  readonly bedrockToolDefaults?: boolean;
+  readonly canDestroyInCreative?: boolean;
   readonly tool?: ToolDefinition;
   readonly weapon?: WeaponDefinition;
   /** Ranged weapons consume the declared ammunition; crossbows charge before firing. */

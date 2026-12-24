@@ -35,6 +35,7 @@ import {
   javaEntityImports,
   javaEntityEventsSource,
   javaEntityTexture,
+  spawnCategory,
 } from "../java/entity-source.mts";
 
 /** Compile native NeoForge entity implementations using official mappings. */
@@ -63,6 +64,7 @@ export function applyNeoForgeEntities(
       throw Error("Invalid Java texture resource location for " + e.id);
   }
   const pkg = "rimeweave.mod_" + c.id;
+  const rules=javaItemRules(c.id,content,false);
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],loader);
   const hudSources=hud||content.rendering?javaHudSources(c,loader,content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,true);
@@ -73,6 +75,7 @@ export function applyNeoForgeEntities(
   const contentSources = hasContent(content)||forge&&runtime ? javaContentSources(c,content,loader) : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "neoforge") : undefined;
   const path = pkg.replaceAll(".", "/");
+  const localClasspath = !forge && process.env.RIMEWEAVE_NEOFORGE_CLASSPATH_FILE;
   const key = createHash("sha256")
     .update(
       JSON.stringify({
@@ -80,6 +83,7 @@ export function applyNeoForgeEntities(
         loader,
         ...(forge?{forgeAdapter:forgeRuntimeSource(c,!!entities.length,!!particles.length,hud),forgeSource:forgeSource.toString(),forgeCompiler:compileForge.toString()}:{}),
         toolchain: java1211,
+        localClasspath: localClasspath && readFileSync(localClasspath,"utf8"),
         entities,
         ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         runtime,
@@ -92,7 +96,7 @@ export function applyNeoForgeEntities(
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
-        playerMotion,
+        playerMotion,rules,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
@@ -110,6 +114,7 @@ export function applyNeoForgeEntities(
   if (!existsSync(join(dir, ".compiled"))) {
     const src = join(dir, "src", "main", "java", ...pkg.split("."));
     mkdirSync(src, { recursive: true });
+    if(rules)for(const [name,source] of Object.entries(rules.sources))writeFileSync(join(src,name+".java"),source);
     if(gameSource)writeFileSync(join(src,"GameAccess.java"),gameSource);
     writeFileSync(join(src,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(src,"GameEvents.java"),gameEvents);
@@ -159,7 +164,7 @@ export function applyNeoForgeEntities(
       const cl = `Entity${i}`,
         field = `TYPE_${i}`;
       defs.push(
-        `public static final Supplier<EntityType<${cl}>> ${field}=TYPES.register("${e.id}",()->EntityType.Builder.of(${cl}::new,MobCategory.CREATURE).sized(${e.size.width}f,${e.size.height}f).build("${c.id}:${e.id}"));`,
+        `public static final Supplier<EntityType<${cl}>> ${field}=TYPES.register("${e.id}",()->EntityType.Builder.of(${cl}::new,MobCategory.${spawnCategory(e)}).sized(${e.size.width}f,${e.size.height}f).build("${c.id}:${e.id}"));`,
       );
       attrs.push(`event.put(${field}.get(),${cl}.attributes().build());`);
       mobs.push(javaEntitySource(e, cl, c.id, true));
@@ -189,6 +194,16 @@ export function applyNeoForgeEntities(
         writeFileSync(join(adapter,"ForgeServerAdapter.java"),forgeRuntimeSource(c,!!entities.length,!!particles.length,hud));
       }
       compileForge(c,dir,files,runtime);
+    } else if (localClasspath) {
+      // Use an existing NeoForm development classpath with official names.
+      // A javac argument file avoids the Windows command-line length limit.
+      const output = join(dir, "build", "classes", "java", "main");
+      mkdirSync(output, {recursive:true});
+      const cp = readFileSync(localClasspath, "utf8").trim().replaceAll("\\", "/");
+      if (!cp || /["\r\n]/.test(cp)) throw Error("Expected one NeoForge classpath");
+      const inputs = readdirSync(src).filter(n=>n.endsWith(".java")).map(n=>JSON.stringify(join(src,n).replaceAll("\\","/")));
+      writeFileSync(join(dir,"sources.args"), ['-classpath "' + cp + '"', ...inputs].join("\n"));
+      execFileSync("javac", ["-J-Xms64m","-J-Xmx768m","-J-XX:+UseSerialGC","-proc:none","-encoding","UTF-8","--release","21","-d",output,"@sources.args"], {cwd:dir,stdio:"inherit"});
     }else{
     const args = [
       "-classpath",
@@ -222,10 +237,16 @@ export function applyNeoForgeEntities(
     if(forge)files["META-INF/MANIFEST.MF"]="Manifest-Version: 1.0\r\nMixinConfigs: "+playerMotion.mixinName+"\r\n\r\n";
     else files["META-INF/neoforge.mods.toml"]=String(files["META-INF/neoforge.mods.toml"])+"\n[[mixins]]\nconfig = "+JSON.stringify(playerMotion.mixinName)+"\n";
   }
+  if(rules){
+    files[rules.name]=JSON.stringify(rules.config);
+    if(forge)files["META-INF/MANIFEST.MF"]="Manifest-Version: 1.0\r\nMixinConfigs: "+[playerMotion?.mixinName,rules.name].filter(Boolean).join(",")+"\r\n\r\n";
+    else files["META-INF/neoforge.mods.toml"]=String(files["META-INF/neoforge.mods.toml"])+"\n[[mixins]]\nconfig = "+JSON.stringify(rules.name)+"\n";
+  }
   javaParticleResources(particles, files);
   javaContentResources(c,content,files);
 }
 
+import {javaItemRules} from "../java/item-rules.mts";
 function listClasses(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory()
     ? listClasses(join(dir, entry.name)).map(name => entry.name + "/" + name)

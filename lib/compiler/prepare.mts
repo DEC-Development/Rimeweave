@@ -1,3 +1,4 @@
+import { nativeRangedProjectiles } from "./entities/ai.mts";
 import { validateDamageType } from "../../sdk/combat.mts";
 import type { Action, Program } from "../../sdk/index.mts";
 import type { Config } from "../project/types.mts";
@@ -61,7 +62,7 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
         throw Error("Door navigation requires walking: " + entity.id);
       if (goal.kind === "summon" && !entityIds.has(goal.entity))
         throw Error("Summon requires a registered entity: " + goal.entity);
-      if (goal.kind === "rangedAttack" && !projectileIds.has(goal.projectile))
+      if (goal.kind === "rangedAttack" && !nativeRangedProjectiles.has(goal.projectile) && !projectileIds.has(goal.projectile))
         throw Error("Ranged AI requires a registered projectile: " + goal.projectile);
     }
   }

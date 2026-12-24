@@ -38,14 +38,18 @@ export function javaItemSource(
   const hooks = runtime&&grants.length?{...item.events,onConsume:true}:item.events;
   const props = [
     "new Item.Properties()",
+    item.glint===undefined?"":".component(DataComponents.ENCHANTMENT_GLINT_OVERRIDE,"+Boolean(item.glint)+")",
     durability
       ? ".durability(" + durability + ")"
-      : ".stacksTo(" + (item.maxStackSize ?? (gear ? 1 : 64)) + ")",
+      : ".stacksTo(" + (item.maxStackSize ?? (gear || tool ? 1 : 64)) + ")",
   ];
   const fields: string[] = [];
   let constructor = "super(props);",
     parent = "Item";
   if (tool) {
+    // TieredItem 构造时会强制填入材料耐久。原生不可破坏组件同时阻止攻击和挖掘磨损。
+    if (item.tool?.unbreakable)
+      props.push(".component(DataComponents.UNBREAKABLE,new net.minecraft.world.item.component.Unbreakable(false))");
     const parents = {
       pickaxe: "PickaxeItem",
       axe: "AxeItem",
@@ -177,7 +181,7 @@ export function javaItemSource(
       InteractionResultHolder<ItemStack> result=${use};
       if(!level.isClientSide && player instanceof ServerPlayer p && result.getResult().consumesAction()){
         ${hooks?.onUse ? 'ContentEvents.item(p,before,"onUse",Map.of("hand",hand==InteractionHand.OFF_HAND?"offhand":"mainhand"));' : ""}
-        ${cooldown && !duration ? "p.getCooldowns().addCooldown(this," + cooldown + ");" : ""}
+        ${cooldown && !duration ? "applyCooldown(p,this," + cooldown + ");" : ""}
       }
       return result;
     }`);
@@ -207,7 +211,7 @@ export function javaItemSource(
         }).join("\n"):""}
         ${hooks?.onUseComplete ? 'ContentEvents.item(p,before,"onUseComplete",Map.of());' : ""}
         ${hooks?.onConsume ? 'ContentEvents.item(p,before,"onConsume",Map.of());' : ""}
-        ${cooldown ? "p.getCooldowns().addCooldown(this," + cooldown + ");" : ""}
+        ${cooldown ? "applyCooldown(p,this," + cooldown + ");" : ""}
       }
       return result;
     }`);
@@ -244,9 +248,13 @@ export function javaItemSource(
     }`;
     if (mineIndex >= 0) methods[mineIndex] = mine;
     else methods.push(mine);
-    if (tool.kind === "sword")
+    if (tool.kind === "sword"||item.destroySpeeds)
       methods.push(`@Override public float getDestroySpeed(ItemStack stack,BlockState state){
-      return state.is(Blocks.COBWEB)||state.is(BlockTags.SWORD_EFFICIENT)?${floats(tool.miningSpeed)}:super.getDestroySpeed(stack,state);
+      ${Object.entries(item.destroySpeeds??{}).map(([block,speed])=>{
+        if(!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(block)||!Number.isFinite(speed)||speed<=0)throw Error("Invalid destroy speed "+item.id);
+        return `if(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals("${block}"))return ${floats(speed)};`;
+      }).join("\n")}
+      return ${tool.kind==="sword"?"state.is(Blocks.COBWEB)||state.is(BlockTags.SWORD_EFFICIENT)?"+floats(tool.miningSpeed)+":":""}super.getDestroySpeed(stack,state);
     }`);
   } else if (item.repair) {
     // Native anvil asks the item for valid repair ingredients. Compare registry ids lazily.
@@ -260,6 +268,7 @@ export function javaItemSource(
     value: "new " + cls + "(" + props.join("") + ")",
     source: `static final class ${cls} extends ${parent}${offhand ? " implements Equipable" : ""} {
       ${cls}(Properties props){${constructor}}
+      ${neo&&item.fuelTicks?`public int getBurnTime(ItemStack stack,RecipeType<?> type){return ${Number(item.fuelTicks)};}`:""}
       ${methods.join("\n")}
     }`,
   };

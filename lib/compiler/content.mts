@@ -93,10 +93,15 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       if(!Number.isFinite(multiplier)||multiplier<1||!Number.isInteger(steps)||steps<1||steps>120||!Number.isInteger(intervalTicks)||intervalTicks<1||steps*intervalTicks>=1200||projectileDamageStages(projectile).some(d=>!Number.isFinite(d)||d>32767))
         throw Error("Invalid projectile damage growth: "+projectile.id);
     }
+    for (const inertia of [projectile.inertia, projectile.liquidInertia])
+      if (inertia !== undefined && (!Number.isFinite(inertia) || inertia < 0 || inertia > 2))
+        throw Error("Invalid projectile inertia: " + projectile.id);
+    if (projectile.lifetimeTicks !== undefined && (!Number.isSafeInteger(projectile.lifetimeTicks) || projectile.lifetimeTicks < 1))
+      throw Error("Invalid projectile lifetime: " + projectile.id);
     const texture = projectile.texture;
     if(typeof texture !== "string" || !/^textures\/[a-z0-9_./-]+$/.test(texture) || texture.split("/").includes("..") || !assets || assets.legacy || !existsSync(join(assets.root,texture.endsWith(".png")?texture:texture+".png")))
       throw Error("Missing or invalid projectile texture: " + projectile.id);
-    if (!Number.isInteger(projectile.damage) || projectile.damage < 0 || projectile.damage > 32767 || (projectile.speed !== undefined && (!Number.isFinite(projectile.speed) || projectile.speed <= 0 || projectile.speed > 10)) || (projectile.gravity !== undefined && (!Number.isFinite(projectile.gravity) || projectile.gravity < 0 || projectile.gravity > 1)))
+    if (!Number.isFinite(projectile.damage) || projectile.damage < 0 || projectile.damage > 32767 || (projectile.speed !== undefined && (!Number.isFinite(projectile.speed) || projectile.speed < 0 || projectile.speed > 10)) || (projectile.gravity !== undefined && (!Number.isFinite(projectile.gravity) || projectile.gravity < 0 || projectile.gravity > 1)))
       throw Error("Invalid projectile physics: " + projectile.id);
     for (const [hook,callback] of Object.entries(projectile.events ?? {})) {
       if (!["onLaunch","onHitEntity","onHitBlock"].includes(hook) || typeof callback !== "function") throw Error("Invalid projectile hook: " + hook);
@@ -105,6 +110,23 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (ids.has("rw_projectile_" + projectile.id)) throw Error("Reserved projectile render item identifier: " + projectile.id);
   }
   for (const block of definitions.blocks) {
+    if (block.mapColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(block.mapColor)) throw Error("Invalid block map color: " + block.id);
+    if (block.lightDampening !== undefined && (!Number.isInteger(block.lightDampening) || block.lightDampening < 0 || block.lightDampening > 15)) throw Error("Invalid block light dampening: " + block.id);
+    if (block.renderMethod !== undefined && !["opaque", "alpha_test", "blend"].includes(block.renderMethod)) throw Error("Invalid block render method: " + block.id);
+    if (block.tags && (!Array.isArray(block.tags) || block.tags.some(tag => typeof tag !== "string" || !tag))) throw Error("Invalid block tags: " + block.id);
+    if (block.bedrockGeometry && !/^geometry\.[a-zA-Z0-9_.-]+$/.test(block.bedrockGeometry)) throw Error("Invalid Bedrock block geometry: " + block.id);
+    for (const placement of [block.bedrockPlacement, ...(block.variants ?? []).map(variant => variant.bedrockPlacement)])
+      if (placement?.some(rule => !rule.faces.length || rule.faces.some(face => !face) || rule.blocks?.some(id => !id))) throw Error("Invalid Bedrock placement filter: " + block.id);
+    for (const materials of [block.bedrockMaterials, ...(block.variants ?? []).map(variant => variant.bedrockMaterials)])
+    for (const material of Object.values(materials ?? {})) {
+      if (typeof material === "string") {
+        if (!Object.hasOwn(materials!, material)) throw Error("Unknown block material reference: " + block.id);
+      } else if (!!material.texture === !!material.textureKey ||
+        (material.texture && !/^textures\/[a-z0-9_./-]+$/.test(material.texture)) ||
+        (material.textureKey && !/^[a-z0-9_./-]+$/.test(material.textureKey)) ||
+        (material.renderMethod && !["opaque", "alpha_test", "blend"].includes(material.renderMethod)))
+        throw Error("Invalid Bedrock block material: " + block.id);
+    }
     if(block.blockEntity?.initialData)for(const [key,value] of Object.entries(block.blockEntity.initialData)){
       if(!/^[a-zA-Z0-9_.-]{1,100}$/.test(key)||JSON.stringify(value)?.length>8000)throw Error("Invalid block entity data key or value: "+block.id+"."+key);
     }
@@ -121,6 +143,35 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         throw Error("Missing or invalid block inventory icon: " + block.id);
     }
     for(const variant of block.variants??[])if(variant.texture){const texture=variant.texture.endsWith(".png")?variant.texture:variant.texture+".png";if(!/^textures\/[a-z0-9_./-]+$/.test(texture)||texture.split("/").includes("..")||!assets||assets.legacy||!existsSync(join(assets.root,texture)))throw Error("Missing block variant texture: "+texture);}
+    if (block.variants?.some(variant => variant.bedrockDrop !== undefined && !["none", "block"].includes(variant.bedrockDrop)))
+      throw Error("Invalid Bedrock state drops: " + block.id);
+    if (block.variants?.some(variant => variant.bedrockDrop && variant.bedrockLoot))
+      throw Error("Bedrock state cannot specify two loot tables: " + block.id);
+    if (block.variants?.some(variant => variant.bedrockRotation &&
+      (variant.bedrockRotation.length !== 3 || variant.bedrockRotation.some(angle => !Number.isFinite(angle) || angle % 90 !== 0))))
+      throw Error("Invalid Bedrock state rotation: " + block.id);
+    if (block.bedrockFullCollision && block.collision !== undefined)
+      throw Error("Bedrock full collision cannot override a declared collision box: " + block.id);
+    if (block.bedrockVariantMaterialsOnly) {
+      // 不同排列可以分别控制材质与旋转；只需确保每组状态至少匹配一个材质排列。
+      const materialVariants = (block.variants ?? []).filter(variant => variant.texture || variant.bedrockMaterials);
+      const keys = [...new Set(materialVariants.flatMap(variant => Object.keys(variant.when)))];
+      const covers = (index: number, matching: typeof materialVariants): boolean => {
+        if (!matching.length) return false;
+        if (index === keys.length) return true;
+        const key = keys[index];
+        const values = block.states?.[key];
+        return !!values?.length && values.every(value => covers(index + 1,
+          matching.filter(variant => variant.when[key] === undefined || variant.when[key] === value)));
+      };
+      if (!covers(0, materialVariants)) throw Error("Bedrock state materials do not cover every state: " + block.id);
+    }
+    for (const variant of block.variants ?? []) {
+      if (variant.mapColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(variant.mapColor)) throw Error("Invalid block state map color: " + block.id);
+      if (variant.lightDampening !== undefined && (!Number.isInteger(variant.lightDampening) || variant.lightDampening < 0 || variant.lightDampening > 15)) throw Error("Invalid block state light dampening: " + block.id);
+      for (const value of [variant.destroyTime, variant.explosionResistance])
+        if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw Error("Invalid block state strength: " + block.id);
+    }
     for(const model of [block.model,...(block.variants??[]).map(variant=>variant.model)])if(model){const geometry=loadItemGeometry(c,model);if(c.targets.some(target=>target==="fabric"||target==="neoforge"||target==="forge"))javaItemElements(geometry,[8,0,8]);}
     if(c.targets.includes("netease")&&(block.states||block.variants||block.events?.onRandomTick||block.events?.onTick))throw Error("Block state permutations and TS ticks require a newer NetEase backend: "+block.id);
     if(c.targets.includes("netease")&&block.container?.loot)throw Error("Container loot initialization is unavailable on the current NetEase backend: "+block.id);
@@ -128,6 +179,14 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if(c.targets.includes("bedrock")&&compareVersions(c.resolvedMinecraft??"1.21.50","1.21.120")<0&&(block.redstone||block.variants?.some(variant=>variant.redstone)))throw Error("Redstone output requires Bedrock 1.21.120 or newer: "+block.id);
     if(block.tickInterval!==undefined&&(!Number.isInteger(block.tickInterval)||block.tickInterval<1||block.tickInterval>32767||!block.events?.onTick))throw Error("Invalid block tick interval: "+block.id);
     if(block.events?.onTick&&!block.tickInterval)throw Error("Block onTick requires tickInterval: "+block.id);
+    for (const rule of block.tickRanges ?? []) {
+      if (!block.tickInterval || rule.range.length !== 2 || rule.range.some(tick => !Number.isInteger(tick) || tick < 1 || tick > 32767) || rule.range[0] > rule.range[1] ||
+          Object.entries(rule.when).some(([key, value]) => !block.states?.[key]?.includes(value)))
+        throw Error("Invalid block tick range: " + block.id);
+      if (c.targets.includes("bedrock") && Object.keys(rule.when).length &&
+          !block.variants?.some(variant => Object.entries(rule.when).every(([key, value]) => variant.when[key] === value)))
+        throw Error("Bedrock state tick requires a matching variant: " + block.id);
+    }
     for (const hook of Object.keys(block.events ?? {}))
       if (!["onPlace", "onInteract", "beforeInteract", "beforeBreak", "afterBreak", "onRandomTick", "onTick", "onContainerChange"].includes(hook))
         throw Error("Unknown block hook: " + hook);
@@ -174,6 +233,11 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       (!Number.isInteger(item.maxStackSize) || item.maxStackSize < 1 || item.maxStackSize > 64)
     )
       throw Error("Invalid item stack size: " + item.id);
+    if (item.compostChance !== undefined &&
+        (!Number.isFinite(item.compostChance) || item.compostChance < 0 || item.compostChance > 1))
+      throw Error("Invalid compost chance: " + item.id);
+    if (item.fuelTicks !== undefined && (!Number.isInteger(item.fuelTicks) || item.fuelTicks < 0))
+      throw Error("Invalid fuel duration: " + item.id);
     if (
       durability !== undefined &&
       (!Number.isInteger(durability) ||
@@ -185,7 +249,44 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if (item.handEquipped !== undefined && typeof item.handEquipped !== "boolean")
       throw Error("Invalid hand equipped property: " + item.id);
     if(item.allowOffhand!==undefined&&typeof item.allowOffhand!=="boolean")throw Error("Invalid offhand property: "+item.id);
+    if(item.stackedByData!==undefined&&typeof item.stackedByData!=="boolean")throw Error("Invalid item data stacking: "+item.id);
+    if(item.hoverTextColor!==undefined&&!/^[a-z_]+$/.test(item.hoverTextColor))throw Error("Invalid item tooltip color: "+item.id);
+    if(item.canDestroyInCreative!==undefined&&typeof item.canDestroyInCreative!=="boolean")throw Error("Invalid creative block breaking: "+item.id);
+    if(item.bedrockToolDefaults!==undefined&&typeof item.bedrockToolDefaults!=="boolean")throw Error("Invalid native tool defaults: "+item.id);
+    if (item.blockPlacer && !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(item.blockPlacer))
+      throw Error("Invalid item block placer: " + item.id);
+    if (item.entityPlacer && [item.entityPlacer.entity, ...(item.entityPlacer.useOn ?? []), ...(item.entityPlacer.dispenseOn ?? [])]
+        .some(id => !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)))
+      throw Error("Invalid item entity placer: " + item.id);
+    if ((item.blockPlacer || item.entityPlacer) && c.targets.includes("bedrock") &&
+        (Object.keys(item.events ?? {}).some(key => key !== "onUseOnBlock") || item.food?.effects?.length))
+      throw Error("Native block placer cannot be combined with other item callbacks on Bedrock: " + item.id);
+    if (item.tags && (!Array.isArray(item.tags) || item.tags.some(tag => typeof tag !== "string" || !tag)))
+      throw Error("Invalid item tags: " + item.id);
+    if (item.enchantable && (!item.enchantable.slot || !Number.isInteger(item.enchantable.value) || item.enchantable.value < 0))
+      throw Error("Invalid item enchantability: " + item.id);
     if(item.repair&&(!durability||!Array.isArray(item.repair.items)))throw Error("Repair requires a durable item and repair material list: "+item.id);
+    if (item.repair?.rates?.some(rule => !rule.items.length ||
+      rule.items.some(id => !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)) ||
+      !Number.isFinite(rule.fraction) || rule.fraction <= 0 || rule.fraction > 1))
+      throw Error("Invalid repair rate: " + item.id);
+    if (item.durabilityDamageChance === "default" && !durability)
+      throw Error("Invalid durability damage chance: " + item.id);
+    if (item.durabilityDamageChance && item.durabilityDamageChance !== "default" && (!durability ||
+      !Number.isInteger(item.durabilityDamageChance.min) || !Number.isInteger(item.durabilityDamageChance.max) ||
+      item.durabilityDamageChance.min < 0 || item.durabilityDamageChance.max > 100 ||
+      item.durabilityDamageChance.min > item.durabilityDamageChance.max))
+      throw Error("Invalid durability damage chance: " + item.id);
+    for (const value of [item.bedrockDamage, item.bedrockMiningSpeed])
+      if (value !== undefined && (!Number.isFinite(value) || value < 0))
+        throw Error("Invalid Bedrock combat or mining value: " + item.id);
+    if (item.legacyBedrockKnockbackResistance !== undefined &&
+      (!Number.isFinite(item.legacyBedrockKnockbackResistance) || item.legacyBedrockKnockbackResistance < 0 || item.legacyBedrockKnockbackResistance > 1))
+      throw Error("Invalid legacy knockback resistance: " + item.id);
+    if (item.bedrockDigging && (typeof item.bedrockDigging.useEfficiency !== "boolean" ||
+      item.bedrockDigging.speeds.some(entry => !Number.isFinite(entry.speed) || entry.speed < 0 ||
+        (typeof entry.block !== "string" && typeof entry.block?.tags !== "string"))))
+      throw Error("Invalid Bedrock digging profile: " + item.id);
     const materials=repairIngredients(item);
     if(materials.some(id=>typeof id!=="string"||!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id))||new Set(materials).size!==materials.length)throw Error("Invalid repair materials: "+item.id);
     if((item.events?.onDurabilityChange||item.events?.onBreak||item.events?.onRepair)&&!durability)throw Error("Durability callbacks require a durable item: "+item.id);
@@ -212,8 +313,10 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
     if(item.wear&&!tool)throw Error("Tool wear settings require a tool or weapon: "+item.id);
     if(item.weapon&&!Number.isInteger(item.weapon.attackDamage))throw Error("Invalid weapon attack damage: "+item.id);
     if(tool) {
-      if(item.food||item.equipment)throw Error("Tools and weapons cannot also be food or wearable equipment: "+item.id);
-      if(!Number.isInteger(tool.miningSpeed)||tool.miningSpeed<1||tool.miningSpeed>32767)throw Error("Invalid mining speed: "+item.id);
+      if(item.tool?.unbreakable && (item.durability !== undefined || (item.maxStackSize ?? 1) !== 1))
+        throw Error("Unbreakable tools require stack size one and no explicit durability: "+item.id);
+      if(item.equipment || (item.food && tool.kind !== "sword"))throw Error("Only swords support combining tools with food: "+item.id);
+      if(!Number.isFinite(tool.miningSpeed)||tool.miningSpeed<1||tool.miningSpeed>32767)throw Error("Invalid mining speed: "+item.id);
       if(!Number.isInteger(tool.attackDamage)||tool.attackDamage<1||tool.attackDamage>32767)throw Error("Invalid attack damage: "+item.id);
       if(!Number.isInteger(tool.enchantability)||tool.enchantability<0||tool.enchantability>255)throw Error("Invalid tool enchantability: "+item.id);
       for(const cost of [tool.onHit,tool.onMine])if(!Number.isInteger(cost)||cost<0||cost>32767)throw Error("Invalid durability wear cost: "+item.id);
@@ -248,9 +351,14 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       if(frames.loaded)requireTexture(frames.loaded);
     }
     if (item.use) {
+      if (item.use.movementModifier !== undefined && item.use.movementModifier !== "default" &&
+          (!Number.isFinite(item.use.movementModifier) || item.use.movementModifier < 0))
+        throw Error("Invalid item use movement modifier: " + item.id);
       for (const ticks of [item.use.durationTicks, item.use.cooldownTicks])
         if (ticks !== undefined && (!Number.isInteger(ticks) || ticks < 0 || ticks > 72000))
           throw Error("Invalid item use timing: " + item.id);
+      if (item.use.bedrockDurationTicks !== undefined && (!Number.isInteger(item.use.bedrockDurationTicks) || item.use.bedrockDurationTicks < 0 || item.use.bedrockDurationTicks > 600000))
+        throw Error("Invalid Bedrock item use timing: " + item.id);
       if (
         item.use.animation !== undefined &&
         !["none", "eat", "drink", "bow", "block", "crossbow"].includes(item.use.animation)
@@ -313,9 +421,9 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
             gear.knockbackResistance > 1)
         )
           throw Error("Invalid knockback resistance: " + item.id);
-        if (c.targets.includes("bedrock") && (gear.toughness || gear.knockbackResistance))
+        if (c.targets.includes("bedrock") && (gear.toughness || (gear.knockbackResistance && item.legacyBedrockKnockbackResistance === undefined)))
           throw Error(
-            "Armor toughness and knockback resistance unavailable in Bedrock 1.21.50: " + item.id,
+            "Bedrock does not support armor toughness or knockback resistance without an explicit legacy component: " + item.id,
           );
       }
     }

@@ -84,7 +84,7 @@ export function neteaseContent(c: Config, content: ContentDefinitions, files: Fi
     };
     const slots = { head: 0, chest: 1, legs: 2, feet: 3 };
     const components: Record<string, unknown> = {
-      "minecraft:max_stack_size": item.maxStackSize ?? (durability || gear ? 1 : 64),
+      "minecraft:max_stack_size": item.maxStackSize ?? (durability || gear || tool ? 1 : 64),
       "minecraft:hand_equipped": item.handEquipped ?? !!(tool||item.ranged),
       ...(durability ? { "minecraft:max_damage": durability } : {}),
     };

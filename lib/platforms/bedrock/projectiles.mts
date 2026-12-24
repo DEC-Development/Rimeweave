@@ -60,6 +60,8 @@ export function bedrockProjectileEntities(
       identifier = c.id + ":" + p.id;
     const projectile = (damage: number) => ({
       power: p.speed,
+      inertia: p.inertia,
+      liquid_inertia: p.liquidInertia,
       gravity: p.gravity,
       uncertainty_base: 0,
       uncertainty_multiplier: 0,
@@ -189,6 +191,7 @@ export function bedrockRangedComponents(
 export function bedrockProjectilePlans(c: Config, content: ContentDefinitions) {
   return {
     projectiles: (content.projectiles ?? []).map((p) => c.id + ":" + p.id),
+    nativeImpacts: (content.projectiles ?? []).filter(p => p.bedrock?.nativeImpact).map(p => c.id + ":" + p.id),
     charged: content.items
       .filter((i) => chargeTicks(i) > 0)
       .map((i) => [c.id + ":" + i.id, chargeTicks(i)]),
@@ -198,7 +201,7 @@ export function bedrockProjectilePlans(c: Config, content: ContentDefinitions) {
 /** Uses native Script API notifications; no collision polling or simulated hit tests. */
 export const bedrockProjectileRuntime = `
 function installProjectileEvents(world,system,plans,notify){
-  const charged=new Map(plans.charged),projectiles=new Set(plans.projectiles),charging=new Map();
+  const nativeImpacts=new Set(plans.nativeImpacts),charged=new Map(plans.charged),projectiles=new Set(plans.projectiles),charging=new Map();
   const snapshot=entity=>({id:entity.id,typeId:entity.typeId});
   const location=(dimension,position)=>({dimensionId:dimension.id,x:position.x,y:position.y,z:position.z});
   const projectileEvent=(projectile,source,dimension,position)=>({projectile:snapshot(projectile),...(source?{source:snapshot(source)}:{}),location:location(dimension,position)});
@@ -226,12 +229,12 @@ function installProjectileEvents(world,system,plans,notify){
       notify("projectile",projectile.typeId,"onLaunch",data);
     });
     world.afterEvents.projectileHitEntity.subscribe(e=>{
-      const id=e.projectile.typeId;if(!projectiles.has(id))return;
+      const id=e.projectile.typeId;if(!projectiles.has(id)||nativeImpacts.has(id))return;
       const target=e.getEntityHit().entity;
       notify("projectile",id,"onHitEntity",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),target:snapshot(target)});
     });
     world.afterEvents.projectileHitBlock.subscribe(e=>{
-      const id=e.projectile.typeId;if(!projectiles.has(id))return;
+      const id=e.projectile.typeId;if(!projectiles.has(id)||nativeImpacts.has(id))return;
       const block=e.getBlockHit().block;
       notify("projectile",id,"onHitBlock",{...projectileEvent(e.projectile,e.source,e.dimension,e.location),block:{typeId:block.typeId,...location(block.dimension,block.location)}});
     });

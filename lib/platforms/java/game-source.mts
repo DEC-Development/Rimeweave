@@ -24,6 +24,13 @@ import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 public final class GameAccess {
+  // Java 1.21.1 exposes cooldowns per item. Keep each category on one common deadline.
+  private record Cooldown(int end, List<net.minecraft.world.item.Item> items){}
+  private static final Map<ServerPlayer,Map<String,Cooldown>> groups=new WeakHashMap<>();
+  static void cooldown(ServerPlayer p,String group,List<net.minecraft.world.item.Item> items,int ticks){
+    for(var item:items)if(ticks>0)p.getCooldowns().addCooldown(item,ticks);else p.getCooldowns().removeCooldown(item);
+    groups.computeIfAbsent(p,k->new HashMap<>()).put(group,new Cooldown(p.tickCount+ticks,items));
+  }
   public interface ViewerVisuals {
     float rwVisual(String key);
     void rwSetVisual(String key,float value);
@@ -114,8 +121,16 @@ public final class GameAccess {
           Iterable<Entity> entries=radius==null?level.getAllEntities():level.getEntities((Entity)null,new AABB(origin,origin).inflate(radius),e->true);
           List<Map<String,String>> result=new ArrayList<>();for(Entity e:entries)if(!e.isRemoved()&&(wanted==null||BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString().equals(wanted))&&(radius==null||e.position().distanceToSqr(origin)<=radius*radius))result.add(identity(e));return result;
         }
-        case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
+        case "dimension.spawn":{EntityType<?> type=EntityType.byString(str(a,"typeId")).orElseThrow();Entity e=Objects.requireNonNull(type.create(level));Vec3 pos=vector(a.getAsJsonObject("position"));e.moveTo(pos.x,pos.y,pos.z);if(a.has("owner")&&e instanceof net.minecraft.world.entity.projectile.Projectile shot)shot.setOwner(require(server,str(a,"owner")));if(!level.addFreshEntity(e))throw new IllegalStateException("Spawn rejected");return identity(e);}
         ${rendering ? captureBlocksSource : ""}
+        case "dimension.weather":{
+          String weather=str(a,"weather");boolean clear="clear".equals(weather),thunder="thunder".equals(weather);
+          int ticks=thunder?3600+level.random.nextInt(12001):12000+level.random.nextInt(clear?168001:12001);
+          server.overworld().setWeatherParameters(clear?ticks:0,clear?0:ticks,!clear,thunder);return null;
+        }
+        case "dimension.rainingAt":return level.isRainingAt(BlockPos.containing(vector(a.getAsJsonObject("position"))));
+        case "dimension.timeOfDay":return Math.floorMod(level.getDayTime(),24000);
+        case "dimension.destroyBlock":{BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));return level.hasChunkAt(pos)&&level.destroyBlock(pos,true);}
         case "dimension.block":return block(level,BlockPos.containing(vector(a.getAsJsonObject("position"))));
         case "dimension.redstone":return level.getBestNeighborSignal(BlockPos.containing(vector(a.getAsJsonObject("position"))));
         case "dimension.setBlock":{BlockPos pos=BlockPos.containing(vector(a.getAsJsonObject("position")));if(!level.hasChunkAt(pos))throw new IllegalStateException("Chunk not loaded");ResourceLocation name=ResourceLocation.parse(str(a,"typeId"));if(!BuiltInRegistries.BLOCK.containsKey(name))throw new IllegalArgumentException("Unknown block: "+name);BlockState state=BuiltInRegistries.BLOCK.get(name).defaultBlockState();if(a.has("states")){for(var entry:a.getAsJsonObject("states").entrySet()){Property<?> property=state.getBlock().getStateDefinition().getProperty(entry.getKey());if(property==null)throw new IllegalArgumentException("Unknown block state: "+entry.getKey());state=withValue(state,property,entry.getValue().getAsString());}}level.setBlockAndUpdate(pos,state);return null;}
@@ -208,6 +223,14 @@ public final class GameAccess {
       case "entity.vehicle":return e.getVehicle()==null?null:identity(e.getVehicle());
       case "entity.ride":return e.startRiding(require(server,str(a,"vehicle")));
       case "entity.dismount":e.stopRiding();return null;
+      case "entity.baseMaxHealth":{
+        LivingEntity living=living(e);
+        var health=living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+        if(health==null)return false;
+        health.setBaseValue(num(a,"value"));
+        if(living.getHealth()>living.getMaxHealth())living.setHealth(living.getMaxHealth());
+        return true;
+      }
       case "entity.health":{LivingEntity living=living(e);living.setHealth((float)Math.min(num(a,"value"),living.getMaxHealth()));return null;}
       case "entity.velocity":e.setDeltaMovement(vector(a.getAsJsonObject("value")));e.hurtMarked=true;return null;
       case "entity.impulse":e.setDeltaMovement(e.getDeltaMovement().add(vector(a.getAsJsonObject("value"))));e.hurtMarked=true;return null;
@@ -234,6 +257,16 @@ public final class GameAccess {
         "input",Map.of("forward",player.zza,"right",-player.xxa));
       case "player.experience":return Map.of("level",player.experienceLevel,"points",Math.round(player.experienceProgress*player.getXpNeededForNextLevel()),"nextLevelPoints",player.getXpNeededForNextLevel());
       case "player.experience.add":player.giveExperiencePoints(integer(args,"amount",0));return null;
+      case "player.loot":{
+        var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,ResourceLocation.parse(str(args,"java")));
+        var loot=player.server.reloadableRegistries().getLootTable(key);
+        var context=new net.minecraft.world.level.storage.loot.LootParams.Builder(player.serverLevel())
+          .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN,player.position())
+          .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.THIS_ENTITY,player)
+          .withLuck(player.getLuck()).create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.CHEST);
+        for(var gift:loot.getRandomItems(context))player.getInventory().placeItemBackInInventory(gift);
+        return null;
+      }
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
       case "player.animation.play":{${playerMotions?'PlayerMotionPackets.send(player,str(args,"name"));return null;':'throw new IllegalArgumentException("No player animations registered");'}}
       case "player.animation.stop":{${playerMotions?'PlayerMotionPackets.send(player,"");return null;':'return null;'}}
@@ -245,9 +278,22 @@ public final class GameAccess {
         player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(net.minecraft.network.chat.Component.literal(str(args,"text"))));
         return null;
       }
-      case "player.equipment.get","player.equipment.set","player.equipment.swap":{
+      case "player.cooldown.reduce":{
+        String category=str(args,"category");
+        var entry=groups.getOrDefault(player,Map.of()).get(category);
+        if(entry!=null && entry.end()>player.tickCount)
+          cooldown(player,category,entry.items(),Math.max(0,entry.end()-player.tickCount-integer(args,"ticks",0)));
+        return null;
+      }
+      case "player.equipment.damage","player.equipment.get","player.equipment.set","player.equipment.swap":{
         var slot=net.minecraft.world.entity.EquipmentSlot.byName(str(args,"slot"));
         ItemStack previous=player.getItemBySlot(slot);
+        if(op.equals("player.equipment.damage")){
+          if(!previous.isDamageableItem())return false;
+          int damage=previous.getDamageValue()+integer(args,"amount",0);
+          if(damage>=previous.getMaxDamage())previous.shrink(1);else previous.setDamageValue(damage);
+          return true;
+        }
         if(op.equals("player.equipment.get"))return stackInfo(previous);
         if(op.equals("player.equipment.set")){
           ItemStack replacement=args.get("stack").isJsonNull()?ItemStack.EMPTY:stack(args.getAsJsonObject("stack"));

@@ -62,6 +62,222 @@ const item = (id: string, creative?: CreativePlacement) => ({
 });
 const path = (id: string) => "winter_catalog:" + id;
 
+test("Bedrock item definitions retain explicit glint values", () => {
+  const files: Files = {};
+  const runtime = { ...c, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("shiny"), glint: true }, { ...item("plain"), glint: false }, item("default")],
+    blocks: [],
+  }), files);
+  const components = (id: string) => JSON.parse(String(files[`winter_catalog_BP/items/${id}.json`]))["minecraft:item"].components;
+  assert.equal(components("shiny")["minecraft:glint"], true);
+  assert.equal(components("plain")["minecraft:glint"], false);
+  assert.equal(components("default")["minecraft:glint"], undefined);
+});
+
+test("Bedrock use movement multiplier is declared per item", () => {
+  const files: Files = {};
+  const runtime = { ...c, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("food"), use: { durationTicks: 32, animation: "eat", movementModifier: 0.4 } },
+      { ...item("default"), use: { durationTicks: 32, animation: "eat" } },
+      { ...item("instant"), use: { bedrockDurationTicks: 200, movementModifier: 0.7 } }],
+    blocks: [],
+  }), files);
+  const modifier = (id: string) => JSON.parse(String(files[`winter_catalog_BP/items/${id}.json`]))["minecraft:item"].components["minecraft:use_modifiers"];
+  assert.deepEqual(modifier("food"), { use_duration: 1.6, movement_modifier: 0.4 });
+  assert.deepEqual(modifier("default"), { use_duration: 1.6, movement_modifier: 0.2 });
+  assert.deepEqual(modifier("instant"), { use_duration: 10, movement_modifier: 0.7 });
+  assert.equal(JSON.parse(String(files["winter_catalog_BP/items/instant.json"]))["minecraft:item"].components["minecraft:use_animation"], undefined);
+  assert.throws(() => validateContent(runtime, {
+    items: [{ ...item("invalid"), use: { durationTicks: 32, movementModifier: -1 } }], blocks: [],
+  }), /Invalid item use movement modifier/);
+});
+
+test("Bedrock items emit declared compost, fuel and shared cooldown values", () => {
+  const files: Files = {};
+  const runtime = { ...c, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("plant"), compostChance: 0.65, fuelTicks: 140, tags: ["comp:plant"], stackedByData: false,
+      cooldownCategory: "shared", use: { cooldownTicks: 50 } }], blocks: [],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/items/plant.json"]))["minecraft:item"].components;
+  assert.deepEqual(components["minecraft:compostable"], { composting_chance: 65 });
+  assert.deepEqual(components["minecraft:fuel"], { duration: 7 });
+  assert.deepEqual(components["minecraft:cooldown"], { category: "shared", duration: 2.5 });
+  assert.deepEqual(components["minecraft:tags"], { tags: ["comp:plant"] });
+  assert.equal(components["minecraft:stacked_by_data"], false);
+  assert.throws(() => validateContent(runtime, { items: [{ ...item("invalid"), compostChance: 1.1 }], blocks: [] }), /Invalid compost chance/);
+  assert.throws(() => validateContent(runtime, { items: [{ ...item("invalid"), fuelTicks: -1 }], blocks: [] }), /Invalid fuel duration/);
+});
+
+test("Bedrock durable items preserve per-material repair and damage chances", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  const rate = { items: ["minecraft:paper" as const], fraction: 0.05 };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("mask"), durability: 256, maxStackSize: 1,
+      durabilityDamageChance: { min: 60, max: 100 },
+      repair: { items: ["minecraft:paper"], rates: [rate] } }], blocks: [],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/items/mask.json"]))["minecraft:item"].components;
+  assert.deepEqual(components["minecraft:durability"], { max_durability: 256, damage_chance: { min: 60, max: 100 } });
+  assert.deepEqual(components["minecraft:repairable"], { repair_items: [{ items: ["minecraft:paper"],
+    repair_amount: "context.other->query.remaining_durability + query.max_durability * 0.05" }] });
+});
+
+test("Bedrock native block placers do not attach a duplicate placement callback", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("seed"), blockPlacer: "winter_catalog:plant", events: { onUseOnBlock() {} } },
+      { ...item("statue"), entityPlacer: { entity: "winter_catalog:golem", useOn: ["minecraft:stone"], dispenseOn: ["minecraft:stone"] }, events: { onUseOnBlock() {} } }],
+    blocks: [],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/items/seed.json"]))["minecraft:item"].components;
+  assert.deepEqual(components["minecraft:block_placer"], { block: "winter_catalog:plant" });
+  assert.equal(components["minecraft:custom_components"], undefined);
+  const statue = JSON.parse(String(files["winter_catalog_BP/items/statue.json"]))["minecraft:item"].components;
+  assert.deepEqual(statue["minecraft:entity_placer"], { entity: "winter_catalog:golem", use_on: ["minecraft:stone"], dispense_on: ["minecraft:stone"] });
+  assert.equal(statue["minecraft:custom_components"], undefined);
+  assert.throws(() => validateContent(runtime, {
+    items: [{ ...item("seed"), blockPlacer: "winter_catalog:plant", events: { onUse() {}, onUseOnBlock() {} } }], blocks: [],
+  }), /cannot be combined with other item callbacks/);
+});
+
+test("Bedrock block declarations preserve plant placement, geometry and defaults", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "plant", texture: "textures/item/orb", mapColor: "#123456", lightDampening: 0,
+      renderMethod: "alpha_test", tags: ["plant"], redstoneConductor: false, pistonReaction: "destroy", friction: 0.45,
+      bedrockGeometry: "geometry.plant", bedrockPlacement: [{ faces: ["up"], blocks: ["dirt"] }],
+      bedrockDefaultExplosion: true, bedrockDefaultLight: true }],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/blocks/plant.json"]))["minecraft:block"].components;
+  assert.equal(components["minecraft:geometry"], "geometry.plant");
+  assert.deepEqual(components["minecraft:placement_filter"], { conditions: [{ allowed_faces: ["up"], block_filter: ["dirt"] }] });
+  assert.equal(components["minecraft:destructible_by_explosion"], undefined);
+  assert.equal(components["minecraft:light_emission"], undefined);
+  assert.deepEqual(components["minecraft:movable"], { movement_type: "popped" });
+  assert.deepEqual(components["minecraft:redstone_conductivity"], { allows_wire_to_step_down: false, redstone_conductor: false });
+  assert.deepEqual(components["tag:plant"], {});
+  assert.equal(components["minecraft:map_color"], "#123456");
+  assert.equal(components["minecraft:friction"], 0.55);
+  assert.equal(components["minecraft:material_instances"]["*"].render_method, "alpha_test");
+});
+
+test("Bedrock face materials keep named references and base-game texture keys", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "faced", texture: "textures/item/orb", bedrockMaterials: {
+      north: "sides", sides: { texture: "textures/item/orb", renderMethod: "alpha_test" },
+      down: { textureKey: "end_stone" },
+    } }],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/blocks/faced.json"]))["minecraft:block"].components;
+  assert.deepEqual(components["minecraft:material_instances"], {
+    north: "sides", sides: { texture: "winter_catalog_faced_mat_0", render_method: "alpha_test" },
+    down: { texture: "end_stone" },
+  });
+  const atlas = JSON.parse(String(files["winter_catalog_RP/textures/terrain_texture.json"]));
+  assert.deepEqual(atlas.texture_data.winter_catalog_faced_mat_0, { textures: "textures/item/orb" });
+});
+
+test("Bedrock crop stages retain transparent textures and state-specific drops", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "crop", texture: "textures/item/orb", renderMethod: "alpha_test",
+      states: { age: [0, 1, 2] }, variants: [
+        { when: { age: 0 }, texture: "textures/item/orb", bedrockDrop: "none" },
+        { when: { age: 1 }, texture: "textures/item/orb", bedrockDrop: "block" },
+        { when: { age: 2 }, texture: "textures/item/orb", bedrockLoot: { id: "crop_mature", pools: [] } },
+      ] }],
+  }), files);
+  const block = JSON.parse(String(files["winter_catalog_BP/blocks/crop.json"]))["minecraft:block"];
+  assert.equal(block.permutations[0].components["minecraft:material_instances"]["*"].render_method, "alpha_test");
+  assert.equal(block.permutations[0].components["minecraft:loot"], "loot_tables/rimeweave/empty_block.json");
+  assert.equal(block.permutations[1].components["minecraft:loot"], "loot_tables/blocks/crop.json");
+  assert.equal(block.permutations[2].components["minecraft:loot"], "loot_tables/rimeweave/crop_mature.json");
+  assert.deepEqual(JSON.parse(String(files["winter_catalog_BP/loot_tables/rimeweave/empty_block.json"])), { pools: [] });
+});
+
+test("Bedrock block variants emit their declared orientation", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "rotated", texture: "textures/item/orb", states: { facing: ["up", "side"] },
+      variants: [{ when: { facing: "side" }, bedrockRotation: [90, 90, 0] }] }],
+  }), files);
+  const block = JSON.parse(String(files["winter_catalog_BP/blocks/rotated.json"]))["minecraft:block"];
+  assert.deepEqual(block.permutations[0].components["minecraft:transformation"], { rotation: [90, 90, 0] });
+});
+
+test("Bedrock separate material and rotation permutations cover all states", () => {
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  const block = { id: "fence", texture: "textures/item/orb" as const,
+    bedrockVariantMaterialsOnly: true, bedrockVariantGeometryOnly: true,
+    states: { part: [0, 1], facing: ["north", "south"] },
+    variants: [
+      { when: { part: 0 }, texture: "textures/item/orb" as const, bedrockGeometry: "geometry.fence" as const },
+      { when: { part: 1 }, texture: "textures/item/orb" as const, bedrockGeometry: "geometry.fence" as const },
+      { when: { facing: "south" }, bedrockRotation: [0, 180, 0] as const },
+    ],
+  };
+  const files: Files = {};
+  bedrockContent(runtime, validateContent(runtime, { items: [], blocks: [block] }), files);
+  const emitted = JSON.parse(String(files["winter_catalog_BP/blocks/fence.json"]))["minecraft:block"];
+  assert.equal(emitted.components["minecraft:material_instances"], undefined);
+  assert.equal(emitted.components["minecraft:geometry"], undefined);
+  assert.equal(emitted.permutations[0].components["minecraft:geometry"], "geometry.fence");
+  assert.deepEqual(emitted.permutations[2].components["minecraft:transformation"], { rotation: [0, 180, 0] });
+  assert.throws(() => validateContent(runtime, { items: [], blocks: [{ ...block, variants: [block.variants[0], block.variants[2]] }] }),
+    /materials do not cover every state/);
+});
+
+test("Bedrock blocks may explicitly declare the native full collision box", () => {
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
+  const block = { id: "trellis", texture: "textures/item/orb" as const, bedrockFullCollision: true };
+  const files: Files = {};
+  bedrockContent(runtime, validateContent(runtime, { items: [], blocks: [block] }), files);
+  const result = JSON.parse(String(files["winter_catalog_BP/blocks/trellis.json"]))["minecraft:block"];
+  assert.equal(result.components["minecraft:collision_box"], true);
+  assert.throws(() => validateContent(runtime, { items: [], blocks: [{ ...block, collision: false }] }),
+    /full collision cannot override/);
+});
+
+test("Bedrock scheduled ticks retain a declared random interval", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "ghost", texture: "textures/item/orb", tickInterval: 80,
+      tickRanges: [{ when: {}, range: [80, 140] }], events: { onTick() {} } }],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/blocks/ghost.json"]))["minecraft:block"].components;
+  assert.deepEqual(components["minecraft:tick"], { interval_range: [80, 140], looping: true });
+});
+
+test("Bedrock tick ranges apply only to the matching block state", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [], blocks: [{ id: "altar", texture: "textures/item/orb", states: { state: ["empty", "active"] },
+      tickInterval: 20, tickRanges: [{ when: { state: "empty" }, range: [20, 40] }], events: { onTick() {} },
+      bedrockVariantMaterialsOnly: true, variants: [
+        { when: { state: "empty" }, texture: "textures/item/orb", mapColor: "#112233", lightDampening: 15, destroyTime: 2, explosionResistance: 4 },
+        { when: { state: "active" }, texture: "textures/item/orb" },
+      ] }],
+  }), files);
+  const block = JSON.parse(String(files["winter_catalog_BP/blocks/altar.json"]))["minecraft:block"];
+  assert.equal(block.components["minecraft:tick"], undefined);
+  assert.equal(block.components["minecraft:material_instances"], undefined);
+  assert.deepEqual(block.permutations[0].components["minecraft:tick"], { interval_range: [20, 40], looping: true });
+  assert.equal(block.permutations[1].components["minecraft:tick"], undefined);
+  assert.equal(block.permutations[0].components["minecraft:map_color"], "#112233");
+});
+
 test("relative placement follows anchors across blocks, items and modules without changing registration order", () => {
   const group = creative.group("ore", "Ore", { in: "nature" });
   const inputs = {

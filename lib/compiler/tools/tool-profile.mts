@@ -110,6 +110,7 @@ export function toolProfile(item: ItemPlan) {
   };
 }
 export function maxDurability(item: ItemPlan): number | undefined {
+  if (item.tool?.unbreakable) return undefined;
   return toolProfile(item)?.durability ?? item.durability ?? (item.ranged ? item.ranged.kind === "bow" ? 384 : 465 : undefined);
 }
 export function repairIngredients(item: ItemPlan): readonly ItemId[] {

@@ -55,7 +55,15 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   }
   function playerAccess(id: string): PlayerAccess {
     return {
+      reduceCooldown(category,ticks) {
+        call("player.cooldown.reduce",{id,category,ticks:integral(ticks,1,2147483647,"cooldown ticks")});
+      },
+      giveLoot(table){
+        if(!/^[a-z0-9_/-]+$/.test(table.bedrock))throw Error("Invalid Bedrock loot path");
+        call("player.loot",{id,java:identifier(table.java),bedrock:table.bedrock});
+      },
       equipment: {
+        damage(slot,amount){return call<boolean>("player.equipment.damage",{id,slot:equipmentSlot(slot),amount:integral(amount,1,65535,"damage")});},
         get(slot) { return call<ItemSnapshot | null>("player.equipment.get", {id, slot:equipmentSlot(slot)}) ?? undefined; },
         set(slot,value) { return call<boolean>("player.equipment.set", {id, slot:equipmentSlot(slot), stack:value?stack(value):null}); },
         swap(slot,inventorySlot) { return call<boolean>("player.equipment.swap", {id,slot:equipmentSlot(slot),index:integral(inventorySlot,0,35,"inventory slot")}); },
@@ -155,6 +163,10 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       get health() { return snapshot().health ?? undefined; },
       set health(value) { if(value===undefined)throw Error("Health must be a number");call("entity.health",{id,value:positive(value)}); },
       get maxHealth() { return snapshot().maxHealth ?? undefined; },
+      setBaseMaxHealth(value) {
+        if (!Number.isFinite(value) || value < 1 || value > 1024) throw Error("Invalid base health");
+        return call<boolean>("entity.baseMaxHealth",{id,value});
+      },
       data:data(id),
       get inventory() { const size=snapshot().inventorySize;return size == null ? undefined : inventory({id},size); },
       teleport(location) { call("entity.teleport",{id,location:{...point(location),dimension:location.dimension}}); },
@@ -189,7 +201,14 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         const excluded=new Set(query.exclude?.map(value=>value.id));
         return identities.filter(value=>!excluded.has(value.id)).map(entity).filter(value=>query.predicate?.(value)??true);
       },
-      spawnEntity(typeId,position) { return entity(call<Identity>("dimension.spawn",{dimension:id,typeId:identifier(typeId),position:point(position)})); },
+      setWeather(weather) {
+        if (!["rain", "thunder", "clear"].includes(weather)) throw Error("Unknown weather");
+        call("dimension.weather",{dimension:id,weather});
+      },
+      isRainingAt(position) { return call<boolean>("dimension.rainingAt",{dimension:id,position:point(position)}); },
+      getTimeOfDay() { return call<number>("dimension.timeOfDay",{dimension:id}); },
+      destroyBlock(position) { return call<boolean>("dimension.destroyBlock",{dimension:id,position:point(position)}); },
+      spawnEntity(typeId,position,owner) { return entity(call<Identity>("dimension.spawn",{dimension:id,typeId:identifier(typeId),position:point(position),owner:owner?.id})); },
       playSound(sound, position, options = {}) {
         const { volume = 1, pitch = 1 } = options;
         if (!Number.isFinite(volume) || volume < 0 || !Number.isFinite(pitch) || pitch <= 0)

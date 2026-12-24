@@ -144,6 +144,52 @@ export function javaEntityModel(
   particles: ParticleAsset[] = [],
 ) {
   entity=prepareVisualEntity(c,entity);
+  if (entity.java?.model === "layer") {
+    const layer = entity.java.layer;
+    if (!layer || !/^(?:[A-Z][A-Z0-9_]*|invisible)$/.test(layer))
+      throw Error("Invalid Minecraft model layer: " + entity.id);
+    // Use the game's own geometry without casting a custom mob to a vanilla
+    // subclass. The layer's named parts are optional (e.g. bats have wings).
+    const clazz = "VanillaLayerModel" + index;
+    const root = layer === "invisible" ? "null" : "ctx.bakeLayer(ModelLayers." + layer + ")";
+    return { clazz, source: `import com.mojang.blaze3d.vertex.*;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.geom.*;
+import net.minecraft.client.renderer.entity.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Mob;
+public final class ${clazz}<T extends Mob> extends EntityModel<T> {
+  private final ModelPart root;
+  private ${clazz}(ModelPart part){root=part;}
+  private void swing(String name,float phase,float amplitude){
+    if(root.hasChild(name))root.getChild(name).xRot+=(float)Math.cos(phase)*amplitude;
+  }
+  @Override public void setupAnim(T entity,float swing,float amount,float age,float yaw,float pitch){
+    if(root==null)return;
+    root.getAllParts().forEach(ModelPart::resetPose);
+    if(root.hasChild("head")){
+      ModelPart head=root.getChild("head");
+      head.yRot+=(float)Math.toRadians(yaw);
+      head.xRot+=(float)Math.toRadians(pitch);
+    }
+    float phase=swing*0.6662f;
+    swing("right_leg",phase,1.4f*amount);swing("left_leg",phase,-1.4f*amount);
+    swing("left_arm",phase,amount);swing("right_arm",phase,-amount);
+    swing("right_front_leg",phase,-1.4f*amount);swing("left_front_leg",phase,1.4f*amount);
+    swing("right_hind_leg",phase,1.4f*amount);swing("left_hind_leg",phase,-1.4f*amount);
+  }
+  @Override public void renderToBuffer(PoseStack stack,VertexConsumer vertices,int light,int overlay,int color){
+    if(root!=null)root.render(stack,vertices,light,overlay,color);
+  }
+  public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context ctx,
+    java.util.function.Function<T,String> state,java.util.function.ToLongFunction<T> age,
+    java.util.function.BiFunction<T,String,String> action,java.util.function.ToLongBiFunction<T,String> elapsed,ResourceLocation texture){
+    return new MobRenderer<T,${clazz}<T>>(ctx,new ${clazz}<>(${root}),${layer==="invisible"?"0f":"0.5f"}){
+      @Override public ResourceLocation getTextureLocation(T entity){return texture;}
+    };
+  }
+}` };
+  }
   if (entity.java?.model === "pig") {
     if (entity.client?.animations || entity.client?.animate || hasTypedVisuals(entity))
       throw Error("Shared animation and materials require the geometry renderer: " + entity.id);

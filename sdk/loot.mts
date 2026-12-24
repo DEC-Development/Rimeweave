@@ -13,7 +13,11 @@ interface WeightedLoot extends LootConditions {
 
 export type LootEntry = WeightedLoot &
   (
-    | { readonly item: `${string}:${string}`; readonly count?: LootRange }
+    | { readonly item: `${string}:${string}`; readonly count?: LootRange;
+        /** Bedrock durability fraction assigned to the generated item. */
+        readonly damageFraction?: number | readonly [number, number];
+        /** Bedrock enchantment level and whether treasure enchantments are allowed. */
+        readonly enchantLevels?: { readonly levels: LootRange; readonly treasure: boolean } }
     | { readonly table: string }
     | { readonly empty: true }
   );

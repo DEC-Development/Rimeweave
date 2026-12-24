@@ -26,6 +26,7 @@ import {
   javaEntityImports,
   javaEntityEventsSource,
   javaEntityTexture,
+  spawnCategory,
 } from "../java/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
@@ -44,6 +45,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
+  const rules=javaItemRules(c.id,content,true);
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
   const hudSources=hud||content.rendering?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,false);
@@ -53,11 +55,19 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   const contentSources = hasContent(content) ? javaContentSources(c,content,"fabric") : undefined;
   const particleSources = particles.length ? javaParticleSources(c.id, particles, "fabric") : undefined;
   const packagePath = pkg.replaceAll(".", "/");
+  const features = content.blocks.flatMap(block=>block.javaFeatures??[]).map(({id,tag,step})=>{
+    if(![id,tag].every(key=>/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(key)) ||
+      !["underground_ores","vegetal_decoration"].includes(step))throw Error("Invalid placed feature "+id);
+    return `net.fabricmc.fabric.api.biome.v1.BiomeModifications.addFeature(
+      net.fabricmc.fabric.api.biome.v1.BiomeSelectors.tag(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BIOME,ResourceLocation.parse("${tag}"))),
+      net.minecraft.world.level.levelgen.GenerationStep.Decoration.${step.toUpperCase()},
+      net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.PLACED_FEATURE,ResourceLocation.parse("${id}")));`;
+  });
   const digest = createHash("sha256")
     .update(
       JSON.stringify({
         id: c.id,
-        toolchain: java1211,
+        toolchain: java1211, features,
         entities,
         ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         sources: entities.map((entity, index) => javaEntitySource(entity, "Entity" + index, c.id)),
@@ -67,7 +77,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
-        playerMotion,
+        playerMotion,rules,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
@@ -114,7 +124,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         version: "1.0.0",
         environment: "*",
         entrypoints: { main: [pkg + ".EntityInit"], client: [pkg + ".EntityClient"] },
-        ...(playerMotion?{mixins:[playerMotion.mixinName]}:{}),
+        mixins:[...(playerMotion?[playerMotion.mixinName]:[]),...(rules?[rules.name]:[])],
         depends: {
           fabricloader: ">=" + java1211.fabric.loader,
           minecraft: java1211.minecraft,
@@ -128,6 +138,10 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     const renderers: string[] = [];
     const bridge = join(dir, "src", "main", "java", "rimeweave", "mod_" + c.id);
     mkdirSync(bridge, { recursive: true });
+    if(rules){
+      for(const [name,source] of Object.entries(rules.sources))writeFileSync(join(bridge,name+".java"),source);
+      writeFileSync(join(dir,"src","main","resources",rules.name),JSON.stringify(rules.config));
+    }
     if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
     writeFileSync(join(bridge,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
@@ -154,6 +168,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       writeFileSync(join(clientBridge, "ClientParticles.java"), particleSources.client);
       writeFileSync(join(clientBridge, "ParticleClient.java"), particleSources.runtime);
     }
+    attributes.push(...features);
     for (const [index, e] of entities.entries()) {
       const clazz = "Entity" + index,
         constant = "TYPE_" + index;
@@ -162,11 +177,17 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         `package ${pkg};\n${javaEntityImports}\n${javaEntitySource(e, clazz, c.id)}\n`,
       );
       registrations.push(
-        `public static final EntityType<${clazz}> ${constant} = Registry.register(BuiltInRegistries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("${c.id}","${e.id}"),EntityType.Builder.of(${clazz}::new,MobCategory.CREATURE).sized(${e.size.width}f,${e.size.height}f).build("${c.id}:${e.id}"));`,
+        `public static final EntityType<${clazz}> ${constant} = Registry.register(BuiltInRegistries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("${c.id}","${e.id}"),EntityType.Builder.of(${clazz}::new,MobCategory.${spawnCategory(e)}).sized(${e.size.width}f,${e.size.height}f).build("${c.id}:${e.id}"));`,
       );
       attributes.push(
         `FabricDefaultAttributeRegistry.register(${constant},${clazz}.attributes());`,
       );
+      for (const group of e.java?.spawn?.groups ?? []) {
+        attributes.push(`net.fabricmc.fabric.api.biome.v1.BiomeModifications.addSpawn(
+          net.fabricmc.fabric.api.biome.v1.BiomeSelectors.tag(net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.BIOME,ResourceLocation.parse("${group.tag}"))),
+          MobCategory.${spawnCategory(e)},${constant},${group.weight},${group.min},${group.max});`);
+      }
       const texture = javaEntityTexture(c,e);
       const model=models[index];
       if(model)writeFileSync(join(client,model.clazz+".java"),`package ${pkg};\n${model.source}`);
@@ -187,6 +208,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       join(dir, "gradle", "wrapper", "gradle-wrapper.jar"),
       "org.gradle.wrapper.GradleWrapperMain",
       "remapJar",
+      ...(process.env.RIMEWEAVE_OFFLINE === "1" ? ["--offline"] : []),
       "--no-daemon",
     ];
     if (process.env.RIMEWEAVE_GRADLE_NO_PROXY === "1")
@@ -205,6 +227,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         name.startsWith("rimeweave/mod_" + c.id + "/GameAccess") ||
         name === "rimeweave/mod_" + c.id + "/RWBlockData.class" ||
         name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
+        name.startsWith("rimeweave/mod_" + c.id + "/rules/Content") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
         name.startsWith("rimeweave/mod_" + c.id + "/PlayerMotion") ||
         name.startsWith("rimeweave/mod_" + c.id + "/mixin/PlayerMotion") ||
@@ -227,6 +250,14 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   }
   if (!out[packagePath + "/EntityInit.class"] || !out[packagePath + "/EntityClient.class"])
     throw Error("Fabric entity JAR missing generated classes");
+  if(rules){
+    const archive=unzipSync(readFileSync(artifact));
+    const entry=Object.entries(archive).find(([k,v])=>k.endsWith("refmap.json")&&Buffer.from(v).toString().includes(Object.keys(rules.sources)[0]));
+    if(!entry)throw Error("Fabric item rules remapping failed");
+    const refmap=c.id+".item-rules.refmap.json";
+    out[refmap]=entry[1];
+    out[rules.name]=JSON.stringify({...rules.config,refmap});
+  }
   if (projectileClient && !out["rimeweave/mod_" + c.id + "/ProjectileClient.class"])
     throw Error("Fabric entity JAR missing projectile renderer");
   return out;
@@ -255,7 +286,9 @@ export function applyFabricEntities(
   metadata.entrypoints.client.push(`rimeweave.generated_${c.id}.EntityClient`);
   metadata.depends["fabric-api"] = ">=" + java1211.fabric.api;
   if(content.playerAnimations?.length)metadata.mixins=[...(metadata.mixins??[]),c.id+".player-motion.mixins.json"];
+  if(files[c.id+".item-rules.mixins.json"])metadata.mixins=[...(metadata.mixins??[]),c.id+".item-rules.mixins.json"];
   files["fabric.mod.json"] = JSON.stringify(metadata, null, 2);
   javaParticleResources(particles, files);
   javaContentResources(c,content,files);
 }
+import {javaItemRules} from "../java/item-rules.mts";

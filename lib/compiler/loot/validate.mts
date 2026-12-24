@@ -77,6 +77,15 @@ export function validateLootTables(
           if (entry.item.startsWith(c.id + ":") && !localItems.has(entry.item))
             throw Error("Unknown registered loot item: " + entry.item);
           validateRange(entry.count ?? 1, table.id);
+          if (entry.damageFraction !== undefined) {
+            const values = typeof entry.damageFraction === "number" ? [entry.damageFraction, entry.damageFraction] : entry.damageFraction;
+            if (!Array.isArray(values) || values.length !== 2 || values.some(value => !Number.isFinite(value) || value < 0 || value > 1) || values[0] > values[1])
+              throw Error("Invalid loot damage fraction: " + table.id);
+          }
+          if (entry.enchantLevels) {
+            validateRange(entry.enchantLevels.levels, table.id);
+            if (typeof entry.enchantLevels.treasure !== "boolean") throw Error("Invalid loot treasure setting: " + table.id);
+          }
         } else if ("table" in entry) {
           const child = byId.get(entry.table);
           if (!child || ((child.context ?? "generic") !== "generic" && child.context !== context))

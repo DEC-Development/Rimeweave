@@ -81,7 +81,7 @@ function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean)
 export function java(c: Config, ir: Program, target: keyof typeof loaders | "forge", runtime = false) {
   const { id, name, version } = c;
   const { files, timers } = lower(id, ir, target);
-  const out:Files = target==="forge"?{}:compileEntry(c, target, runtime);
+  const out:Files = target==="forge" || (runtime && target==="neoforge" && process.env.RIMEWEAVE_NEOFORGE_CLASSPATH_FILE) ? {} : compileEntry(c, target, runtime);
   if (target === "fabric") {
     out["fabric.mod.json"] = JSON.stringify(
       {

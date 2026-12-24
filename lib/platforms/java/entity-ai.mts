@@ -80,7 +80,7 @@ function nativeGoal(b: EntityBehavior, navigation?: string) {
     case "meleeAttack":
       return `new MeleeAttackGoal(this,${speed},${b.trackTarget ?? true})`;
     case "rangedAttack":
-      return `new RangedAttackGoal(this,${speed},${b.interval},${f(b.distance)})`;
+      return `new RangedAttackGoal(this,${speed},${b.interval},${b.maxInterval??b.interval},${f(b.distance)})`;
     case "moveTowardsTarget":
       return `new MoveTowardsTargetGoal(this,${speed},${f(b.distance ?? 16)})`;
     case "leapAtTarget":

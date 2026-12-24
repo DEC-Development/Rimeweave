@@ -1,3 +1,6 @@
+import { javaRangedAttack } from "./entity-ranged.mts";
+import { javaCombat } from "./entity-combat.mts";
+import { explosionSource } from "./explosion.mts";
 import { actionStartEvent, actionStopEvent } from "../../../sdk/entity-action-runtime.mts";
 import { javaGoals, javaGoalWrapper, javaGoalExtras, foodPredicate } from "./entity-ai.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
@@ -9,6 +12,101 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { projectAssets } from "../../project/assets.mts";
 import type { Config } from "../../project/types.mts";
+
+export function spawnCategory(e: EntityPlan) {
+  const category = e.java?.spawn?.category ?? "creature";
+  if (!["monster", "creature", "water_creature", "ambient"].includes(category))
+    throw Error("Invalid spawn category: " + e.id);
+  return category.toUpperCase();
+}
+
+// Enforce terrain constraints for natural spawning, without rejecting command summons.
+function spawnRules(e: EntityPlan) {
+  const spawn = e.java?.spawn;
+  if (!spawn) return "";
+  const clauses = spawn.groups.map(group => {
+    const {tag, light, height, min, max, weight} = group;
+    if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(tag) ||
+        ![min,max,weight,...light??[],...height??[]].every(Number.isSafeInteger) ||
+        min < 1 || max < min || weight < 1)
+      throw Error("Invalid spawn group: " + e.id);
+    const checks = [
+      'world.getBiome(pos).is(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BIOME,net.minecraft.resources.ResourceLocation.parse("' + tag + '")))',
+      group.medium === "water" ? "world.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)" :
+      group.medium === "lava" ? "world.getFluidState(pos).is(net.minecraft.tags.FluidTags.LAVA)" :
+      "world.getBlockState(pos.below()).isSolid() && world.getFluidState(pos).isEmpty()",
+    ];
+    if (height) checks.push("pos.getY()>=" + height[0] + " && pos.getY()<=" + height[1]);
+    if (light) checks.push("brightness>=" + light[0] + " && brightness<=" + light[1]);
+    if(group.exposure) checks.push(group.exposure==="surface"?"surface":"!surface");
+    if(group.peaceful===false) checks.push("world.getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL");
+    if(group.distance){
+      const [min,max]=group.distance;
+      if(![min,max].every(Number.isSafeInteger)||min<0||max<min)throw Error("Invalid spawn distance: "+e.id);
+      checks.push("world.getNearestPlayer(this,"+min+")==null && world.getNearestPlayer(this,"+max+")!=null");
+    }
+    for(const block of group.excludedFloor??[]){
+      if(!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(block))throw Error("Invalid spawn floor: "+block);
+      checks.push('!world.getBlockState(pos.below()).is(net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("'+block+'")))');
+    }
+    if(group.density){
+      const {surface=0,underground=0}=group.density;
+      if(![surface,underground].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Invalid density: "+e.id);
+      // Some sources only supply a surface cap even for underground-only mobs.
+      checks.push("world.getEntities(this,getBoundingBox().inflate(32),other->other.getType()==getType() && world.canSeeSky(other.blockPosition())==surface).size() < (surface?"+(surface||underground)+":"+(underground||surface)+")");
+    }
+    if(group.chance!==undefined){
+      if(!(group.chance>0&&group.chance<=1))throw Error("Invalid spawn probability: "+e.id);
+      checks.push("random.nextDouble()<"+group.chance);
+    }
+    return "(" + checks.join(" && ") + ")";
+  });
+  const fluid=spawn.groups.some(g=>g.medium==="water"||g.medium==="lava");
+  return `${fluid?"@Override public boolean checkSpawnObstruction(net.minecraft.world.level.LevelReader world){return world.isUnobstructed(this);}":""}
+  @Override public boolean checkSpawnRules(net.minecraft.world.level.LevelAccessor world,MobSpawnType reason){
+    if(reason!=MobSpawnType.NATURAL && reason!=MobSpawnType.CHUNK_GENERATION)return super.checkSpawnRules(world,reason);
+    var pos=blockPosition();
+    boolean surface=world.canSeeSky(pos);
+    int brightness=world.getMaxLocalRawBrightness(pos);
+    return ${spawn.category==="monster"?"world.getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL && ":""}(${clauses.join(" || ") || "false"});
+  }`;
+}
+
+// Java persists base attributes in entity NBT. Loading restores the original roll.
+function spawnAttributes(entity: EntityPlan) {
+  const ranges = entity.java?.spawnRanges;
+  if (!ranges) return "";
+  const fields = { health: "MAX_HEALTH", movement: "MOVEMENT_SPEED", attackDamage: "ATTACK_DAMAGE" };
+  return (Object.keys(fields) as Array<keyof typeof fields>).map(key => {
+    const range = ranges[key];
+    if (!range) return "";
+    const [min, max] = range;
+    if (![min, max].every(Number.isFinite) || min < 0 || max < min || (key === "health" && !min))
+      throw Error("Invalid spawn range: " + entity.id + "." + key);
+    const value = Number.isInteger(min) && Number.isInteger(max)
+      ? min + " + random.nextInt(" + (max - min + 1) + ")"
+      : min + " + random.nextDouble() * " + (max - min);
+    return "getAttribute(Attributes." + fields[key] + ").setBaseValue(" + value + ");" +
+      (key === "health" ? "setHealth(getMaxHealth());" : "");
+  }).join("");
+}
+
+
+function nativeLifeCycle(entity: EntityPlan) {
+  const combat=javaCombat(entity);
+  const xp = entity.java?.experience;
+  if (xp && (!xp.every(Number.isSafeInteger) || xp[0] < 0 || xp[1] < xp[0] || xp[1] > 1000000))
+    throw Error("Invalid experience range: " + entity.id);
+  const fuse = entity.java?.fuse;
+  if (fuse && (!Number.isSafeInteger(fuse.ticks) || fuse.ticks < 0))
+    throw Error("Invalid fuse: " + entity.id);
+  return {
+    fields:combat.fields,
+    hurt:combat.hurt,
+    init: combat.init+(xp ? `this.xpReward=${xp[0]}+random.nextInt(${xp[1]-xp[0]+1});` : ""),
+    tick: combat.tick+(fuse ? `if(!level().isClientSide&&!isRemoved()&&tickCount>=${fuse.ticks}){${explosionSource(fuse.explosion)}discard();return;}` : ""),
+  };
+}
 
 /** Reuse the common entity texture when using a native Java renderer. */
 export function javaEntityTexture(c: Config, entity: EntityPlan) {
@@ -45,7 +143,11 @@ export function javaEntitySource(
 ) {
   const states = effectiveStates(e),
     machine = e.stateMachine;
+  const life = nativeLifeCycle(e);
   const initial = machine?.initial;
+  const choices=e.java?.randomInitialStates;
+  if(choices?.some(name=>!machine?.states[name]))throw Error("Invalid starting state "+e.id);
+  const start=choices?.length?`java.util.List.of(${choices.map(name=>JSON.stringify(name)).join(",")}).get(random.nextInt(${choices.length}))`:JSON.stringify(initial);
   const custom=[...e.behaviors??[],...states.flatMap(state=>state.behaviors)].some(goal=>goal.kind==="custom");
   const eventsClass = `rimeweave.mod_${namespace}.EntityEvents`;
   const timeline=states.map(state=>({name:state.name,cues:nativeAnimationCues(machine?.states[state.name])})).filter(state=>state.cues.length);
@@ -87,6 +189,15 @@ export function javaEntitySource(
   @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}`:"";
   const viewer = javaViewerVisuals(e.client?.properties ?? [], clazz);
   const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);"+viewer.defaults:"";
+  const phases=e.java?.randomPhases;
+  let totalWeight=0;
+  const randomPhaseCases=phases?.map(phase=>{
+    if(!machine?.states[phase.state]||!Number.isSafeInteger(phase.weight)||phase.weight<1)
+      throw Error("Invalid random phase: "+e.id);
+    totalWeight+=phase.weight;
+    return `if(roll<${totalWeight}){rimeweaveSetState("${phase.state}");return;}`;
+  }).join("");
+  if(totalWeight>2147483647)throw Error("Random phase weights overflow: "+e.id);
   const stateCode = machine
     ? `
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
@@ -94,6 +205,7 @@ export function javaEntitySource(
   ${trackFields}
   ${targetData}
   private int rimeweaveTimer;
+  ${phases?.length ? `private void rimeweaveRandomPhase(){int roll=random.nextInt(${totalWeight});${randomPhaseCases}}` : ""}
   ${timelineSource}
   @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(RW_STATE,"${initial}");builder.define(RW_STATE_START,0L);${targetDefault}${trackDefaults}}
   public String rimeweaveState(){return entityData.get(RW_STATE);}
@@ -109,6 +221,66 @@ export function javaEntitySource(
   @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());${timeline.length?'tag.putInt("rimeweave_timeline_tick",rimeweaveTimelineTick);tag.putBoolean("rimeweave_timeline_started",rimeweaveTimelineStarted);':""}}
   @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));${timeline.length?'if(known){rimeweaveTimelineTick=tag.contains("rimeweave_timeline_tick")?Math.max(0,tag.getInt("rimeweave_timeline_tick")):(int)Math.min(Integer.MAX_VALUE,rimeweaveStateAge());rimeweaveTimelineStarted=!tag.contains("rimeweave_timeline_started")||tag.getBoolean("rimeweave_timeline_started");}':""}}
   ${custom?"private final java.util.ArrayDeque<String> rwPendingEvents=new java.util.ArrayDeque<>();":""}
+  @Override public void tick(){super.tick();${life.tick}${e.bossBar ? "updateBossBar();" : ""}${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
+    ${states
+      .filter((s) => s.after)
+      .map((s) => `case "${s.name}" -> ${phases?.length ? "rimeweaveRandomPhase()" : `rimeweaveEvent("${namespace}:${s.after!.event}")`};`)
+      .join("")}
+    default -> {}
+  }}}
+  private void rimeweaveGoals(String state){
+    if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();
+    for(Goal goal:rimeweaveOwnedGoals){goalSelector.removeGoal(goal);targetSelector.removeGoal(goal);}rimeweaveOwnedGoals.clear();
+    switch(state){${states.map((s) => `case "${s.name}" -> {${javaGoals(s.behaviors,e.navigation)}}`).join("")}default -> {}}
+  }
+  @Override protected void registerGoals(){rimeweaveGoals("${initial}");}
+  `
+    : `${targetData}${e.client?`@Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);${targetDefault}}`:""}public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${javaGoals(e.behaviors ?? [],e.navigation)}}`;
+  const parent = e.breeding ? "net.minecraft.world.entity.animal.Animal" : "PathfinderMob";
+  const breeding = e.breeding
+    ? `@Override public boolean isFood(net.minecraft.world.item.ItemStack stack){return ${foodPredicate(e.breeding.foods)};}
+  @Override public AgeableMob getBreedOffspring(net.minecraft.server.level.ServerLevel level,AgeableMob other){return (AgeableMob)getType().create(level);}`
+    : "";
+  const ranged=(behaviors:EntityPlan["behaviors"])=>behaviors?.find(goal=>goal.kind==="rangedAttack");
+  const hasRanged=!!ranged(e.behaviors)||states.some(state=>!!ranged(state.behaviors));
+  const rangedMethod=javaRangedAttack(namespace,ranged(e.behaviors),states.map(s=>({name:s.name,attack:ranged(s.behaviors)})));
+  const navigation=e.navigation??"walk";
+  const navigationClass={walk:"",fly:"FlyingPathNavigation",swim:"WaterBoundPathNavigation",amphibious:"AmphibiousPathNavigation"}[navigation];
+  const opensDoors=[...e.behaviors??[],...states.flatMap(state=>state.behaviors)].some(goal=>goal.kind==="openDoor");
+  const navigationCode=opensDoors?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){var navigation=new net.minecraft.world.entity.ai.navigation.GroundPathNavigation(this,level);navigation.setCanOpenDoors(true);return navigation;}`:navigationClass?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){return new net.minecraft.world.entity.ai.navigation.${navigationClass}(this,level);}`:"";
+  const moveControl=navigation==="fly"?`moveControl=new net.minecraft.world.entity.ai.control.FlyingMoveControl(this,10,true);`:(navigation==="swim"||navigation==="amphibious")?`moveControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingMoveControl(this,85,10,0.02f,0.1f,true);lookControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingLookControl(this,10);`:"";
+  const seat=e.rideable?.seat??[0,e.size.height*0.8,0];
+  const passengers=e.rideable?.passengers;
+  if(passengers?.some(id=>!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)))throw Error("Invalid passenger: "+e.id);
+  const allowed=passengers?'java.util.List.of('+passengers.map(id=>JSON.stringify(id)).join(",")+').contains(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(passenger.getType()).toString())':'passenger instanceof Player';
+  const riding=e.rideable?`
+    @Override protected boolean canAddPassenger(Entity passenger){return ${allowed}&&getPassengers().isEmpty();}
+    @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){return new net.minecraft.world.phys.Vec3(${seat[0]}*scale,${seat[1]}*scale,${seat[2]}*scale);}
+    ${e.rideable.control!==false?`@Override public LivingEntity getControllingPassenger(){return getFirstPassenger() instanceof Player player?player:null;}
+    @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
+    @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player,net.minecraft.world.phys.Vec3 input){return new net.minecraft.world.phys.Vec3(player.xxa,0,player.zza);}
+    @Override protected float getRiddenSpeed(Player player){return (float)getAttributeValue(Attributes.MOVEMENT_SPEED);}`:""}`:"";
+  const interfaces = [
+    e.client?.hitboxes && "rimeweave.mod_"+namespace+".GameAccess.Animated",
+    viewer.fields && "rimeweave.mod_"+namespace+".GameAccess.ViewerVisuals",
+    hasRanged && "net.minecraft.world.entity.monster.RangedAttackMob",
+  ].filter(Boolean);
+  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${interfaces.length ? "implements "+interfaces.join(", "):""}{
+  ${viewer.fields}
+  ${javaGoalWrapper}
+  ${javaGoalExtras([...e.behaviors??[],...states.flatMap(state=>state.behaviors)],namespace)}
+  private ArrayList<Goal> rimeweaveOwnedGoals;
+  private void rimeweaveGoal(int priority,Goal goal,boolean targeting){if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();rimeweaveOwnedGoals.add(goal);(targeting?targetSelector:goalSelector).addGoal(priority,goal);}
+  public ${clazz}(EntityType<? extends ${parent}> type,Level level){super(type,level);${spawnAttributes(e)}${life.init}${moveControl}${e.gravity === false || navigation==="fly" ? "setNoGravity(true);" : ""}${initial ? `rimeweaveSetState(${start});` : ""}}
+  ${life.fields}
+  ${spawnRules(e)}
+  public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${e.knockbackResistance !== undefined ? `.add(Attributes.KNOCKBACK_RESISTANCE,${e.knockbackResistance})` : ""}${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
+  ${navigationCode}
+  ${riding}
+
+  ${e.canClimb?"@Override public boolean onClimbable(){return super.onClimbable()||horizontalCollision;}":""}
+  ${rangedMethod}
+  ${breeding}
   ${e.bossBar ? `
   private final net.minecraft.server.level.ServerBossEvent rwBoss = new net.minecraft.server.level.ServerBossEvent(
       net.minecraft.network.chat.Component.literal(${JSON.stringify(e.bossBar.name)}),
@@ -130,65 +302,11 @@ export function javaEntitySource(
     rwBoss.removeAllPlayers();
     super.remove(reason);
   }` : ""}
-  @Override public void tick(){super.tick();${e.bossBar ? "updateBossBar();" : ""}${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
-    ${states
-      .filter((s) => s.after)
-      .map((s) => `case "${s.name}" -> rimeweaveEvent("${namespace}:${s.after!.event}");`)
-      .join("")}
-    default -> {}
-  }}}
-  private void rimeweaveGoals(String state){
-    if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();
-    for(Goal goal:rimeweaveOwnedGoals){goalSelector.removeGoal(goal);targetSelector.removeGoal(goal);}rimeweaveOwnedGoals.clear();
-    switch(state){${states.map((s) => `case "${s.name}" -> {${javaGoals(s.behaviors,e.navigation)}}`).join("")}default -> {}}
-  }
-  @Override protected void registerGoals(){rimeweaveGoals("${initial}");}
-  `
-    : `${targetData}${e.client?`@Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);${targetDefault}}`:""}public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${javaGoals(e.behaviors ?? [],e.navigation)}}`;
-  const parent = e.breeding ? "net.minecraft.world.entity.animal.Animal" : "PathfinderMob";
-  const breeding = e.breeding
-    ? `@Override public boolean isFood(net.minecraft.world.item.ItemStack stack){return ${foodPredicate(e.breeding.foods)};}
-  @Override public AgeableMob getBreedOffspring(net.minecraft.server.level.ServerLevel level,AgeableMob other){return (AgeableMob)getType().create(level);}`
-    : "";
-  const ranged=(behaviors:EntityPlan["behaviors"])=>behaviors?.find(goal=>goal.kind==="rangedAttack");
-  const hasRanged=!!ranged(e.behaviors)||states.some(state=>!!ranged(state.behaviors));
-  const rangedMethod=hasRanged?`@Override public void performRangedAttack(LivingEntity target,float power){if(level().isClientSide)return;${machine?`String projectile=switch(rimeweaveState()){${states.filter(state=>ranged(state.behaviors)).map(state=>`case "${state.name}" -> "${ranged(state.behaviors)!.projectile}";`).join("")}default -> null;};if(projectile==null)return;`:`String projectile="${ranged(e.behaviors)?.projectile}";`}rimeweave.mod_${namespace}.ContentInit.launchAt(level(),this,target,projectile);}`:"";
-  const navigation=e.navigation??"walk";
-  const navigationClass={walk:"",fly:"FlyingPathNavigation",swim:"WaterBoundPathNavigation",amphibious:"AmphibiousPathNavigation"}[navigation];
-  const opensDoors=[...e.behaviors??[],...states.flatMap(state=>state.behaviors)].some(goal=>goal.kind==="openDoor");
-  const navigationCode=opensDoors?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){var navigation=new net.minecraft.world.entity.ai.navigation.GroundPathNavigation(this,level);navigation.setCanOpenDoors(true);return navigation;}`:navigationClass?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){return new net.minecraft.world.entity.ai.navigation.${navigationClass}(this,level);}`:"";
-  const moveControl=navigation==="fly"?`moveControl=new net.minecraft.world.entity.ai.control.FlyingMoveControl(this,10,true);`:(navigation==="swim"||navigation==="amphibious")?`moveControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingMoveControl(this,85,10,0.02f,0.1f,true);lookControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingLookControl(this,10);`:"";
-  const seat=e.rideable?.seat??[0,e.size.height*0.8,0];
-  const riding=e.rideable?`
-    @Override protected boolean canAddPassenger(Entity passenger){return passenger instanceof Player&&getPassengers().isEmpty();}
-    @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){return new net.minecraft.world.phys.Vec3(${seat[0]}*scale,${seat[1]}*scale,${seat[2]}*scale);}
-    ${e.rideable.control!==false?`@Override public LivingEntity getControllingPassenger(){return getFirstPassenger() instanceof Player player?player:null;}
-    @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
-    @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player,net.minecraft.world.phys.Vec3 input){return new net.minecraft.world.phys.Vec3(player.xxa,0,player.zza);}
-    @Override protected float getRiddenSpeed(Player player){return (float)getAttributeValue(Attributes.MOVEMENT_SPEED);}`:""}`:"";
-  const interfaces = [
-    e.client?.hitboxes && "rimeweave.mod_"+namespace+".GameAccess.Animated",
-    viewer.fields && "rimeweave.mod_"+namespace+".GameAccess.ViewerVisuals",
-    hasRanged && "net.minecraft.world.entity.monster.RangedAttackMob",
-  ].filter(Boolean);
-  return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${interfaces.length ? "implements "+interfaces.join(", "):""}{
-  ${viewer.fields}
-  ${javaGoalWrapper}
-  ${javaGoalExtras([...e.behaviors??[],...states.flatMap(state=>state.behaviors)],namespace)}
-  private ArrayList<Goal> rimeweaveOwnedGoals;
-  private void rimeweaveGoal(int priority,Goal goal,boolean targeting){if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();rimeweaveOwnedGoals.add(goal);(targeting?targetSelector:goalSelector).addGoal(priority,goal);}
-  public ${clazz}(EntityType<? extends ${parent}> type,Level level){super(type,level);${moveControl}${e.gravity === false || navigation==="fly" ? "setNoGravity(true);" : ""}${initial ? `rimeweaveSetState("${initial}");` : ""}}
-  public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${e.knockbackResistance !== undefined ? `.add(Attributes.KNOCKBACK_RESISTANCE,${e.knockbackResistance})` : ""}${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
-  ${navigationCode}
-  ${riding}
-  ${navigation==="swim"?"@Override public boolean canBreatheUnderwater(){return true;}":""}
-  ${e.canClimb?"@Override public boolean onClimbable(){return super.onClimbable()||horizontalCollision;}":""}
-  ${rangedMethod}
-  ${breeding}
+  ${!machine && (life.tick || e.bossBar) ? `@Override public void tick(){super.tick();${life.tick}${e.bossBar ? "updateBossBar();" : ""}}` : ""}
   ${stateCode}
   ${trackAccess}
   public void rimeweaveEvent(String event){if(level().isClientSide)return;${custom&&machine?`if(rimeweave.mod_${namespace}.GameEvents.insideScriptGoal()){rwPendingEvents.add(event);return;}`:""}switch(event){${events}${trackEvents}${states.map(state=>`case "${namespace}:rw_set_state_${state.name}" -> {if(!rimeweaveState().equals("${state.name}"))rimeweaveSetState("${state.name}");}`).join("")}default -> throw new IllegalArgumentException("Unknown entity event: "+event);}}
-  ${e.triggers?.hurt || e.damageResistance ? `@Override public boolean hurt(DamageSource source,float damage){${javaResistanceSource(e)}boolean applied=super.hurt(source,damage);${e.triggers?.hurt?`if(applied&&!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.hurt}");`:""}return applied;}` : ""}
+  ${e.triggers?.hurt || e.damageResistance || life.hurt ? `@Override public boolean hurt(DamageSource source,float damage){${javaResistanceSource(e)}${life.hurt}boolean applied=super.hurt(source,damage);${e.triggers?.hurt?`if(applied&&!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.hurt}");`:""}return applied;}` : ""}
   ${e.triggers?.interact||e.rideable ? `@Override protected InteractionResult mobInteract(Player player,InteractionHand hand){${e.triggers?.interact?`if(!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.interact}");`:""}${e.rideable?`if(!player.isSecondaryUseActive()&&getPassengers().isEmpty()){if(!level().isClientSide)player.startRiding(this);return InteractionResult.sidedSuccess(level().isClientSide);}`:""}return ${e.breeding||e.rideable ? "super.mobInteract(player,hand)" : "InteractionResult.sidedSuccess(level().isClientSide)"};}` : ""}
 }`;
 }

@@ -1,3 +1,4 @@
+import { explosionSource } from "./explosion.mts";
 import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -46,19 +47,56 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
     );
     const type = field + (neo ? ".get()" : "");
     const damageStages = projectileDamageStages(p);
-    const damage = p.damageGrowth
+    const effect = p.java?.hitEffect;
+    const xp = p.java?.impactExperience;
+    const valid = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 32767;
+    if (effect && (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(effect.id) ||
+        !valid(effect.amplifier) || effect.duration.length !== 3 || !effect.duration.every(valid)))
+      throw Error("Invalid projectile effect: " + id);
+    if (xp && (xp.length !== 2 || !xp.every(valid) || xp[0] > xp[1]))
+      throw Error("Invalid projectile experience: " + id);
+    const applyEffect = effect ? `
+      if(hit.getEntity() instanceof LivingEntity victim){
+        int duration=switch(level().getDifficulty()){
+          case EASY, PEACEFUL -> ${effect.duration[0]};
+          case NORMAL -> ${effect.duration[1]};
+          case HARD -> ${effect.duration[2]};
+        };
+        if(duration>0)BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.parse("${effect.id}"))
+          .ifPresent(type->victim.addEffect(new net.minecraft.world.effect.MobEffectInstance(type,duration,${effect.amplifier}),getOwner()));
+      }` : "";
+    const ignite = p.java?.igniteBlocks ? `
+      var pos=hit.getBlockPos().relative(hit.getDirection());
+      if(${p.java.respectMobGriefing ? "level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)&&" : ""}
+        level().isEmptyBlock(pos)&&BaseFireBlock.canBePlacedAt(level(),pos,hit.getDirection()))
+          level().setBlockAndUpdate(pos,BaseFireBlock.getState(level(),pos));` : "";
+    const experience = xp ? `net.minecraft.world.entity.ExperienceOrb.award((net.minecraft.server.level.ServerLevel)level(),hit.getLocation(),${xp[0]}+random.nextInt(${xp[1]-xp[0]+1}));` : "";
+    const max = p.java?.damageMax;
+    if (max !== undefined && (!Number.isSafeInteger(max) || max < p.damage || max > 32767 || !Number.isInteger(p.damage)))
+      throw Error("Invalid projectile damage range: " + p.id);
+    const damage = max !== undefined
+      ? p.damage + " + random.nextInt(" + (max - p.damage + 1) + ")"
+      : p.damageGrowth
       ? `DAMAGE_STAGES[Math.min(DAMAGE_STAGES.length-1,tickCount/${p.damageGrowth.intervalTicks ?? 1})]`
-      : String(p.damage);
+      : String(p.damage) + "f";
     classes.push(`static final class ${cls} extends ThrowableItemProjectile {
       ${p.damageGrowth ? `private static final int[] DAMAGE_STAGES={${damageStages.join(",")}};` : ""}
       ${cls}(EntityType<? extends ${cls}> type,Level level){super(type,level);}
       ${cls}(LivingEntity owner,Level level){super(${type},owner,level);}
       @Override protected Item getDefaultItem(){return ${sprite}${neo ? ".get()" : ""};}
       @Override protected double getDefaultGravity(){return ${p.gravity}d;}
-      @Override protected void onHitEntity(EntityHitResult hit){super.onHitEntity(hit);if(!level().isClientSide){float damage=${damage};if(damage>0&&hit.getEntity().hurt(damageSources().thrown(this,getOwner()),damage)){${p.igniteTicks ? `hit.getEntity().igniteForTicks(${p.igniteTicks});` : ""}}ContentEvents.projectile(this,"onHitEntity",hit.getLocation(),Map.of("target",ContentEvents.entity(hit.getEntity())));}}
-      @Override protected void onHitBlock(BlockHitResult hit){super.onHitBlock(hit);if(!level().isClientSide)ContentEvents.projectile(this,"onHitBlock",hit.getLocation(),Map.of("block",ContentEvents.snapshot(level(),level().getBlockState(hit.getBlockPos()),hit.getBlockPos())));}
-      @Override protected void onHit(HitResult hit){super.onHit(hit);if(!level().isClientSide)discard();}
-      @Override public void tick(){super.tick();if(!level().isClientSide&&tickCount>1200)discard();}
+      @Override protected void onHitEntity(EntityHitResult hit){super.onHitEntity(hit);if(!level().isClientSide){float damage=${damage};if(damage>0&&hit.getEntity().hurt(damageSources().thrown(this,getOwner()),damage)){${p.igniteTicks ? `hit.getEntity().igniteForTicks(${p.igniteTicks});` : ""}}${applyEffect}ContentEvents.projectile(this,"onHitEntity",hit.getLocation(),Map.of("target",ContentEvents.entity(hit.getEntity())));}}
+      @Override protected void onHitBlock(BlockHitResult hit){super.onHitBlock(hit);if(!level().isClientSide){${ignite}ContentEvents.projectile(this,"onHitBlock",hit.getLocation(),Map.of("block",ContentEvents.snapshot(level(),level().getBlockState(hit.getBlockPos()),hit.getBlockPos())));}}
+      @Override protected void onHit(HitResult hit){super.onHit(hit);if(!level().isClientSide){${experience}${p.java?.onImpact ? "setPos(hit.getLocation());" : ""}${explosionSource(p.java?.onImpact)}discard();}}
+      @Override public void tick(){
+        super.tick();
+        ${p.inertia!==undefined||p.liquidInertia!==undefined?`// Undo ThrowableProjectile drag, preserving the separate gravity step.
+        double drag=isInWater()?0.8f:0.99f;
+        double inertia=isInWater()?${p.liquidInertia??0.8}d:${p.inertia??0.99}d;
+        double gravity=isNoGravity()?0:getDefaultGravity();
+        setDeltaMovement(getDeltaMovement().add(0,gravity,0).scale(inertia/drag).subtract(0,gravity,0));`:""}
+        if(!level().isClientSide&&!isRemoved()&&tickCount>=${p.lifetimeTicks??1201}){${explosionSource(p.java?.onExpiry)}discard();}
+      }
     }`);
     create.push(`case "${id}" -> new ${cls}(owner,level);`);
     renderers.push(
@@ -158,7 +196,7 @@ static final class RangedBehavior {
   void fired(Player player,ItemStack weapon,InteractionHand hand){
     Item firedItem=weapon.getItem();
     if(!throwable())ContentEvents.wear(player,weapon,1,hand==InteractionHand.MAIN_HAND?EquipmentSlot.MAINHAND:EquipmentSlot.OFFHAND,"shoot");
-    if(cooldown>0)player.getCooldowns().addCooldown(firedItem,cooldown);
+    if(cooldown>0)applyCooldown(player,firedItem,cooldown);
     player.level().playSound(null,player.getX(),player.getY(),player.getZ(),crossbow()?SoundEvents.CROSSBOW_SHOOT:SoundEvents.ARROW_SHOOT,net.minecraft.sounds.SoundSource.PLAYERS,1f,1f);
   }
   public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand){

@@ -74,7 +74,15 @@ export interface SoundOptions {
 export interface Dimension {
   readonly id: DimensionId;
   getEntities(query?: EntityQuery): Entity[];
-  spawnEntity(typeId: string, position: Vector3): Entity;
+  /** Supplying an owner attributes projectile impacts to the shooter. */
+  spawnEntity(typeId: string, position: Vector3, owner?: Pick<Entity,"id">): Entity;
+  /** Ticks since sunrise, in the interval [0, 24000). */
+  getTimeOfDay?(): number;
+  /** Whether precipitation reaches this position. */
+  isRainingAt?(position: Vector3): boolean;
+  setWeather?(weather: "rain" | "thunder" | "clear"): void;
+  /** Break the block with its normal drops, where available. */
+  destroyBlock?(position: Vector3): boolean;
   playSound(sound: Sound, position: Vector3, options?: SoundOptions): void;
   getBlock(position: Vector3): WorldBlock | undefined;
   /** Native block storage, including registered custom containers. */
@@ -148,6 +156,8 @@ export interface EntityAccess {
   /** Undefined for entities that have no health component. */
   health: number | undefined;
   readonly maxHealth: number | undefined;
+  /** Set base health without removing equipment modifiers. Returns false on hosts that use native component groups. */
+  setBaseMaxHealth?(value:number):boolean;
   readonly data: DataStore;
   readonly inventory: Inventory | undefined;
   teleport(location: EntityLocation): void;

@@ -48,11 +48,14 @@ export function javaContentSources(
             '",()->' +
             value +
             ");"
+        // Keep <clinit> below the JVM's 64 KiB method limit for large packs.
+        // A factory per registration preserves final fields and their dependency order.
         : "static final " +
             kind +
             " " +
             field +
-            " = Registry.register(BuiltInRegistries." +
+            " = create_" + field + "(); private static " + kind + " create_" + field +
+            "(){return Registry.register(BuiltInRegistries." +
             registry +
             ',ResourceLocation.fromNamespaceAndPath("' +
             c.id +
@@ -60,7 +63,7 @@ export function javaContentSources(
             id +
             '"),' +
             value +
-            ");",
+            ");}",
     );
   };
   for (const [index, block] of content.blocks.entries()) {
@@ -69,6 +72,7 @@ export function javaContentSources(
       field = "BLOCK_" + index;
     const strength = block.destroyTime ?? 1,
       resistance = block.explosionResistance ?? strength;
+    if(block.friction!==undefined&&!(block.friction>=0&&block.friction<=1)) throw Error("Invalid friction "+block.id);
     const props =
       "BlockBehaviour.Properties.of().strength(" +
       strength +
@@ -77,6 +81,9 @@ export function javaContentSources(
       "f).lightLevel(state->" +
       cls + ".light(state)" +
       ")" +
+      (block.friction!==undefined?".friction("+Number(block.friction)+"f)":"")+
+      (block.pistonReaction?".pushReaction(net.minecraft.world.level.material.PushReaction."+(block.pistonReaction==="block"?"BLOCK":"DESTROY")+")":"")+
+      (block.redstoneConductor!==undefined?".isRedstoneConductor((s,l,p)->"+Boolean(block.redstoneConductor)+")":"")+
       (block.dropsSelf === false && !block.loot ? ".noLootTable()" : "")+
       (block.events?.onRandomTick?".randomTicks()":"")+(block.collision!==undefined||block.model||block.variants?.some(variant=>variant.model||variant.collision!==undefined)?".noOcclusion()":"");
     register("Block", field, block.id, "new " + cls + "(" + props + ")");
@@ -86,7 +93,7 @@ export function javaContentSources(
       block.id,
       "new BlockItem(" + field + (neo ? ".get()" : "") + ",new Item.Properties())",
     );
-    classes.push(javaBlockSource(block,cls,index));
+    classes.push(javaBlockSource(block,cls,index,neo));
   }
   const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
   for (const [index, item] of content.items.entries()) {
@@ -95,6 +102,39 @@ export function javaContentSources(
     register("Item", "ITEM_" + index, item.id, generated.value);
     classes.push(generated.source);
   }
+  const groups=new Map<string,string[]>();
+  if(c.mode==="runtime")for(const [i,item] of content.items.entries()){
+    const key=item.cooldownCategory;
+    if(!key)continue;
+    if(!/^[a-z0-9_.:-]+$/.test(key))throw Error("Invalid cooldown category "+key);
+    const refs=groups.get(key)??[];
+    refs.push("ITEM_"+i+(neo?".get()":""));
+    groups.set(key,refs);
+  }
+  classes.push(`static void applyCooldown(Player player,Item item,int ticks){
+    ${[...groups].map(([key,refs])=>`if(player instanceof ServerPlayer p&&(${refs.map(r=>"item=="+r).join("||")})){
+      GameAccess.cooldown(p,"${key}",List.of(${refs.join(",")}),ticks);return;
+    }`).join("")}
+    player.getCooldowns().addCooldown(item,ticks);
+  }`);
+  const setup:string[]=[];
+  for(const [i,item] of content.items.entries()){
+    const ref="ITEM_"+i+(neo?".get()":"");
+    if(item.fuelTicks!==undefined){
+      if(!Number.isSafeInteger(item.fuelTicks)||item.fuelTicks<1) throw Error("Invalid fuel "+item.id);
+      if(!neo)setup.push(`net.fabricmc.fabric.api.registry.FuelRegistry.INSTANCE.add(${ref},${item.fuelTicks});`);
+    }
+    if(item.compostChance!==undefined){
+      if(!(item.compostChance>=0&&item.compostChance<=1))throw Error("Invalid compost "+item.id);
+      setup.push(`ComposterBlock.COMPOSTABLES.put(${ref},${Number(item.compostChance)}f);`);
+    }
+  }
+  for(const [i,b] of content.blocks.entries())if(b.flammability){
+    const {spread,burn}=b.flammability;
+    if(![spread,burn].every(v=>Number.isSafeInteger(v)&&v>=0))throw Error("Invalid flammability "+b.id);
+    if(!neo)setup.push(`net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance().add(BLOCK_${i},${spread},${burn});`);
+  }
+  const init=neo&&setup.length?"bus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent e)->e.enqueueWork(()->{"+setup.join("")+"}));":setup.join("");
   const {declarations, registration, tabEntries} = javaCreative(c.id, content, neo);
   const hasArmor = content.items.some(
     (item) => item.equipment && item.equipment.slot !== "offhand",
@@ -120,7 +160,7 @@ export function javaContentSources(
     "ContentInit.java":
       "package " +
       pkg +
-      ";\nimport java.util.*;import net.minecraft.world.food.FoodProperties;import net.minecraft.world.item.crafting.*;import net.minecraft.world.inventory.*;import net.minecraft.world.level.block.entity.*;import net.minecraft.world.entity.player.Inventory;import net.minecraft.network.chat.Component;import net.minecraft.nbt.CompoundTag;import net.minecraft.sounds.SoundEvents;import net.minecraft.core.*;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.tags.*;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.entity.*;import net.minecraft.world.entity.player.Player;import net.minecraft.server.level.ServerPlayer;import net.minecraft.world.phys.*;import net.minecraft.world.entity.projectile.*;import net.minecraft.world.item.component.ChargedProjectiles;import net.minecraft.core.component.DataComponents;" +
+      ";\nimport java.util.*;import net.minecraft.world.food.FoodProperties;import net.minecraft.world.item.crafting.*;import net.minecraft.world.inventory.*;import net.minecraft.world.level.block.entity.*;import net.minecraft.world.entity.player.Inventory;import net.minecraft.network.chat.Component;import net.minecraft.nbt.CompoundTag;import net.minecraft.sounds.SoundEvents;import net.minecraft.core.*;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.tags.*;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.item.context.BlockPlaceContext;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.entity.*;import net.minecraft.world.entity.player.Player;import net.minecraft.server.level.ServerPlayer;import net.minecraft.world.phys.*;import net.minecraft.world.entity.projectile.*;import net.minecraft.world.item.component.ChargedProjectiles;import net.minecraft.core.component.DataComponents;" +
       loader +
       "\npublic final class ContentInit{" +
       registries +
@@ -130,8 +170,8 @@ export function javaContentSources(
       (neo&&content.projectiles?.length?`static final DeferredRegister<EntityType<?>> PROJECTILE_TYPES=DeferredRegister.create(BuiltInRegistries.ENTITY_TYPE,"${c.id}");`:"") +
       fields.join("\n") + declarations +
       (neo
-        ? `public static void register(IEventBus bus){${content.dimensions?.length?"ContentTerrain.register(bus);":""}${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${registration}${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
-        : `public static void register(){${content.dimensions?.length?"ContentTerrain.register();":""}${registration}${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
+        ? `public static void register(IEventBus bus){${init}${content.dimensions?.length?"ContentTerrain.register(bus);":""}${hasArmor ? "ARMORS.register(bus);" : ""}BLOCKS.register(bus);ITEMS.register(bus);${registration}${content.effects?.length?"EFFECTS.register(bus);":""}${storage.fields.length?"BLOCK_ENTITIES.register(bus);":""}${content.projectiles?.length?"PROJECTILE_TYPES.register(bus);":""}bus.addListener(ContentInit::creativeTabs);}public static void creativeTabs(BuildCreativeModeTabContentsEvent event){${tabEntries.map(([tab, entries]) => "if(event.getTabKey()==CreativeModeTabs." + tab + "){" + entries.map((field) => "event.accept(" + field + ");").join("") + "}").join("")}}`
+        : `public static void register(){${init}${content.dimensions?.length?"ContentTerrain.register();":""}${registration}${tabEntries.map(([tab, entries]) => "ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs." + tab + ").register(entries->{" + entries.map((field) => "entries.accept(" + field + ");").join("") + "});").join("")}}`) +
       (content.blocks.some(block=>block.states)?javaBlockPropertySource:"") + classes.join("\n") +
       "}",
     "ContentEvents.java": "package " + pkg + ";\n" + contentEventsSource.replace("__CONTENT_NAMESPACE__",c.id),

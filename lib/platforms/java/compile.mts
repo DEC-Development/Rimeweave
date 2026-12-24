@@ -40,6 +40,12 @@ export async function compileJava(
   } else {
     applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target);
   }
+  // Minecraft 1.21.1 checks this tag in LivingEntity.canBreatheUnderwater.
+  const aquatic = entities
+    .filter((e) => e.navigation === "swim" || e.navigation === "amphibious")
+    .map((e) => c.id + ":" + e.id);
+  if (aquatic.length)
+    files["data/minecraft/tags/entity_type/can_breathe_under_water.json"] = JSON.stringify({ replace: false, values: aquatic });
   javaDamageTypes(c, plan.damageTypes, files);
   javaStatusResources(c, content, files);
   if (content.dimensions?.length) javaDimensions(c.id, content.dimensions, files);

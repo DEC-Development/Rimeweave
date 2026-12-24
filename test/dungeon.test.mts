@@ -15,6 +15,32 @@ import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
 import type { Files } from "../lib/build/backend.mts";
 import { defineMultiblock } from "../sdk/multiblock.mts";
 
+test("Bedrock loot preserves durability and treasure enchantment functions", () => {
+  const c = config(resolve("examples/dungeon"), "bedrock");
+  const table = {
+    id: "equipment",
+    pools: [{ entries: [{
+      item: "minecraft:bow" as const,
+      count: 1,
+      damageFraction: [0, 0.25] as const,
+      enchantLevels: { levels: 30, treasure: true },
+    }] }],
+  };
+  const content = { blocks: [], items: [] };
+  validateLootTables(c, [table], content, []);
+  const files: Files = {};
+  lootResources(c, "bedrock", [table], content, [], files);
+  const result = JSON.parse(String(files[`${c.id}_BP/loot_tables/rimeweave/equipment.json`]));
+  assert.deepEqual(result.pools[0].entries[0].functions, [
+    { function: "set_count", count: 1 },
+    { function: "set_damage", damage: { min: 0, max: 0.25 } },
+    { function: "enchant_with_levels", levels: 30, treasure: true },
+  ]);
+  assert.throws(() => validateLootTables(c, [{
+    id: "invalid", pools: [{ entries: [{ item: "minecraft:bow", damageFraction: [0, 1.1] }] }],
+  }], content, []), /Invalid loot damage fraction/);
+});
+
 test("native loot tables share independent weighted pools, ranges and references", async () => {
   const c = config(resolve("examples/dungeon"), "fabric");
   const d = await discoverDeclarations(c);

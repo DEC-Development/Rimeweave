@@ -31,11 +31,18 @@ function playerOperation(player,op,a){
     }
     case "player.experience":return {level:player.level,points:player.xpEarnedAtCurrentLevel,nextLevelPoints:player.totalXpNeededForNextLevel};
     case "player.experience.add":player.addExperience(a.amount);return;
+    case "player.loot":player.runCommand('loot give @s loot "'+a.bedrock+'"');return;
     case "player.levels.add":player.addLevels(a.amount);return;
     case "player.animation.play":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player."+a.name,{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:a.repeat==="once"?"query.all_animations_finished":"0.0"});return;
     case "player.animation.stop":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player.stop",{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:"query.all_animations_finished"});return;
     case "player.actionBar":player.onScreenDisplay.setActionBar(a.text);return;
     case "player.title":player.onScreenDisplay.setTitle(a.text,{subtitle:a.subtitle,fadeInDuration:a.fadeInTicks,stayDuration:a.stayTicks,fadeOutDuration:a.fadeOutTicks});return;
+    case "player.cooldown.reduce":{
+      const remaining=player.getItemCooldown(a.category);
+      if(remaining>0)player.startItemCooldown(a.category,Math.max(0,remaining-a.ticks));
+      return;
+    }
+    case "player.equipment.damage":
     case "player.equipment.get":
     case "player.equipment.set":
     case "player.equipment.swap":{
@@ -43,6 +50,13 @@ function playerOperation(player,op,a){
       const name=names[a.slot],equipment=player.getComponent("minecraft:equippable");
       if(!name||!equipment)throw Error("Player equipment unavailable");
       const previous=equipment.getEquipment(name);
+      if(op==="player.equipment.damage"){
+        const dur=previous?.getComponent("minecraft:durability");
+        if(!dur)return false;
+        if(dur.damage+a.amount>=dur.maxDurability)return equipment.setEquipment(name,undefined);
+        dur.damage+=a.amount;
+        return equipment.setEquipment(name,previous);
+      }
       if(op==="player.equipment.get")return stackInfo(previous);
       const armor=a.slot!=="mainhand"&&a.slot!=="offhand";
       if(op==="player.equipment.set"){
@@ -91,7 +105,22 @@ function gameOperation(op,a){
     switch(op){
       case 'dimension.sound':dim.playSound(typeof a.sound==="string"?a.sound:a.sound.bedrock,a.position,{volume:a.volume??1,pitch:a.pitch??1});return;
       case 'dimension.entities':return dim.getEntities({...a.typeId&&{type:a.typeId},...a.location&&{location:a.location},...a.radius!==undefined&&{maxDistance:a.radius}}).map(identity);
-      case 'dimension.spawn':return identity(dim.spawnEntity(a.typeId,a.position));
+      case 'dimension.weather':nativeWorld.getDimension("overworld").setWeather(({rain:"Rain",thunder:"Thunder",clear:"Clear"})[a.weather]);return;
+      case 'dimension.rainingAt':{
+        if(a.dimension!=="overworld" || !["Rain","Thunder"].includes(dim.getWeather?.()))return false;
+        const roof=dim.getTopmostBlock?.({x:Math.floor(a.position.x),z:Math.floor(a.position.z)});
+        return !!roof && roof.location.y<a.position.y;
+      }
+      case 'dimension.timeOfDay':return nativeWorld.getTimeOfDay();
+      case 'dimension.destroyBlock':{
+        const pos=[a.position.x,a.position.y,a.position.z].map(Math.floor);
+        return dim.runCommand("setblock "+pos.join(" ")+" air [] destroy").successCount>0;
+      }
+      case 'dimension.spawn':{
+        const e=dim.spawnEntity(a.typeId,a.position);
+        if(a.owner){const projectile=e.getComponent('minecraft:projectile');if(projectile)projectile.owner=nativeEntity(a.owner);}
+        return identity(e);
+      }
       ${capture}
       case 'dimension.block':return blockInfo(dim.getBlock(a.position));
       case 'dimension.redstone':return dim.getBlock(a.position)?.getRedstonePower()??0;
@@ -184,13 +213,14 @@ function gameOperation(op,a){
     case 'entity.tag.add':return value.addTag(a.tag);
     case 'entity.tag.remove':return value.removeTag(a.tag);
     case 'entity.snapshot':{const hp=health();return {position:value.location,velocity:value.getVelocity(),viewDirection:value.getViewDirection(),dimension:dimensionId(value.dimension),alive:(typeof value.isValid==='function'?value.isValid():value.isValid)&&(!hp||hp.currentValue>0),health:hp?.currentValue,maxHealth:hp?.effectiveMax,inventorySize:value.getComponent('minecraft:inventory')?.container?.size};}
+    case 'entity.baseMaxHealth':return false; // Bedrock uses native health component groups.
     case 'entity.health':{const hp=health();if(!hp)throw Error('Entity has no health');hp.setCurrentValue(Math.min(a.value,hp.effectiveMax));return;}
-    case 'entity.velocity':value.clearVelocity();value.applyImpulse(a.value);return;
+    case 'entity.velocity':{const projectile=value.getComponent('minecraft:projectile');if(projectile)projectile.shoot(a.value);else{value.clearVelocity();value.applyImpulse(a.value);}return;}
     case 'entity.impulse':value.applyImpulse(a.value);return;
     case 'entity.teleport':value.teleport(a.location,{dimension:nativeDimension(a.location.dimension)});return;
-    case 'entity.damage':{const causes={generic:'none',melee:'entityAttack',projectile:'projectile',magic:'magic',fire:'fire',fall:'fall',explosion:'entityExplosion'};return value.applyDamage(a.amount,{cause:causes[a.cause],...a.source&&{damagingEntity:nativeEntity(a.source)}});}
-    case 'entity.addEffect':value.addEffect(a.typeId,a.duration,{amplifier:a.amplifier??0,showParticles:a.showParticles??true});return;
-    case 'entity.removeEffect':value.removeEffect(a.typeId);return;
+    case 'entity.damage':{const causes={generic:'none',melee:'entityAttack',projectile:'projectile',magic:'magic',fire:'fire',fall:'fall',explosion:'entityExplosion'};return value.applyDamage(a.amount,{cause:a.damageType==="minecraft:lightning_bolt"?"lightning":a.damageType==="minecraft:drown"?"drowning":causes[a.cause],...a.source&&{damagingEntity:nativeEntity(a.source)}});}
+    case 'entity.addEffect':value.addEffect(a.typeId==='minecraft:hero_of_the_village'?'minecraft:village_hero':a.typeId,a.duration,{amplifier:a.amplifier??0,showParticles:a.showParticles??true});return;
+    case 'entity.removeEffect':value.removeEffect(a.typeId==='minecraft:hero_of_the_village'?'minecraft:village_hero':a.typeId);return;
     case 'entity.remove':if(value.typeId==='minecraft:player')throw Error('Players cannot be removed');value.remove();return;
   }
   throw Error('Unknown game operation: '+op);

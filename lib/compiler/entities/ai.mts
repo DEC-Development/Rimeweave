@@ -6,6 +6,10 @@ import type {
   TargetFamily,
 } from "../../../sdk/entity-ai.mts";
 
+export const nativeRangedProjectiles = new Set([
+  "minecraft:arrow", "minecraft:fireball", "minecraft:small_fireball", "minecraft:snowball", "minecraft:tnt",
+]);
+
 export const targetFamilies: readonly TargetFamily[] = [
   "player",
   "zombie",
@@ -131,6 +135,13 @@ export function validateBehaviorParameters(id: string, behavior: EntityBehavior)
     const valid=(value:number,min:number,max:number)=>Number.isFinite(value)&&value>=min&&value<=max;
     const integer=(value:number,min:number,max:number)=>Number.isInteger(value)&&valid(value,min,max);
     if(!/^[a-z0-9_]+:[a-z][a-z0-9_]*$/.test(behavior.entity)||!integer(behavior.count??1,1,32)||!integer(behavior.cap??8,1,128)||!integer(behavior.castTicks??20,1,1200)||!integer(behavior.cooldownTicks,1,72000)||!valid(behavior.radius??2,0.5,16)||!valid(behavior.range??16,1,64)||!valid(behavior.capRadius??16,1,64)||(behavior.capRadius??16)<(behavior.radius??2))throw Error("Invalid summon behavior: "+id);
+  }
+  if (behavior.kind === "rangedAttack") {
+    for (const value of [behavior.maxInterval, behavior.burstShots, behavior.burstInterval])
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < 1 || value > 32767))
+        throw Error("Invalid ranged timing for " + id);
+    if ((behavior.maxInterval ?? behavior.interval) < behavior.interval)
+      throw Error("Ranged maximum interval is shorter than minimum for " + id);
   }
   if (behavior.kind === "rangedAttack" && (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(behavior.projectile)||!(behavior.distance>0)||!Number.isInteger(behavior.interval)||behavior.interval<1))throw Error("Invalid ranged behavior for "+id);
   for (const key of ["trackTarget", "mustSee", "scared", "closeAfter"]) {

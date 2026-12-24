@@ -23,6 +23,7 @@ export interface PlayerExperience {
 }
 
 export interface PlayerEquipment {
+  damage(slot: PlayerEquipmentSlot, amount: number): boolean;
   get(slot: PlayerEquipmentSlot): ItemSnapshot | undefined;
   /** Replaces the slot with a newly created stack, or clears it. */
   set(slot: PlayerEquipmentSlot, stack?: InventoryStack): boolean;
@@ -38,6 +39,9 @@ export interface TitleOptions {
 }
 
 export interface PlayerAccess {
+  /** 原生战利品结算，保留附魔和损耗。两个平台分别使用资源 ID 和包内路径。 */
+  giveLoot(table: {java:string; bedrock:string}):void;
+  reduceCooldown(category:string,ticks:number):void;
   readonly equipment: PlayerEquipment;
   selectedSlot: number;
   gameMode: GameMode;

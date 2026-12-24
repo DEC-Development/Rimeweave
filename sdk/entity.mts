@@ -49,13 +49,72 @@ export interface EntityProperties {
   navigation?: "walk" | "fly" | "swim" | "amphibious";
   canClimb?: boolean;
   /** Single player seat. Ground control uses the engine's native vehicle input. */
-  rideable?: { readonly seat?: readonly [number,number,number]; readonly control?: boolean };
+  rideable?: { readonly seat?: readonly [number,number,number]; readonly passengers?: readonly string[]; readonly control?: boolean };
   spawnable?: boolean;
+  /** Bedrock-native instantaneous explosive device, with no mob attributes. */
+  bedrockExplosiveDevice?: {
+    readonly family: readonly string[];
+    readonly collision: { readonly width: number; readonly height: number };
+    readonly fuseSeconds: number;
+    readonly power: number;
+    readonly causesFire: boolean;
+    readonly pushable: boolean;
+    readonly pushableByPiston: boolean;
+  };
   /** Native drops when this entity dies. */
   loot?: import("./loot.mts").LootTableDefinition;
   behaviors?: EntityBehavior[];
   /** Optional Java renderer override. Geometry uses the shared client model. */
-  java?: { model: "pig" | "geometry"; texture?: string };
+  java?: {
+    model: "pig" | "geometry" | "layer";
+    /** Minecraft ModelLayers constant, or "invisible" for technical marker entities. */
+    layer?: string;
+    /** Native death experience range and optional countdown to removal or detonation. */
+    experience?: readonly [number,number];
+    equipmentExperience?:readonly [number,number];
+    equipment?:{table:string;drops:Readonly<Record<string,number>>};
+    nightDespawn?:boolean;
+    wave?:{delay:number;choices:readonly {weight:number;ids:readonly string[];blockedBy:readonly string[];range:number;fallback?:string;helmet?:string;untilDay:boolean;hands?:readonly {weight:number;item?:string;count:number}[]}[]};
+    /** Independent weighted rolls. Each outcome changes the listed native attributes together. */
+    variants?: readonly (readonly {weight:number; scale?:number; movement?:number; health?:readonly [number,number]; damage?:number}[])[];
+    meleeEffect?: {id:string; ticks:number; amplifier:number};
+    swoop?: readonly [number,number];
+    proximityFuse?: {start:number; stop:number; ticks:number; explosion:import("./item.mts").ExplosionProfile;
+      area?:{radius:number; damage:number; block:string}};
+    /** Replace on fatal damage or summon companions on a normal death. */
+    fatalReplacement?: string;
+    /** 受击唤醒和死亡后继可按原实体区分掉落、经验及消失条件。 */
+    hurtReplacement?: string;
+    successorProfiles?: readonly {from:string; lootTable?:string; experience?:number; lifetime?:number; despawnAtDay?:boolean}[];
+    spawnProtection?: number;
+    arrivalSpawns?: readonly string[];
+    transitionDelay?: number;
+    removeOnDeath?: {id:string;range:number};
+    deathSpawns?: readonly string[];
+    summonState?: string;
+    randomInitialStates?: readonly string[];
+    /** Native weighted choice when an action timer expires. */
+    randomPhases?: readonly {state:string;weight:number}[];
+    swoopState?: string;
+    spawnSlowness?: number;
+    phaseSummons?: readonly {state:string;period:number;cues:readonly {tick:number;entity:string}[]}[];
+    phaseRoar?: {state:string;next:string;duration:number;attackAt:number;radius:number;damage:number;knockback:number;excluded:readonly string[]};
+    summons?: readonly {entity:string; weight:number; count:number; cooldown:number; cast:number; delay:number;
+      interval:number; min:number; max:number; cap:number; capRadius:number; size:number; lifetime?:number;
+      shape:"line"|"circle"; target:boolean;
+      followUp?: readonly {count:number;size:number;lifetime:number;delay:number;interval:number;shape:"line"|"circle";target:boolean}[]}[];
+    fuse?: { ticks: number; explosion: import("./item.mts").ExplosionProfile };
+    /** Natural spawn groups in Java biome tags. */
+    spawn?: {
+      category: "monster" | "creature" | "water_creature" | "ambient";
+      groups: readonly { tag: string; weight: number; min: number; max: number; light?: readonly [number, number]; height?: readonly [number, number]; medium?: "land" | "water" | "lava";
+        chance?: number; distance?: readonly [number,number]; exposure?: "surface" | "underground";
+        density?: {surface?: number; underground?: number}; peaceful?: boolean; excludedFloor?: readonly string[] }[];
+    };
+    texture?: string;
+    /** Roll native attributes when constructing a mob. Saved attributes survive reloads. */
+    spawnRanges?: Partial<Record<"health" | "movement" | "attackDamage", readonly [number, number]>>;
+  };
 }
 export type EntityDefinition<Name extends string = string> = SimpleEntity | ActionEntity<Name>;
 export function defineEntity<Name extends string>(definition: ActionEntity<Name>): EntityPlan;
