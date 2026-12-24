@@ -142,7 +142,12 @@ export const ai = {
   nearestTarget: required("nearestTarget"),
   retaliate: optional("retaliate"),
   meleeAttack: optional("meleeAttack"),
-  rangedAttack: required("rangedAttack"),
+  rangedAttack<P extends Goal<"rangedAttack">["projectile"] | import("./resource.mts").EntityRef>(
+    priority: number,
+    options: Omit<Options<"rangedAttack">, "projectile"> & { projectile: P },
+  ) {
+    return { ...options, kind: "rangedAttack" as const, priority };
+  },
   moveTowardsTarget: optional("moveTowardsTarget"),
   leapAtTarget: optional("leapAtTarget"),
   fleeSun: optional("fleeSun"),
