@@ -13,6 +13,7 @@ import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, Playe
 import type { ItemSnapshot } from "./item.mts";
 import type { Entity, Player } from "./runtime.d.mts";
 
+declare const __RIMEWEAVE_BEDROCK__: boolean;
 declare const __RIMEWEAVE_FABRIC__: boolean;
 
 type Identity = { id: string; typeId: string; name?: string };
@@ -69,7 +70,9 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     return {typeId:identifier("item" in value ? value.item : value.typeId),count:integral(value.count, 1, 64, "stack count")};
   }
   function snapshotScale(id:string) {
-    return typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? call<number>("player.scale.get",{id}) : undefined;
+    const supported = (typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__) ||
+      (typeof __RIMEWEAVE_BEDROCK__ !== "undefined" && __RIMEWEAVE_BEDROCK__);
+    return supported ? call<number>("player.scale.get", {id}) : undefined;
   }
   function playerAccess(id: string): PlayerAccess {
     return {
@@ -151,13 +154,17 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     const {id}=identity;
     const native=base(identity);
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
+    const fabric = typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__;
+    const bedrock = typeof __RIMEWEAVE_BEDROCK__ !== "undefined" && __RIMEWEAVE_BEDROCK__;
     const access: EntityAccess = {
-      ...(typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__ ? {
-        getBody() { return call<ReturnType<NonNullable<EntityAccess["getBody"]>>>("entity.body",{id}); },
+      ...(fabric ? {
         setScaleFactor(factor: number) {
           if (!(factor >= 0.0625 && factor <= 16)) throw RangeError("Invalid scale factor");
           call("entity.scale.set", {id,factor});
         },
+      } : {}),
+      ...(fabric || bedrock ? {
+        getBody() { return call<ReturnType<NonNullable<EntityAccess["getBody"]>>>("entity.body",{id}); },
         findFreePosition(target: Vector3, min: Vector3, max: Vector3, sizeRatio = 1) {
           if (!Number.isFinite(sizeRatio) || sizeRatio<=0) throw RangeError("Invalid size ratio");
           return call<Vector3 | null>("entity.findFreePosition", {id,target:point(target),min:point(min),max:point(max),sizeRatio}) ?? undefined;

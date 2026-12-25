@@ -139,8 +139,8 @@ function restore(player: Player) {
   if (sessions.has(id)) detach(player);
   sessions.set(id, dimension);
   const factor = player.data.get<number>("fold.factor") ?? 1;
-  if (factor !== 1) {
-    player.setScaleFactor!(factor);
+  if (factor !== 1 && player.setScaleFactor) {
+    player.setScaleFactor(factor);
     factors.set(id, factor);
   }
   const gate = saved(player)[dimension];
@@ -199,7 +199,7 @@ function openPanel(player: Player, pair?: Pair) {
     { label: "朝向", choices: ["竖直", "地板", "天花板", "倾斜", "嵌入"], selected: s.plane },
     { label: "门框", choices: ["显示", "隐藏"], selected: Number(s.invisible) },
     { label: "缩放", choices: ["自动", "0.5×", "2×", "1×"], selected: s.ratio },
-    { label: "自身", choices: ["保持", "恢复原大"], selected: 0 },
+    { label: "自身", choices: player.setScaleFactor ? ["保持", "恢复原大"] : ["保持"], selected: 0 },
   ];
   if (pair?.second)
     rows.push({ label: "门面", choices: ["线性", "漩涡"], selected: Number(pair.warped) });
@@ -234,7 +234,7 @@ function openPanel(player: Player, pair?: Pair) {
           plane === 1 || plane === 2 ? Math.floor((plane === 1 ? 1 - i / h : i / h) * w * 0.12) : 0;
         const edge = i < 2 || i >= h - 2;
         const color = hidden || plane === 4 ? "#54758a" : accent;
-        lines.push(rect(left + shift + inset, top + i, w - 2 * inset, 1, color));
+        if (w > 2 * inset) lines.push(rect(left + shift + inset, top + i, w - 2 * inset, 1, color));
         if (!edge && w - 2 * inset > 4)
           lines.push(
             rect(
@@ -283,13 +283,13 @@ function adjust(player: Player, values: number[], pair?: Pair) {
     }
     persist(player);
   }
-  if (reset) {
+  if (reset && player.setScaleFactor) {
     const pos = player.position;
     if (!player.findFreePosition!(pos, pos, pos, 1 / (factors.get(player.id) ?? 1))) {
       player.actionBar("空间不足，无法恢复体型");
       return;
     }
-    player.setScaleFactor!(1);
+    player.setScaleFactor(1);
     factors.delete(player.id);
     player.data.delete("fold.factor");
   }
@@ -476,8 +476,8 @@ function travel(
   )
     return false;
   const old = body?.factor ?? factors.get(player.id) ?? 1;
-  const next = Math.max(0.0625, Math.min(16, old * ratio));
-  const transform = render.surfaceTransform(a, scaledWindow(a, b, next / old), next / old);
+  const next = actor.setScaleFactor ? Math.max(0.0625, Math.min(16, old * ratio)) : old;
+  const transform = render.surfaceTransform(a, scaledWindow(a, b, ratio), ratio);
   const mapped = transform.point(vec.add(end, support));
   const feet = vec.subtract(mapped, vec.of(0, half * (next / old) * (1 - b.normal.y), 0));
   const landing = exitPosition(actor, b, feet, next / old, body);
@@ -494,7 +494,7 @@ function travel(
   let pitch = (-Math.atan2(look.y, horizontal) * 180) / Math.PI;
   if (body) {
     const velocity = transform.direction(actor.velocity);
-    if (next !== old) actor.setScaleFactor!(next);
+    if (next !== old) actor.setScaleFactor?.(next);
     actor.teleport({ ...landing, dimension: actor.dimension.id }, { yaw, pitch });
     actor.velocity = velocity;
     return true;
@@ -505,11 +505,12 @@ function travel(
     pitch = 0;
   }
   if (next !== old) {
-    player.setScaleFactor!(next);
+    player.setScaleFactor?.(next);
     factors.set(player.id, next);
     if (next === 1) player.data.delete("fold.factor");
     else player.data.set("fold.factor", next);
   }
+  const velocity = transform.direction(actor.velocity);
   player.teleport(
     { ...landing, dimension: player.dimension.id },
     {
@@ -517,6 +518,7 @@ function travel(
       relativePitch: pitch - rotation.pitch,
     },
   );
+  player.velocity = velocity;
   return true;
 }
 

@@ -44,7 +44,7 @@ export const render = {
   sampleSpace,
   sampleWarp,
   mapVector,
-  supportsWorldView,
+  get supportsWorldView(){return supportsWorldView;},
   setWorldView,
   clearWorldView,
   surfaceAxes,

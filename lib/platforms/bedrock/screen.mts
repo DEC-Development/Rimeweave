@@ -1,3 +1,5 @@
+import { choiceColors, choicePanel } from "./choices.mts";
+import { solidTexture } from "../../compiler/ui/png.mts";
 import { screenWidgets } from "./screen-widgets.mts";
 import type { ScreenPlan } from "../../compiler/ui/screen.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -289,8 +291,8 @@ function screen(plan: ScreenPlan, title: string, widgets: ReturnType<typeof scre
   };
 }
 
-export function bedrockScreens(c: Config, plans: ScreenPlan[], files: Files) {
-  if (!plans.length) return;
+export function bedrockScreens(c: Config, plans: ScreenPlan[], files: Files, choices = false) {
+  if (!plans.length && !choices) return;
   const bp = c.id + "_BP/",
     rp = c.id + "_RP";
   const manifest = JSON.parse(String(files[bp + "manifest.json"]));
@@ -305,6 +307,12 @@ export function bedrockScreens(c: Config, plans: ScreenPlan[], files: Files) {
     });
   files[bp + "manifest.json"] = JSON.stringify(manifest, null, 2);
   const titles = plans.map((p) => "rw." + c.id + ".screen." + p.id);
+  if (choices) {
+    titles.push(`rw.${c.id}.choices`);
+    choiceColors.forEach((hex, i) => {
+      files[`${rp}/textures/ui/rw_${c.id}_choice_${i}.png`] = solidTexture(`#${hex}`);
+    });
+  }
   const router = "rw_" + c.id + "_screens";
   const file = "ui/" + router + ".json";
   registerContainerUiFile(files, rp, file);
@@ -336,16 +344,18 @@ export function bedrockScreens(c: Config, plans: ScreenPlan[], files: Files) {
           },
         },
         ...plans.map((p, i) => screen(p, titles[i], widgets)),
+        ...(choices ? [choicePanel(c.id, widgets)] : []),
       ],
     },
     ...widgets.animations,
   });
+  if (!plans.length) return;
   const byId = Object.fromEntries(plans.map((p, i) => [p.id, titles[i]]));
   if (c.mode !== "runtime") files[bp + "scripts/main.js"] += '\nimport "./screens.js";\n';
   files[bp + "scripts/screens.js"] = `import { system } from "@minecraft/server";
 import { ActionFormData } from "@minecraft/server-ui";
 const titles=${JSON.stringify(byId)};
-const puzzles=new Set(${JSON.stringify(titles.filter((_, i) => plans[i].grid))});
+const puzzles=new Set(${JSON.stringify(titles.filter((_, i) => plans[i]?.grid))});
 const open=new Set();
 async function show(player,title){
   const id=player.id;

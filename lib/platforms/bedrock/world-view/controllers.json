@@ -1,0 +1,1625 @@
+{
+  "format_version": "1.8.0",
+  "render_controllers": {
+    "controller.render.__namespace__.rw_world_view.face0": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face0')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north0": "query.property('__namespace__:rw_view_face0') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face0')/8192) < 88"
+        },
+        {
+          "west0": "query.property('__namespace__:rw_view_face0') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 1"
+        },
+        {
+          "up0": "query.property('__namespace__:rw_view_face0') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) >= 2"
+        },
+        {
+          "grass_a0": "math.floor(q.property('__namespace__:rw_view_face0')/8192) >= 88"
+        },
+        {
+          "grass_b0": "math.floor(q.property('__namespace__:rw_view_face0')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat0 ? math.mod(512+v.l0+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face0'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)/16,1))",
+          "v.flat0 ? math.mod(v.z0*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face0'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat0 ? v.r0-v.l0 : (math.mod(query.property('__namespace__:rw_view_size0'),4096)/8/8)",
+          "v.flat0 ? (v.end0-v.z0)*v.wd : (math.floor(query.property('__namespace__:rw_view_size0')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face0')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face0')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face0')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face0')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face1": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face1')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north1": "query.property('__namespace__:rw_view_face1') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face1')/8192) < 88"
+        },
+        {
+          "west1": "query.property('__namespace__:rw_view_face1') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 1"
+        },
+        {
+          "up1": "query.property('__namespace__:rw_view_face1') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) >= 2"
+        },
+        {
+          "grass_a1": "math.floor(q.property('__namespace__:rw_view_face1')/8192) >= 88"
+        },
+        {
+          "grass_b1": "math.floor(q.property('__namespace__:rw_view_face1')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat1 ? math.mod(512+v.l1+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face1'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)/16,1))",
+          "v.flat1 ? math.mod(v.z1*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face1'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat1 ? v.r1-v.l1 : (math.mod(query.property('__namespace__:rw_view_size1'),4096)/8/8)",
+          "v.flat1 ? (v.end1-v.z1)*v.wd : (math.floor(query.property('__namespace__:rw_view_size1')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face1')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face1')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face1')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face1')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face2": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face2')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north2": "query.property('__namespace__:rw_view_face2') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face2')/8192) < 88"
+        },
+        {
+          "west2": "query.property('__namespace__:rw_view_face2') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 1"
+        },
+        {
+          "up2": "query.property('__namespace__:rw_view_face2') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) >= 2"
+        },
+        {
+          "grass_a2": "math.floor(q.property('__namespace__:rw_view_face2')/8192) >= 88"
+        },
+        {
+          "grass_b2": "math.floor(q.property('__namespace__:rw_view_face2')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat2 ? math.mod(512+v.l2+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face2'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)/16,1))",
+          "v.flat2 ? math.mod(v.z2*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face2'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat2 ? v.r2-v.l2 : (math.mod(query.property('__namespace__:rw_view_size2'),4096)/8/8)",
+          "v.flat2 ? (v.end2-v.z2)*v.wd : (math.floor(query.property('__namespace__:rw_view_size2')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face2')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face2')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face2')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face2')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face3": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face3')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north3": "query.property('__namespace__:rw_view_face3') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face3')/8192) < 88"
+        },
+        {
+          "west3": "query.property('__namespace__:rw_view_face3') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 1"
+        },
+        {
+          "up3": "query.property('__namespace__:rw_view_face3') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) >= 2"
+        },
+        {
+          "grass_a3": "math.floor(q.property('__namespace__:rw_view_face3')/8192) >= 88"
+        },
+        {
+          "grass_b3": "math.floor(q.property('__namespace__:rw_view_face3')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat3 ? math.mod(512+v.l3+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face3'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)/16,1))",
+          "v.flat3 ? math.mod(v.z3*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face3'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat3 ? v.r3-v.l3 : (math.mod(query.property('__namespace__:rw_view_size3'),4096)/8/8)",
+          "v.flat3 ? (v.end3-v.z3)*v.wd : (math.floor(query.property('__namespace__:rw_view_size3')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face3')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face3')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face3')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face3')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face4": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face4')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north4": "query.property('__namespace__:rw_view_face4') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face4')/8192) < 88"
+        },
+        {
+          "west4": "query.property('__namespace__:rw_view_face4') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 1"
+        },
+        {
+          "up4": "query.property('__namespace__:rw_view_face4') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) >= 2"
+        },
+        {
+          "grass_a4": "math.floor(q.property('__namespace__:rw_view_face4')/8192) >= 88"
+        },
+        {
+          "grass_b4": "math.floor(q.property('__namespace__:rw_view_face4')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat4 ? math.mod(512+v.l4+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face4'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)/16,1))",
+          "v.flat4 ? math.mod(v.z4*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face4'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat4 ? v.r4-v.l4 : (math.mod(query.property('__namespace__:rw_view_size4'),4096)/8/8)",
+          "v.flat4 ? (v.end4-v.z4)*v.wd : (math.floor(query.property('__namespace__:rw_view_size4')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face4')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face4')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face4')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face4')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face5": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face5')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north5": "query.property('__namespace__:rw_view_face5') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face5')/8192) < 88"
+        },
+        {
+          "west5": "query.property('__namespace__:rw_view_face5') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 1"
+        },
+        {
+          "up5": "query.property('__namespace__:rw_view_face5') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) >= 2"
+        },
+        {
+          "grass_a5": "math.floor(q.property('__namespace__:rw_view_face5')/8192) >= 88"
+        },
+        {
+          "grass_b5": "math.floor(q.property('__namespace__:rw_view_face5')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat5 ? math.mod(512+v.l5+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face5'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)/16,1))",
+          "v.flat5 ? math.mod(v.z5*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face5'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat5 ? v.r5-v.l5 : (math.mod(query.property('__namespace__:rw_view_size5'),4096)/8/8)",
+          "v.flat5 ? (v.end5-v.z5)*v.wd : (math.floor(query.property('__namespace__:rw_view_size5')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face5')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face5')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face5')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face5')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face6": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face6')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north6": "query.property('__namespace__:rw_view_face6') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face6')/8192) < 88"
+        },
+        {
+          "west6": "query.property('__namespace__:rw_view_face6') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 1"
+        },
+        {
+          "up6": "query.property('__namespace__:rw_view_face6') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) >= 2"
+        },
+        {
+          "grass_a6": "math.floor(q.property('__namespace__:rw_view_face6')/8192) >= 88"
+        },
+        {
+          "grass_b6": "math.floor(q.property('__namespace__:rw_view_face6')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat6 ? math.mod(512+v.l6+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face6'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)/16,1))",
+          "v.flat6 ? math.mod(v.z6*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face6'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat6 ? v.r6-v.l6 : (math.mod(query.property('__namespace__:rw_view_size6'),4096)/8/8)",
+          "v.flat6 ? (v.end6-v.z6)*v.wd : (math.floor(query.property('__namespace__:rw_view_size6')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face6')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face6')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face6')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face6')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face7": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face7')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north7": "query.property('__namespace__:rw_view_face7') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face7')/8192) < 88"
+        },
+        {
+          "west7": "query.property('__namespace__:rw_view_face7') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 1"
+        },
+        {
+          "up7": "query.property('__namespace__:rw_view_face7') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) >= 2"
+        },
+        {
+          "grass_a7": "math.floor(q.property('__namespace__:rw_view_face7')/8192) >= 88"
+        },
+        {
+          "grass_b7": "math.floor(q.property('__namespace__:rw_view_face7')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat7 ? math.mod(512+v.l7+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face7'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)/16,1))",
+          "v.flat7 ? math.mod(v.z7*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face7'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat7 ? v.r7-v.l7 : (math.mod(query.property('__namespace__:rw_view_size7'),4096)/8/8)",
+          "v.flat7 ? (v.end7-v.z7)*v.wd : (math.floor(query.property('__namespace__:rw_view_size7')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face7')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face7')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face7')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face7')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face8": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face8')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north8": "query.property('__namespace__:rw_view_face8') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face8')/8192) < 88"
+        },
+        {
+          "west8": "query.property('__namespace__:rw_view_face8') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 1"
+        },
+        {
+          "up8": "query.property('__namespace__:rw_view_face8') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) >= 2"
+        },
+        {
+          "grass_a8": "math.floor(q.property('__namespace__:rw_view_face8')/8192) >= 88"
+        },
+        {
+          "grass_b8": "math.floor(q.property('__namespace__:rw_view_face8')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat8 ? math.mod(512+v.l8+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face8'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)/16,1))",
+          "v.flat8 ? math.mod(v.z8*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face8'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat8 ? v.r8-v.l8 : (math.mod(query.property('__namespace__:rw_view_size8'),4096)/8/8)",
+          "v.flat8 ? (v.end8-v.z8)*v.wd : (math.floor(query.property('__namespace__:rw_view_size8')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face8')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face8')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face8')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face8')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    },
+    "controller.render.__namespace__.rw_world_view.face9": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "arrays": {
+        "textures": {
+          "Array.tiles": [
+            "Texture.stone",
+            "Texture.stone",
+            "Texture.dirt",
+            "Texture.grass_side_carried",
+            "Texture.sand",
+            "Texture.gravel",
+            "Texture.cobblestone",
+            "Texture.stonebrick",
+            "Texture.brick",
+            "Texture.glass",
+            "Texture.snow",
+            "Texture.log_oak",
+            "Texture.planks_oak",
+            "Texture.log_birch",
+            "Texture.planks_birch",
+            "Texture.log_spruce",
+            "Texture.planks_spruce",
+            "Texture.log_acacia",
+            "Texture.planks_acacia",
+            "Texture.log_jungle",
+            "Texture.planks_jungle",
+            "Texture.log_big_oak",
+            "Texture.planks_big_oak",
+            "Texture.leaves_oak_carried",
+            "Texture.leaves_birch_carried",
+            "Texture.leaves_spruce_carried",
+            "Texture.grass_path_side",
+            "Texture.coarse_dirt",
+            "Texture.cobblestone_mossy",
+            "Texture.bedrock",
+            "Texture.obsidian",
+            "Texture.netherrack",
+            "Texture.end_stone",
+            "Texture.glowstone",
+            "Texture.soul_sand",
+            "Texture.iron_block",
+            "Texture.diamond_block",
+            "Texture.gold_block",
+            "Texture.emerald_block",
+            "Texture.coal_block",
+            "Texture.redstone_block",
+            "Texture.lapis_block",
+            "Texture.coal_ore",
+            "Texture.diamond_ore",
+            "Texture.gold_ore",
+            "Texture.iron_ore",
+            "Texture.copper_ore",
+            "Texture.ice",
+            "Texture.ice_packed",
+            "Texture.blue_ice",
+            "Texture.clay",
+            "Texture.sponge",
+            "Texture.sandstone_normal",
+            "Texture.red_sandstone_normal",
+            "Texture.red_sand",
+            "Texture.bookshelf",
+            "Texture.stone_granite",
+            "Texture.stone_diorite",
+            "Texture.stone_andesite",
+            "Texture.calcite",
+            "Texture.mud",
+            "Texture.moss_block",
+            "Texture.amethyst_block",
+            "Texture.quartz_block_side",
+            "Texture.purpur_block",
+            "Texture.nether_brick",
+            "Texture.stone_slab_top",
+            "Texture.wool_colored_white",
+            "Texture.wool_colored_red",
+            "Texture.wool_colored_green",
+            "Texture.wool_colored_yellow",
+            "Texture.wool_colored_blue",
+            "Texture.wool_colored_black",
+            "Texture.grass_carried",
+            "Texture.log_oak_top",
+            "Texture.log_birch_top",
+            "Texture.log_spruce_top",
+            "Texture.log_acacia_top",
+            "Texture.log_jungle_top",
+            "Texture.log_big_oak_top",
+            "Texture.grass_path_top",
+            "Texture.sandstone_top",
+            "Texture.red_sandstone_top",
+            "Texture.quartz_block_top",
+            "Texture.sandstone_bottom",
+            "Texture.red_sandstone_bottom",
+            "Texture.sky",
+            "Texture.water",
+            "Texture.flower_allium",
+            "Texture.flower_houstonia",
+            "Texture.flower_blue_orchid",
+            "Texture.flower_cornflower",
+            "Texture.flower_dandelion",
+            "Texture.fern",
+            "Texture.double_plant_fern_bottom",
+            "Texture.double_plant_fern_top",
+            "Texture.flower_lily_of_the_valley",
+            "Texture.flower_tulip_orange",
+            "Texture.flower_oxeye_daisy",
+            "Texture.flower_tulip_pink",
+            "Texture.flower_rose",
+            "Texture.flower_tulip_red",
+            "Texture.tallgrass",
+            "Texture.double_plant_grass_bottom",
+            "Texture.double_plant_grass_top",
+            "Texture.flower_tulip_white"
+          ]
+        }
+      },
+      "textures": [
+        "Array.tiles[math.floor(query.property('__namespace__:rw_view_face9')/8192)]"
+      ],
+      "part_visibility": [
+        {
+          "*": false
+        },
+        {
+          "portal_plane": true
+        },
+        {
+          "north9": "query.property('__namespace__:rw_view_face9') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 0 && math.floor(q.property('__namespace__:rw_view_face9')/8192) < 88"
+        },
+        {
+          "west9": "query.property('__namespace__:rw_view_face9') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 1"
+        },
+        {
+          "up9": "query.property('__namespace__:rw_view_face9') > 0 && math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) >= 2"
+        },
+        {
+          "grass_a9": "math.floor(q.property('__namespace__:rw_view_face9')/8192) >= 88"
+        },
+        {
+          "grass_b9": "math.floor(q.property('__namespace__:rw_view_face9')/8192) >= 88"
+        }
+      ],
+      "uv_anim": {
+        "offset": [
+          "v.flat9 ? math.mod(512+v.l9+v.width*0.5,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 1 ? (math.mod(query.property('__namespace__:rw_view_face9'),2048)/4) : (math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-280+24))-math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)/16,1))",
+          "v.flat9 ? math.mod(v.z9*v.wd,1) : (math.mod(64+((math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) >= 2 ? (math.mod(query.property('__namespace__:rw_view_face9'),2048)/4) : -(math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-256))-math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)/16,1))"
+        ],
+        "scale": [
+          "v.flat9 ? v.r9-v.l9 : (math.mod(query.property('__namespace__:rw_view_size9'),4096)/8/8)",
+          "v.flat9 ? (v.end9-v.z9)*v.wd : (math.floor(query.property('__namespace__:rw_view_size9')/4096)/8/8)"
+        ]
+      },
+      "color": {
+        "r": "(math.floor(query.property('__namespace__:rw_view_face9')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 104 ? 0.48 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "g": "(math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 3 ? 0.55 : 0.88)))",
+        "b": "(math.floor(query.property('__namespace__:rw_view_face9')/8192) == 93 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 94 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 95 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 102 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 103 || math.floor(query.property('__namespace__:rw_view_face9')/8192) == 104 ? 0.29 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 1 ? 0.70 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 2 ? 1.0 : (math.mod(math.floor(query.property('__namespace__:rw_view_face9')/2048),4) == 3 ? 0.55 : 0.88))))",
+        "a": 1
+      }
+    }
+  }
+}

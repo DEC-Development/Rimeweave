@@ -7,6 +7,8 @@ import type { AnimationEffect } from "../../../sdk/entity-visuals.mts";
 import { projectAssets } from "../../project/assets.mts";
 
 interface LegacyBindings {
+  textures: Record<string,string>;
+  renderControllers: string[];
   initialize: string[];
   preAnimation: string[];
   variables: Map<string, string>;
@@ -62,6 +64,21 @@ export function prepareVisualEntity(c: Config, entity: EntityPlan): EntityPlan {
       effects: { ...effects, ...client.effects },
     },
   };
-  imported.set(prepared, { initialize, preAnimation, variables });
+  // Native multi-pass controllers need their texture aliases alongside the model.
+  const textures: Record<string,string> = {};
+  const renderControllers: string[] = [];
+  if (!client.render && !client.renderController && description.render_controllers?.length) {
+    for (const [key, path] of Object.entries(description.textures ?? {})) {
+      if (!/^[a-z0-9_]+$/.test(key) || typeof path !== "string" || !/^textures\/[a-z0-9_./-]+$/.test(path) || path.includes(".."))
+        throw Error("Invalid imported texture: " + key);
+      textures[key] = path;
+    }
+    for (const id of description.render_controllers) {
+      if (typeof id !== "string" || !/^controller\.render\.[a-z0-9_.-]+$/.test(id))
+        throw Error("Invalid imported render controller: " + id);
+      renderControllers.push(id);
+    }
+  }
+  imported.set(prepared, { initialize, preAnimation, variables, textures, renderControllers });
   return prepared;
 }

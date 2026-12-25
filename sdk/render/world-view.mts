@@ -1,11 +1,10 @@
 import type { Player } from "../runtime.d.mts";
 import { vec, type Vector3 } from "../game.mts";
 import { surfaceAxes, type Surface } from "./geometry.mts";
-import { renderHost } from "./host.mts";
+import { renderContext, renderHost } from "./host.mts";
 
 declare const __RIMEWEAVE_FABRIC__: boolean;
-export const supportsWorldView =
-  typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__;
+export let supportsWorldView = typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__;
 
 /** Position is absolute. Offset follows the interpolated client camera in world axes. */
 export type WorldView = ({ position: Vector3 } | { offset: Vector3 } | { grid: SpaceGrid }) & {
@@ -20,6 +19,14 @@ export type WorldView = ({ position: Vector3 } | { offset: Vector3 } | { grid: S
   follow?: boolean;
 };
 
+type ViewBackend = { set: typeof setWorldView; clear: typeof clearWorldView };
+let backend: ViewBackend | undefined;
+/** Install the entity renderer before importing gameplay modules. */
+export function installWorldViews(renderer: ViewBackend) {
+  backend = renderer;
+  supportsWorldView = true;
+}
+const renewals = new Map<string, number>();
 function plane(surface: Surface) {
   const { front, up } = surfaceAxes(surface);
   return {
@@ -38,7 +45,7 @@ function channel(player: Player, id: string) {
 }
 
 /** Bind a client world pass to a display plane. Reusing the ID replaces the binding. */
-export function setWorldView(player: Player, id: string, view: WorldView, screen: Surface) {
+export function setWorldView(player: Player, id: string, view: WorldView, screen: Surface): void {
   const eye = "position" in view ? view.position : "offset" in view ? view.offset : view.grid.min;
   const { near, far = 256 } = view;
   if (
@@ -49,6 +56,7 @@ export function setWorldView(player: Player, id: string, view: WorldView, screen
     (near !== undefined && !(near > 0 && near < far))
   )
     throw RangeError("Invalid world camera or clipping range");
+  if (backend) return backend.set(player, id, view, screen);
   channel(player, id)("player.render", {
     id: player.id,
     worldView: id,
@@ -66,7 +74,8 @@ export function setWorldView(player: Player, id: string, view: WorldView, screen
   });
 }
 
-export function clearWorldView(player: Player, id: string) {
+export function clearWorldView(player: Player, id: string): void {
+  if (backend) return backend.clear(player, id);
   channel(player, id)("player.render", { id: player.id, worldView: id });
 }
 
@@ -153,6 +162,54 @@ export function drawRects(
     tiles.some((t) => !t.every(Number.isFinite) || t[2] <= 0 || t[3] <= 0)
   )
     throw RangeError("Invalid rectangles");
+  if (backend) {
+    clearSurface(player, id);
+    const { clock, getPlayer } = renderContext(player),
+      dimension = player.dimension.id;
+    const { right, up } = surfaceAxes(surface);
+    const oriented = tiles.map(([x, y, w, h, color]) => {
+      const p = vec.add(vec.scale(right, x), vec.scale(up, y));
+      return [
+        p.x,
+        p.y,
+        w,
+        h,
+        color,
+        null,
+        null,
+        0,
+        0,
+        1,
+        1,
+        -p.z,
+        right.x,
+        right.y,
+        right.z,
+        up.x,
+        up.y,
+        up.z,
+      ];
+    });
+    const send = () => {
+      const live = getPlayer(player.id);
+      if (!live || live.dimension.id !== dimension) {
+        clearSurface(player, id);
+        return;
+      }
+      if (vec.distance(live.position, surface.center) < 48)
+        channel(live, id)("player.render", {
+          id: player.id,
+          surface: id,
+          center: surface.center,
+          right: vec.of(1, 0, 0),
+          tiles: oriented,
+          ttl: ttl ?? 4,
+        });
+    };
+    if (ttl === undefined) renewals.set(player.id + ":" + id, clock.runInterval(send, 4));
+    send();
+    return;
+  }
   channel(player, id)("player.render", {
     id: player.id,
     surface: id,
@@ -164,5 +221,12 @@ export function drawRects(
   });
 }
 export function clearSurface(player: Player, id: string) {
+  if (backend) {
+    const key = player.id + ":" + id,
+      handle = renewals.get(key);
+    if (handle !== undefined) renderContext(player).clock.clearRun(handle);
+    renewals.delete(key);
+    return;
+  }
   channel(player, id)("player.render", { id: player.id, surface: id, ttl: 0 });
 }

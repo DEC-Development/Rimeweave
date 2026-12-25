@@ -1,0 +1,618 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.__namespace__.rw_world_view.project": {
+      "loop": true,
+      "animation_length": 1,
+      "bones": {
+        "north0": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-512-v.width*8)*v.wk0+(v.wx*16)*(1-v.wk0)",
+            "(math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-512)*v.wk0+(v.wy*16)*(1-v.wk0)",
+            "(math.mod(query.property('__namespace__:rw_view_face0'),2048)/4)*v.wk0+(-v.wd*16)*(1-v.wk0)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0",
+            "(math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)*v.wk0",
+            "(1)*v.wk0"
+          ]
+        },
+        "west0": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-512-v.width*8)*v.wk0+(v.wx*16)*(1-v.wk0)",
+            "(math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-512)*v.wk0+(v.wy*16)*(1-v.wk0)",
+            "(math.mod(query.property('__namespace__:rw_view_face0'),2048)/4)*v.wk0+(-v.wd*16)*(1-v.wk0)"
+          ],
+          "scale": [
+            "(1)*v.wk0",
+            "(math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)*v.wk0",
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0"
+          ]
+        },
+        "up0": {
+          "position": [
+            "v.flat0 ? (v.l0+v.r0)*8*v.wk0+v.wx*16*(1-v.wk0) : ((math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-512-v.width*8)*v.wk0+(v.wx*16)*(1-v.wk0))",
+            "v.flat0 ? v.wy*16*(1-v.wk0) : ((math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-512)*v.wk0+(v.wy*16)*(1-v.wk0))",
+            "v.flat0 ? (v.z0+v.end0)*8*v.wd*v.wk0-v.wd*16*(1-v.wk0) : ((math.mod(query.property('__namespace__:rw_view_face0'),2048)/4)*v.wk0+(-v.wd*16)*(1-v.wk0))"
+          ],
+          "scale": [
+            "v.flat0 ? math.max(0,v.r0-v.l0)*8*v.wk0 : ((math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0)",
+            "(1)*v.wk0",
+            "v.flat0 ? (v.end0-v.z0)*v.wd*8*v.wk0 : ((math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)*v.wk0)"
+          ]
+        },
+        "north1": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-512-v.width*8)*v.wk1+(v.wx*16)*(1-v.wk1)",
+            "(math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-512)*v.wk1+(v.wy*16)*(1-v.wk1)",
+            "(math.mod(query.property('__namespace__:rw_view_face1'),2048)/4)*v.wk1+(-v.wd*16)*(1-v.wk1)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1",
+            "(math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)*v.wk1",
+            "(1)*v.wk1"
+          ]
+        },
+        "west1": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-512-v.width*8)*v.wk1+(v.wx*16)*(1-v.wk1)",
+            "(math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-512)*v.wk1+(v.wy*16)*(1-v.wk1)",
+            "(math.mod(query.property('__namespace__:rw_view_face1'),2048)/4)*v.wk1+(-v.wd*16)*(1-v.wk1)"
+          ],
+          "scale": [
+            "(1)*v.wk1",
+            "(math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)*v.wk1",
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1"
+          ]
+        },
+        "up1": {
+          "position": [
+            "v.flat1 ? (v.l1+v.r1)*8*v.wk1+v.wx*16*(1-v.wk1) : ((math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-512-v.width*8)*v.wk1+(v.wx*16)*(1-v.wk1))",
+            "v.flat1 ? v.wy*16*(1-v.wk1) : ((math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-512)*v.wk1+(v.wy*16)*(1-v.wk1))",
+            "v.flat1 ? (v.z1+v.end1)*8*v.wd*v.wk1-v.wd*16*(1-v.wk1) : ((math.mod(query.property('__namespace__:rw_view_face1'),2048)/4)*v.wk1+(-v.wd*16)*(1-v.wk1))"
+          ],
+          "scale": [
+            "v.flat1 ? math.max(0,v.r1-v.l1)*8*v.wk1 : ((math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1)",
+            "(1)*v.wk1",
+            "v.flat1 ? (v.end1-v.z1)*v.wd*8*v.wk1 : ((math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)*v.wk1)"
+          ]
+        },
+        "north2": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-512-v.width*8)*v.wk2+(v.wx*16)*(1-v.wk2)",
+            "(math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-512)*v.wk2+(v.wy*16)*(1-v.wk2)",
+            "(math.mod(query.property('__namespace__:rw_view_face2'),2048)/4)*v.wk2+(-v.wd*16)*(1-v.wk2)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2",
+            "(math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)*v.wk2",
+            "(1)*v.wk2"
+          ]
+        },
+        "west2": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-512-v.width*8)*v.wk2+(v.wx*16)*(1-v.wk2)",
+            "(math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-512)*v.wk2+(v.wy*16)*(1-v.wk2)",
+            "(math.mod(query.property('__namespace__:rw_view_face2'),2048)/4)*v.wk2+(-v.wd*16)*(1-v.wk2)"
+          ],
+          "scale": [
+            "(1)*v.wk2",
+            "(math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)*v.wk2",
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2"
+          ]
+        },
+        "up2": {
+          "position": [
+            "v.flat2 ? (v.l2+v.r2)*8*v.wk2+v.wx*16*(1-v.wk2) : ((math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-512-v.width*8)*v.wk2+(v.wx*16)*(1-v.wk2))",
+            "v.flat2 ? v.wy*16*(1-v.wk2) : ((math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-512)*v.wk2+(v.wy*16)*(1-v.wk2))",
+            "v.flat2 ? (v.z2+v.end2)*8*v.wd*v.wk2-v.wd*16*(1-v.wk2) : ((math.mod(query.property('__namespace__:rw_view_face2'),2048)/4)*v.wk2+(-v.wd*16)*(1-v.wk2))"
+          ],
+          "scale": [
+            "v.flat2 ? math.max(0,v.r2-v.l2)*8*v.wk2 : ((math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2)",
+            "(1)*v.wk2",
+            "v.flat2 ? (v.end2-v.z2)*v.wd*8*v.wk2 : ((math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)*v.wk2)"
+          ]
+        },
+        "north3": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-512-v.width*8)*v.wk3+(v.wx*16)*(1-v.wk3)",
+            "(math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-512)*v.wk3+(v.wy*16)*(1-v.wk3)",
+            "(math.mod(query.property('__namespace__:rw_view_face3'),2048)/4)*v.wk3+(-v.wd*16)*(1-v.wk3)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3",
+            "(math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)*v.wk3",
+            "(1)*v.wk3"
+          ]
+        },
+        "west3": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-512-v.width*8)*v.wk3+(v.wx*16)*(1-v.wk3)",
+            "(math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-512)*v.wk3+(v.wy*16)*(1-v.wk3)",
+            "(math.mod(query.property('__namespace__:rw_view_face3'),2048)/4)*v.wk3+(-v.wd*16)*(1-v.wk3)"
+          ],
+          "scale": [
+            "(1)*v.wk3",
+            "(math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)*v.wk3",
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3"
+          ]
+        },
+        "up3": {
+          "position": [
+            "v.flat3 ? (v.l3+v.r3)*8*v.wk3+v.wx*16*(1-v.wk3) : ((math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-512-v.width*8)*v.wk3+(v.wx*16)*(1-v.wk3))",
+            "v.flat3 ? v.wy*16*(1-v.wk3) : ((math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-512)*v.wk3+(v.wy*16)*(1-v.wk3))",
+            "v.flat3 ? (v.z3+v.end3)*8*v.wd*v.wk3-v.wd*16*(1-v.wk3) : ((math.mod(query.property('__namespace__:rw_view_face3'),2048)/4)*v.wk3+(-v.wd*16)*(1-v.wk3))"
+          ],
+          "scale": [
+            "v.flat3 ? math.max(0,v.r3-v.l3)*8*v.wk3 : ((math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3)",
+            "(1)*v.wk3",
+            "v.flat3 ? (v.end3-v.z3)*v.wd*8*v.wk3 : ((math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)*v.wk3)"
+          ]
+        },
+        "north4": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-512-v.width*8)*v.wk4+(v.wx*16)*(1-v.wk4)",
+            "(math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-512)*v.wk4+(v.wy*16)*(1-v.wk4)",
+            "(math.mod(query.property('__namespace__:rw_view_face4'),2048)/4)*v.wk4+(-v.wd*16)*(1-v.wk4)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4",
+            "(math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)*v.wk4",
+            "(1)*v.wk4"
+          ]
+        },
+        "west4": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-512-v.width*8)*v.wk4+(v.wx*16)*(1-v.wk4)",
+            "(math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-512)*v.wk4+(v.wy*16)*(1-v.wk4)",
+            "(math.mod(query.property('__namespace__:rw_view_face4'),2048)/4)*v.wk4+(-v.wd*16)*(1-v.wk4)"
+          ],
+          "scale": [
+            "(1)*v.wk4",
+            "(math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)*v.wk4",
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4"
+          ]
+        },
+        "up4": {
+          "position": [
+            "v.flat4 ? (v.l4+v.r4)*8*v.wk4+v.wx*16*(1-v.wk4) : ((math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-512-v.width*8)*v.wk4+(v.wx*16)*(1-v.wk4))",
+            "v.flat4 ? v.wy*16*(1-v.wk4) : ((math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-512)*v.wk4+(v.wy*16)*(1-v.wk4))",
+            "v.flat4 ? (v.z4+v.end4)*8*v.wd*v.wk4-v.wd*16*(1-v.wk4) : ((math.mod(query.property('__namespace__:rw_view_face4'),2048)/4)*v.wk4+(-v.wd*16)*(1-v.wk4))"
+          ],
+          "scale": [
+            "v.flat4 ? math.max(0,v.r4-v.l4)*8*v.wk4 : ((math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4)",
+            "(1)*v.wk4",
+            "v.flat4 ? (v.end4-v.z4)*v.wd*8*v.wk4 : ((math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)*v.wk4)"
+          ]
+        },
+        "north5": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-512-v.width*8)*v.wk5+(v.wx*16)*(1-v.wk5)",
+            "(math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-512)*v.wk5+(v.wy*16)*(1-v.wk5)",
+            "(math.mod(query.property('__namespace__:rw_view_face5'),2048)/4)*v.wk5+(-v.wd*16)*(1-v.wk5)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5",
+            "(math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)*v.wk5",
+            "(1)*v.wk5"
+          ]
+        },
+        "west5": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-512-v.width*8)*v.wk5+(v.wx*16)*(1-v.wk5)",
+            "(math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-512)*v.wk5+(v.wy*16)*(1-v.wk5)",
+            "(math.mod(query.property('__namespace__:rw_view_face5'),2048)/4)*v.wk5+(-v.wd*16)*(1-v.wk5)"
+          ],
+          "scale": [
+            "(1)*v.wk5",
+            "(math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)*v.wk5",
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5"
+          ]
+        },
+        "up5": {
+          "position": [
+            "v.flat5 ? (v.l5+v.r5)*8*v.wk5+v.wx*16*(1-v.wk5) : ((math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-512-v.width*8)*v.wk5+(v.wx*16)*(1-v.wk5))",
+            "v.flat5 ? v.wy*16*(1-v.wk5) : ((math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-512)*v.wk5+(v.wy*16)*(1-v.wk5))",
+            "v.flat5 ? (v.z5+v.end5)*8*v.wd*v.wk5-v.wd*16*(1-v.wk5) : ((math.mod(query.property('__namespace__:rw_view_face5'),2048)/4)*v.wk5+(-v.wd*16)*(1-v.wk5))"
+          ],
+          "scale": [
+            "v.flat5 ? math.max(0,v.r5-v.l5)*8*v.wk5 : ((math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5)",
+            "(1)*v.wk5",
+            "v.flat5 ? (v.end5-v.z5)*v.wd*8*v.wk5 : ((math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)*v.wk5)"
+          ]
+        },
+        "north6": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-512-v.width*8)*v.wk6+(v.wx*16)*(1-v.wk6)",
+            "(math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-512)*v.wk6+(v.wy*16)*(1-v.wk6)",
+            "(math.mod(query.property('__namespace__:rw_view_face6'),2048)/4)*v.wk6+(-v.wd*16)*(1-v.wk6)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6",
+            "(math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)*v.wk6",
+            "(1)*v.wk6"
+          ]
+        },
+        "west6": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-512-v.width*8)*v.wk6+(v.wx*16)*(1-v.wk6)",
+            "(math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-512)*v.wk6+(v.wy*16)*(1-v.wk6)",
+            "(math.mod(query.property('__namespace__:rw_view_face6'),2048)/4)*v.wk6+(-v.wd*16)*(1-v.wk6)"
+          ],
+          "scale": [
+            "(1)*v.wk6",
+            "(math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)*v.wk6",
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6"
+          ]
+        },
+        "up6": {
+          "position": [
+            "v.flat6 ? (v.l6+v.r6)*8*v.wk6+v.wx*16*(1-v.wk6) : ((math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-512-v.width*8)*v.wk6+(v.wx*16)*(1-v.wk6))",
+            "v.flat6 ? v.wy*16*(1-v.wk6) : ((math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-512)*v.wk6+(v.wy*16)*(1-v.wk6))",
+            "v.flat6 ? (v.z6+v.end6)*8*v.wd*v.wk6-v.wd*16*(1-v.wk6) : ((math.mod(query.property('__namespace__:rw_view_face6'),2048)/4)*v.wk6+(-v.wd*16)*(1-v.wk6))"
+          ],
+          "scale": [
+            "v.flat6 ? math.max(0,v.r6-v.l6)*8*v.wk6 : ((math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6)",
+            "(1)*v.wk6",
+            "v.flat6 ? (v.end6-v.z6)*v.wd*8*v.wk6 : ((math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)*v.wk6)"
+          ]
+        },
+        "north7": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-512-v.width*8)*v.wk7+(v.wx*16)*(1-v.wk7)",
+            "(math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-512)*v.wk7+(v.wy*16)*(1-v.wk7)",
+            "(math.mod(query.property('__namespace__:rw_view_face7'),2048)/4)*v.wk7+(-v.wd*16)*(1-v.wk7)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7",
+            "(math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)*v.wk7",
+            "(1)*v.wk7"
+          ]
+        },
+        "west7": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-512-v.width*8)*v.wk7+(v.wx*16)*(1-v.wk7)",
+            "(math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-512)*v.wk7+(v.wy*16)*(1-v.wk7)",
+            "(math.mod(query.property('__namespace__:rw_view_face7'),2048)/4)*v.wk7+(-v.wd*16)*(1-v.wk7)"
+          ],
+          "scale": [
+            "(1)*v.wk7",
+            "(math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)*v.wk7",
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7"
+          ]
+        },
+        "up7": {
+          "position": [
+            "v.flat7 ? (v.l7+v.r7)*8*v.wk7+v.wx*16*(1-v.wk7) : ((math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-512-v.width*8)*v.wk7+(v.wx*16)*(1-v.wk7))",
+            "v.flat7 ? v.wy*16*(1-v.wk7) : ((math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-512)*v.wk7+(v.wy*16)*(1-v.wk7))",
+            "v.flat7 ? (v.z7+v.end7)*8*v.wd*v.wk7-v.wd*16*(1-v.wk7) : ((math.mod(query.property('__namespace__:rw_view_face7'),2048)/4)*v.wk7+(-v.wd*16)*(1-v.wk7))"
+          ],
+          "scale": [
+            "v.flat7 ? math.max(0,v.r7-v.l7)*8*v.wk7 : ((math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7)",
+            "(1)*v.wk7",
+            "v.flat7 ? (v.end7-v.z7)*v.wd*8*v.wk7 : ((math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)*v.wk7)"
+          ]
+        },
+        "north8": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-512-v.width*8)*v.wk8+(v.wx*16)*(1-v.wk8)",
+            "(math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-512)*v.wk8+(v.wy*16)*(1-v.wk8)",
+            "(math.mod(query.property('__namespace__:rw_view_face8'),2048)/4)*v.wk8+(-v.wd*16)*(1-v.wk8)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8",
+            "(math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)*v.wk8",
+            "(1)*v.wk8"
+          ]
+        },
+        "west8": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-512-v.width*8)*v.wk8+(v.wx*16)*(1-v.wk8)",
+            "(math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-512)*v.wk8+(v.wy*16)*(1-v.wk8)",
+            "(math.mod(query.property('__namespace__:rw_view_face8'),2048)/4)*v.wk8+(-v.wd*16)*(1-v.wk8)"
+          ],
+          "scale": [
+            "(1)*v.wk8",
+            "(math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)*v.wk8",
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8"
+          ]
+        },
+        "up8": {
+          "position": [
+            "v.flat8 ? (v.l8+v.r8)*8*v.wk8+v.wx*16*(1-v.wk8) : ((math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-512-v.width*8)*v.wk8+(v.wx*16)*(1-v.wk8))",
+            "v.flat8 ? v.wy*16*(1-v.wk8) : ((math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-512)*v.wk8+(v.wy*16)*(1-v.wk8))",
+            "v.flat8 ? (v.z8+v.end8)*8*v.wd*v.wk8-v.wd*16*(1-v.wk8) : ((math.mod(query.property('__namespace__:rw_view_face8'),2048)/4)*v.wk8+(-v.wd*16)*(1-v.wk8))"
+          ],
+          "scale": [
+            "v.flat8 ? math.max(0,v.r8-v.l8)*8*v.wk8 : ((math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8)",
+            "(1)*v.wk8",
+            "v.flat8 ? (v.end8-v.z8)*v.wd*8*v.wk8 : ((math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)*v.wk8)"
+          ]
+        },
+        "north9": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-512-v.width*8)*v.wk9+(v.wx*16)*(1-v.wk9)",
+            "(math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-512)*v.wk9+(v.wy*16)*(1-v.wk9)",
+            "(math.mod(query.property('__namespace__:rw_view_face9'),2048)/4)*v.wk9+(-v.wd*16)*(1-v.wk9)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9",
+            "(math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)*v.wk9",
+            "(1)*v.wk9"
+          ]
+        },
+        "west9": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-512-v.width*8)*v.wk9+(v.wx*16)*(1-v.wk9)",
+            "(math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-512)*v.wk9+(v.wy*16)*(1-v.wk9)",
+            "(math.mod(query.property('__namespace__:rw_view_face9'),2048)/4)*v.wk9+(-v.wd*16)*(1-v.wk9)"
+          ],
+          "scale": [
+            "(1)*v.wk9",
+            "(math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)*v.wk9",
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9"
+          ]
+        },
+        "up9": {
+          "position": [
+            "v.flat9 ? (v.l9+v.r9)*8*v.wk9+v.wx*16*(1-v.wk9) : ((math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-512-v.width*8)*v.wk9+(v.wx*16)*(1-v.wk9))",
+            "v.flat9 ? v.wy*16*(1-v.wk9) : ((math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-512)*v.wk9+(v.wy*16)*(1-v.wk9))",
+            "v.flat9 ? (v.z9+v.end9)*8*v.wd*v.wk9-v.wd*16*(1-v.wk9) : ((math.mod(query.property('__namespace__:rw_view_face9'),2048)/4)*v.wk9+(-v.wd*16)*(1-v.wk9))"
+          ],
+          "scale": [
+            "v.flat9 ? math.max(0,v.r9-v.l9)*8*v.wk9 : ((math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9)",
+            "(1)*v.wk9",
+            "v.flat9 ? (v.end9-v.z9)*v.wd*8*v.wk9 : ((math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)*v.wk9)"
+          ]
+        },
+        "grass_a0": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-512-v.width*8)*v.wk0+(v.wx*16)*(1-v.wk0)",
+            "(math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-512)*v.wk0+(v.wy*16)*(1-v.wk0)",
+            "(math.mod(query.property('__namespace__:rw_view_face0'),2048)/4)*v.wk0+(-v.wd*16)*(1-v.wk0)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0",
+            "(math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)*v.wk0",
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0"
+          ]
+        },
+        "grass_b0": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy0'),4096)/4-512-v.width*8)*v.wk0+(v.wx*16)*(1-v.wk0)",
+            "(math.floor(query.property('__namespace__:rw_view_xy0')/4096)/4-512)*v.wk0+(v.wy*16)*(1-v.wk0)",
+            "(math.mod(query.property('__namespace__:rw_view_face0'),2048)/4)*v.wk0+(-v.wd*16)*(1-v.wk0)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0",
+            "(math.floor(query.property('__namespace__:rw_view_size0')/4096)/8)*v.wk0",
+            "(math.mod(query.property('__namespace__:rw_view_size0'),4096)/8)*v.wk0"
+          ]
+        },
+        "grass_a1": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-512-v.width*8)*v.wk1+(v.wx*16)*(1-v.wk1)",
+            "(math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-512)*v.wk1+(v.wy*16)*(1-v.wk1)",
+            "(math.mod(query.property('__namespace__:rw_view_face1'),2048)/4)*v.wk1+(-v.wd*16)*(1-v.wk1)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1",
+            "(math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)*v.wk1",
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1"
+          ]
+        },
+        "grass_b1": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy1'),4096)/4-512-v.width*8)*v.wk1+(v.wx*16)*(1-v.wk1)",
+            "(math.floor(query.property('__namespace__:rw_view_xy1')/4096)/4-512)*v.wk1+(v.wy*16)*(1-v.wk1)",
+            "(math.mod(query.property('__namespace__:rw_view_face1'),2048)/4)*v.wk1+(-v.wd*16)*(1-v.wk1)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1",
+            "(math.floor(query.property('__namespace__:rw_view_size1')/4096)/8)*v.wk1",
+            "(math.mod(query.property('__namespace__:rw_view_size1'),4096)/8)*v.wk1"
+          ]
+        },
+        "grass_a2": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-512-v.width*8)*v.wk2+(v.wx*16)*(1-v.wk2)",
+            "(math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-512)*v.wk2+(v.wy*16)*(1-v.wk2)",
+            "(math.mod(query.property('__namespace__:rw_view_face2'),2048)/4)*v.wk2+(-v.wd*16)*(1-v.wk2)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2",
+            "(math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)*v.wk2",
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2"
+          ]
+        },
+        "grass_b2": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy2'),4096)/4-512-v.width*8)*v.wk2+(v.wx*16)*(1-v.wk2)",
+            "(math.floor(query.property('__namespace__:rw_view_xy2')/4096)/4-512)*v.wk2+(v.wy*16)*(1-v.wk2)",
+            "(math.mod(query.property('__namespace__:rw_view_face2'),2048)/4)*v.wk2+(-v.wd*16)*(1-v.wk2)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2",
+            "(math.floor(query.property('__namespace__:rw_view_size2')/4096)/8)*v.wk2",
+            "(math.mod(query.property('__namespace__:rw_view_size2'),4096)/8)*v.wk2"
+          ]
+        },
+        "grass_a3": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-512-v.width*8)*v.wk3+(v.wx*16)*(1-v.wk3)",
+            "(math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-512)*v.wk3+(v.wy*16)*(1-v.wk3)",
+            "(math.mod(query.property('__namespace__:rw_view_face3'),2048)/4)*v.wk3+(-v.wd*16)*(1-v.wk3)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3",
+            "(math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)*v.wk3",
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3"
+          ]
+        },
+        "grass_b3": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy3'),4096)/4-512-v.width*8)*v.wk3+(v.wx*16)*(1-v.wk3)",
+            "(math.floor(query.property('__namespace__:rw_view_xy3')/4096)/4-512)*v.wk3+(v.wy*16)*(1-v.wk3)",
+            "(math.mod(query.property('__namespace__:rw_view_face3'),2048)/4)*v.wk3+(-v.wd*16)*(1-v.wk3)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3",
+            "(math.floor(query.property('__namespace__:rw_view_size3')/4096)/8)*v.wk3",
+            "(math.mod(query.property('__namespace__:rw_view_size3'),4096)/8)*v.wk3"
+          ]
+        },
+        "grass_a4": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-512-v.width*8)*v.wk4+(v.wx*16)*(1-v.wk4)",
+            "(math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-512)*v.wk4+(v.wy*16)*(1-v.wk4)",
+            "(math.mod(query.property('__namespace__:rw_view_face4'),2048)/4)*v.wk4+(-v.wd*16)*(1-v.wk4)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4",
+            "(math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)*v.wk4",
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4"
+          ]
+        },
+        "grass_b4": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy4'),4096)/4-512-v.width*8)*v.wk4+(v.wx*16)*(1-v.wk4)",
+            "(math.floor(query.property('__namespace__:rw_view_xy4')/4096)/4-512)*v.wk4+(v.wy*16)*(1-v.wk4)",
+            "(math.mod(query.property('__namespace__:rw_view_face4'),2048)/4)*v.wk4+(-v.wd*16)*(1-v.wk4)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4",
+            "(math.floor(query.property('__namespace__:rw_view_size4')/4096)/8)*v.wk4",
+            "(math.mod(query.property('__namespace__:rw_view_size4'),4096)/8)*v.wk4"
+          ]
+        },
+        "grass_a5": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-512-v.width*8)*v.wk5+(v.wx*16)*(1-v.wk5)",
+            "(math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-512)*v.wk5+(v.wy*16)*(1-v.wk5)",
+            "(math.mod(query.property('__namespace__:rw_view_face5'),2048)/4)*v.wk5+(-v.wd*16)*(1-v.wk5)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5",
+            "(math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)*v.wk5",
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5"
+          ]
+        },
+        "grass_b5": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy5'),4096)/4-512-v.width*8)*v.wk5+(v.wx*16)*(1-v.wk5)",
+            "(math.floor(query.property('__namespace__:rw_view_xy5')/4096)/4-512)*v.wk5+(v.wy*16)*(1-v.wk5)",
+            "(math.mod(query.property('__namespace__:rw_view_face5'),2048)/4)*v.wk5+(-v.wd*16)*(1-v.wk5)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5",
+            "(math.floor(query.property('__namespace__:rw_view_size5')/4096)/8)*v.wk5",
+            "(math.mod(query.property('__namespace__:rw_view_size5'),4096)/8)*v.wk5"
+          ]
+        },
+        "grass_a6": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-512-v.width*8)*v.wk6+(v.wx*16)*(1-v.wk6)",
+            "(math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-512)*v.wk6+(v.wy*16)*(1-v.wk6)",
+            "(math.mod(query.property('__namespace__:rw_view_face6'),2048)/4)*v.wk6+(-v.wd*16)*(1-v.wk6)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6",
+            "(math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)*v.wk6",
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6"
+          ]
+        },
+        "grass_b6": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy6'),4096)/4-512-v.width*8)*v.wk6+(v.wx*16)*(1-v.wk6)",
+            "(math.floor(query.property('__namespace__:rw_view_xy6')/4096)/4-512)*v.wk6+(v.wy*16)*(1-v.wk6)",
+            "(math.mod(query.property('__namespace__:rw_view_face6'),2048)/4)*v.wk6+(-v.wd*16)*(1-v.wk6)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6",
+            "(math.floor(query.property('__namespace__:rw_view_size6')/4096)/8)*v.wk6",
+            "(math.mod(query.property('__namespace__:rw_view_size6'),4096)/8)*v.wk6"
+          ]
+        },
+        "grass_a7": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-512-v.width*8)*v.wk7+(v.wx*16)*(1-v.wk7)",
+            "(math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-512)*v.wk7+(v.wy*16)*(1-v.wk7)",
+            "(math.mod(query.property('__namespace__:rw_view_face7'),2048)/4)*v.wk7+(-v.wd*16)*(1-v.wk7)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7",
+            "(math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)*v.wk7",
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7"
+          ]
+        },
+        "grass_b7": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy7'),4096)/4-512-v.width*8)*v.wk7+(v.wx*16)*(1-v.wk7)",
+            "(math.floor(query.property('__namespace__:rw_view_xy7')/4096)/4-512)*v.wk7+(v.wy*16)*(1-v.wk7)",
+            "(math.mod(query.property('__namespace__:rw_view_face7'),2048)/4)*v.wk7+(-v.wd*16)*(1-v.wk7)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7",
+            "(math.floor(query.property('__namespace__:rw_view_size7')/4096)/8)*v.wk7",
+            "(math.mod(query.property('__namespace__:rw_view_size7'),4096)/8)*v.wk7"
+          ]
+        },
+        "grass_a8": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-512-v.width*8)*v.wk8+(v.wx*16)*(1-v.wk8)",
+            "(math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-512)*v.wk8+(v.wy*16)*(1-v.wk8)",
+            "(math.mod(query.property('__namespace__:rw_view_face8'),2048)/4)*v.wk8+(-v.wd*16)*(1-v.wk8)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8",
+            "(math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)*v.wk8",
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8"
+          ]
+        },
+        "grass_b8": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy8'),4096)/4-512-v.width*8)*v.wk8+(v.wx*16)*(1-v.wk8)",
+            "(math.floor(query.property('__namespace__:rw_view_xy8')/4096)/4-512)*v.wk8+(v.wy*16)*(1-v.wk8)",
+            "(math.mod(query.property('__namespace__:rw_view_face8'),2048)/4)*v.wk8+(-v.wd*16)*(1-v.wk8)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8",
+            "(math.floor(query.property('__namespace__:rw_view_size8')/4096)/8)*v.wk8",
+            "(math.mod(query.property('__namespace__:rw_view_size8'),4096)/8)*v.wk8"
+          ]
+        },
+        "grass_a9": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-512-v.width*8)*v.wk9+(v.wx*16)*(1-v.wk9)",
+            "(math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-512)*v.wk9+(v.wy*16)*(1-v.wk9)",
+            "(math.mod(query.property('__namespace__:rw_view_face9'),2048)/4)*v.wk9+(-v.wd*16)*(1-v.wk9)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9",
+            "(math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)*v.wk9",
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9"
+          ]
+        },
+        "grass_b9": {
+          "position": [
+            "(math.mod(query.property('__namespace__:rw_view_xy9'),4096)/4-512-v.width*8)*v.wk9+(v.wx*16)*(1-v.wk9)",
+            "(math.floor(query.property('__namespace__:rw_view_xy9')/4096)/4-512)*v.wk9+(v.wy*16)*(1-v.wk9)",
+            "(math.mod(query.property('__namespace__:rw_view_face9'),2048)/4)*v.wk9+(-v.wd*16)*(1-v.wk9)"
+          ],
+          "scale": [
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9",
+            "(math.floor(query.property('__namespace__:rw_view_size9')/4096)/8)*v.wk9",
+            "(math.mod(query.property('__namespace__:rw_view_size9'),4096)/8)*v.wk9"
+          ]
+        },
+        "portal_plane": {
+          "rotation": [
+            "v.angle",
+            0,
+            0
+          ]
+        }
+      }
+    }
+  }
+}

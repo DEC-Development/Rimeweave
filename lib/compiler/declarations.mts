@@ -43,6 +43,8 @@ export interface Declarations {
   spawning?: readonly SpawnDefinition[];
   creativeSequence?: string[];
   rendering?: boolean;
+  choices?: boolean;
+  worldViews?: boolean;
   huds: HudDefinition[];
   playerAnimations?: PlayerAnimation[];
   entities: EntityPlan[];
@@ -118,7 +120,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     true,
     ts.ScriptKind.JS,
   );
-  let rendering = false;
+  let rendering = false, choices = false, worldViews = false;
   const fogs: gen.Fog[] = [];
   const spawning: SpawnDefinition[] = [];
   const ores: gen.OreFeature[] = [];
@@ -243,6 +245,10 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   }
   const writes=new Set<string>();
   function collectWrites(node:ts.Node) {
+    if (ts.isPropertyAccessExpression(node)) {
+      if (node.name.text === "openChoices") choices = true;
+      if (node.name.text === "setWorldView") worldViews = true;
+    }
     if(ts.isBinaryExpression(node)&&node.operatorToken.kind>=ts.SyntaxKind.FirstAssignment&&node.operatorToken.kind<=ts.SyntaxKind.LastAssignment){
       if(ts.isIdentifier(node.left))writes.add(node.left.text);
     }else if((ts.isPrefixUnaryExpression(node)||ts.isPostfixUnaryExpression(node))&&
@@ -694,5 +700,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       Object.assign(member, { creative: creative.at(destination, rank) });
     });
   }
-  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(choices ? {choices:true} : {}), ...(worldViews ? {worldViews:true} : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

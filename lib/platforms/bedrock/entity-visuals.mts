@@ -305,8 +305,14 @@ export function bedrockEntityVisuals(
       }
       files[path] = JSON.stringify(table, null, 2);
     }
-  } else renderControllers.push(client.renderController ?? "controller.render.default");
+  }
   const imports=legacyBindings(entity);
+  if (!client.render) {
+    if (imports?.renderControllers.length) {
+      Object.assign(textures, imports.textures, {default:client.texture});
+      renderControllers.push(...imports.renderControllers);
+    } else renderControllers.push(client.renderController ?? "controller.render.default");
+  }
   const parameters = Object.entries(client.parameters ?? {}).map(([name,value]) => {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw Error("Invalid animation parameter: " + name);
     return `variable.${name}=${visualNumber(value,entity,c.id, molang,false)};`;

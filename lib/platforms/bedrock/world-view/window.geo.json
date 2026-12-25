@@ -1,0 +1,1979 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.__namespace__.rw_world_view",
+        "texture_width": 16,
+        "texture_height": 16,
+        "visible_bounds_width": 48,
+        "visible_bounds_height": 32,
+        "visible_bounds_offset": [
+          0,
+          1.5,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "portal_plane",
+          "pivot": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "north0",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west0",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up0",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north1",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west1",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up1",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north2",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west2",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up2",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north3",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west3",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up3",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north4",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west4",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up4",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north5",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west5",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up5",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north6",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west6",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up6",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north7",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west7",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up7",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north8",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west8",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up8",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "north9",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "west9",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0,
+                -1,
+                -1
+              ],
+              "size": [
+                0,
+                2,
+                2
+              ],
+              "uv": {
+                "west": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "up9",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                0,
+                -1
+              ],
+              "size": [
+                2,
+                0,
+                2
+              ],
+              "uv": {
+                "up": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              }
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a0",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b0",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a1",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b1",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a2",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b2",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a3",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b3",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a4",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b4",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a5",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b5",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a6",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b6",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a7",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b7",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a8",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b8",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_a9",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        },
+        {
+          "name": "grass_b9",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1,
+                -1,
+                0
+              ],
+              "size": [
+                2,
+                2,
+                0
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    0
+                  ],
+                  "uv_size": [
+                    16,
+                    16
+                  ]
+                }
+              },
+              "rotation": [
+                0,
+                -45,
+                0
+              ],
+              "pivot": [
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "parent": "portal_plane"
+        }
+      ]
+    }
+  ]
+}

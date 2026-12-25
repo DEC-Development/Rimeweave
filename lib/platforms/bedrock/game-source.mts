@@ -47,6 +47,7 @@ function playerOperation(player,op,a){
     case "player.selected.set":player.selectedSlotIndex=a.value;return;
     case "player.mode.get":return player.getGameMode().toLowerCase();
     case "player.mode.set":player.setGameMode("__RIMEWEAVE_GAME_MODE_STYLE__"==="capitalized"?a.mode[0].toUpperCase()+a.mode.slice(1):a.mode);return;
+    case "player.scale.get":return player.getComponent("minecraft:scale")?.value ?? 1;
     case "player.movement":{
       const axes=player.inputInfo?.getMovementVector?.();
       return {sneaking:player.isSneaking,sprinting:player.isSprinting,swimming:player.isSwimming,onGround:player.isOnGround,
@@ -113,6 +114,39 @@ function playerOperation(player,op,a){
     }
   }
   throw Error("Unknown player operation: "+op);
+}
+// The stable API on older engines lacks an AABB query. Use conservative body
+// sizes when it is absent, and keep only the two most recent tick samples.
+let bodyTick=-1,previousBodies=new Map(),currentBodies=new Map();
+function entityBody(value){
+  const now=nativeSystem.currentTick;
+  if(now!==bodyTick){previousBodies=bodyTick===now-1?currentBodies:new Map();currentBodies=new Map();bodyTick=now;}
+  const position=value.location;
+  currentBodies.set(value.id,position);
+  const animal=value.typeId!=="minecraft:player" && value.matches({families:["animal"]});
+  const size=value.getAABB?.()?.extent;
+  const fallback=value.typeId==="minecraft:player"?[.6,1.8]:/:(axolotl|chicken|rabbit)$/.test(value.typeId)?[.75,.8]:/:(horse|camel|donkey|mule)$/.test(value.typeId)?[1.7,2.5]:[1,1.6];
+  return {position,previous:previousBodies.get(value.id)??position,width:size?2*Math.max(size.x,size.z):fallback[0],height:size?2*size.y:fallback[1],factor:1,animal};
+}
+function freePosition(value,{target,min,max,sizeRatio}){
+  const body=entityBody(value),r=body.width*sizeRatio/2-.0001,h=body.height*sizeRatio-.0001;
+  const clamp=(key,n)=>Math.max(min[key],Math.min(max[key],n));
+  const x=clamp('x',target.x),y=clamp('y',target.y),z=clamp('z',target.z);
+  const seen=new Set();
+  for(const [dx,dy,dz] of [[0,0,0],[0,.5,0],[0,1,0],[.5,0,0],[-.5,0,0],[0,0,.5],[0,0,-.5],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]){
+    const at={x:clamp('x',x+dx),y:clamp('y',y+dy),z:clamp('z',z+dz)};
+    let clear=true;
+    for(let i=Math.floor(at.x-r);clear&&i<=at.x+r;i++)for(let j=Math.floor(at.y+.0001);clear&&j<=at.y+h;j++)for(let k=Math.floor(at.z-r);k<=at.z+r;k++){
+      const key=i+','+j+','+k;
+      if(seen.has(key))continue;
+      let block;
+      try{block=value.dimension.getBlock({x:i,y:j,z:k});}catch{return null;}
+      if(!block||(!block.isAir&&!/^minecraft:(air|cave_air|void_air|short_grass|tall_grass|fern|large_fern|water)$/.test(block.typeId))){clear=false;break;}
+      seen.add(key);
+    }
+    if(clear)return at;
+  }
+  return null;
 }
 function gameOperation(op,a){
   if(op==="status.tick"||op.startsWith("attribute.")||op.startsWith("enchantment."))return nativeStatusOperation(op,a);
@@ -247,6 +281,8 @@ function gameOperation(op,a){
     case 'entity.eye':return value.getHeadLocation();
     case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
     case 'entity.dismount':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;vehicle?.getComponent('minecraft:rideable')?.ejectRider(value);return;}
+    case 'entity.body':return entityBody(value);
+    case 'entity.findFreePosition':return freePosition(value,a);
     case 'entity.pose':return {position:value.location,yaw:value.getRotation().y,onGround:value.isOnGround};
     case 'entity.rotation.get':{const r=value.getRotation();return {pitch:r.x,yaw:r.y};}
     case 'entity.rotation.set':value.setRotation({x:a.pitch,y:a.yaw});return;
@@ -263,7 +299,15 @@ function gameOperation(op,a){
     case 'entity.health':{const hp=health();if(!hp)throw Error('Entity has no health');hp.setCurrentValue(Math.min(a.value,hp.effectiveMax));return;}
     case 'entity.velocity':{const projectile=value.getComponent('minecraft:projectile');if(projectile)projectile.shoot(a.value);else{value.clearVelocity();value.applyImpulse(a.value);}return;}
     case 'entity.impulse':value.applyImpulse(a.value);return;
-    case 'entity.teleport':value.teleport(a.location,{dimension:nativeDimension(a.location.dimension)});return;
+    case 'entity.teleport':{
+      const options={dimension:nativeDimension(a.location.dimension)};
+      const r=a.rotation;
+      if(r && 'relativeYaw' in r){
+        const current=value.getRotation();
+        options.rotation={x:Math.max(-90,Math.min(90,current.x+(r.relativePitch??0))),y:current.y+r.relativeYaw};
+      }else if(r)options.rotation={x:r.pitch,y:r.yaw};
+      value.teleport(a.location,options);return;
+    }
     case 'entity.damage':{const causes={generic:'none',melee:'entityAttack',projectile:'projectile',magic:'magic',fire:'fire',fall:'fall',explosion:'entityExplosion'};return value.applyDamage(a.amount,{cause:a.damageType==="minecraft:lightning_bolt"?"lightning":a.damageType==="minecraft:drown"?"drowning":causes[a.cause],...a.source&&{damagingEntity:nativeEntity(a.source)}});}
     case 'entity.addEffect':value.addEffect(a.typeId==='minecraft:hero_of_the_village'?'minecraft:village_hero':a.typeId,a.duration,{amplifier:a.amplifier??0,showParticles:a.showParticles??true});return;
     case 'entity.removeEffect':value.removeEffect(a.typeId==='minecraft:hero_of_the_village'?'minecraft:village_hero':a.typeId);return;

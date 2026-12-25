@@ -9,7 +9,7 @@ import { turntable } from "./turntable.mts";
 function selectedScene(player: Player) {
   switch (player.equipment.get("mainhand")?.typeId) {
     case "minecraft:amethyst_shard":
-      return render.supportsWorldView ? undefined : gates;
+      return gates;
     case "minecraft:compass":
       return lookingGlass;
     case "minecraft:clock":

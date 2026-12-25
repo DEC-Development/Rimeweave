@@ -16,8 +16,18 @@ for (const realm of ["overworld", "winter_realms:winter"])
 test("packaged Bedrock window and two-way gates render and teleport in " + realm, async () => {
   const [artifact] = await build(root, "bedrock", false, { minecraft: "1.26.32" });
   const files = unzipSync(readFileSync(artifact));
+  const resource = (path:string) => JSON.parse(strFromU8(files["lookingglass_RP/" + path]));
+  const carrier = JSON.parse(strFromU8(files["lookingglass_BP/entities/rw_world_view.json"]))["minecraft:entity"].description;
+  assert.equal(carrier.identifier, "lookingglass:rw_world_view");
+  assert.equal(Object.keys(carrier.properties).length, 31);
+  const client = resource("entity/rw_world_view.entity.json")["minecraft:client_entity"].description;
+  assert.equal(client.identifier, carrier.identifier);
+  assert.equal(resource("models/entity/rw_world_view.geo.json")["minecraft:geometry"][0].description.identifier, client.geometry.default);
+  assert.ok(resource("animations/rw_world_view.json").animations[client.animations.projection]);
+  assert.ok(files["lookingglass_RP/textures/lookingglass/rw_world_view/sky.png"]);
   const manifest = JSON.parse(strFromU8(files["lookingglass_BP/manifest.json"]));
-  assert.equal(manifest.dependencies[0].version, "1.18.0");
+  assert.equal(manifest.dependencies[0].version, "1.19.0");
+  assert.ok(manifest.dependencies.some((d:{module_name:string})=>d.module_name==="@minecraft/server-ui"));
   const effect = JSON.parse(
     strFromU8(files["lookingglass_RP/particles/lookingglass_rw_surface.particle.json"]),
   ).particle_effect;
@@ -74,10 +84,13 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
     getComponent: (_name: string): unknown => undefined,
   };
   let eyeHeight = 1.6;
+  const properties=new Map<string,string>();
   const player = {
     ...mob,
     id: "viewer",
     name: "Observer",
+    getDynamicProperty: (key:string)=>properties.get(key),
+    setDynamicProperty: (key:string,v:string)=>properties.set(key,v),
     isSneaking: false,
     isOnGround: true,
     onScreenDisplay: {
@@ -118,10 +131,20 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
       }
     }
   }
+  const choices:number[]=[];
+  const forms:{caption:string;pixels:string;buttons:string[]}[]=[];
+  class ActionFormData {
+    caption="";pixels="";buttons:string[]=[];
+    title(t:string){this.caption=t;return this;}
+    button(t:string){this.buttons.push(t);return this;}
+    body(t:string){this.pixels=t;return this;}
+    async show(){forms.push(this);return {selection:choices.shift()};}
+  }
   const mock = {
+    ActionFormData,
     world: {
       beforeEvents: { worldInitialize: signal() },
-      afterEvents: projectileSignals(),
+      afterEvents: {...projectileSignals(),entityRemove:signal()},
       getAllPlayers: () => [player],
       getEntity: (id: string) => (id === player.id ? player : mob),
       getDimension: (id: string) => {
@@ -133,6 +156,7 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
       get currentTick() {
         return now;
       },
+      run(fn:()=>void){fn();},
       runTimeout(fn: () => void, delay: number) {
         return jobs.push({ tick: now + delay, fn });
       },
@@ -156,7 +180,8 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
       'from "@minecraft/server"',
       'from "' + api + '"',
     );
-    await import(url(script));
+    await import(url(script.replace('from "@minecraft/server-ui"','from "'+url('// '+realm+'\nexport const {ActionFormData}=globalThis.__rwRender;')+'"')));
+    const baseline=timers.filter(t=>t.interval>0).length;
     let next = 0;
     function advance(ticks = 4) {
       advanceClock(next);
@@ -329,7 +354,82 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
     advance();
     advance(2);
     assert.equal(parts.length, 0);
-    assert.equal(timers.filter((t) => t.interval > 0).length, 1);
+    assert.equal(timers.filter((t) => t.interval > 0).length, baseline);
+
+    // Drive the same fold-key item hooks as the game, not the amethyst demo.
+    const carriers = new Map<string, typeof mob>();
+    let serial=0,patches=0;
+    Object.assign(dimension,{
+      getBlockFromRay:()=>undefined,
+      spawnEntity(typeId:string,location:Vector3){
+        assert.equal(typeId, carrier.identifier);
+        const id="view"+serial++;
+        const actor={...mob,id,typeId,location,setRotation(){},remove(){carriers.delete(id);}};
+        carriers.set(id,actor);return actor;
+      },
+    });
+    Object.assign(mock.world,{getEntity:(id:string)=>id===player.id?player:id===mob.id?mob:carriers.get(id)});
+    Object.assign(mob,{matches:()=>true,teleport(at:Vector3){mob.location=at},clearVelocity(){},applyImpulse(){}});
+    Object.assign(player,{
+      getGameMode:()=>"creative",getRotation:()=>({x:0,y:0}),
+      setPropertyOverrideForEntity(_actor:unknown,key:string){assert.ok(carrier.properties[key],key);patches++},removePropertyOverrideForEntity(){},
+    });
+    let hooks!: {onUseOn(e:unknown):void;onUse(e:unknown):void};
+    mock.world.beforeEvents.worldInitialize.fire({itemComponentRegistry:{registerCustomComponent(id:string,c:typeof hooks){if(id==="lookingglass:rw_item_fold_key")hooks=c;}}});
+    blocked=false;holding=true;item="lookingglass:fold_key";teleports.length=0;
+    const event={source:player,itemStack:{typeId:item,amount:1}};
+    const ui=JSON.parse(strFromU8(files["lookingglass_RP/ui/rw_lookingglass_screens.json"]));
+    const panel=ui.rw_lookingglass_screens.controls.find((c:{choices?:unknown})=>c.choices).choices;
+    const slots=new Set<number>();
+    function checkBindings(node:any,parent?:any){
+      if(node.collection_index!==undefined){
+        assert.equal(parent.type,"stack_panel");
+        assert.equal(parent.collection_name,"form_buttons");
+        slots.add(node.collection_index);
+      }
+      for(const child of node.controls??[])checkBindings(Object.values(child)[0],node);
+    }
+    checkBindings(panel);
+
+    async function changeWidth(action:number){
+      choices.push(7,action);
+      hooks.onUse(event);
+      for(let i=0;i<4;i++){advance(1);await Promise.resolve();}
+    }
+    await changeWidth(0);
+    assert.equal(forms[0].caption,"rw.lookingglass.choices");
+    assert.equal(forms[0].buttons[8],"3 格");
+    assert.equal(forms[1].buttons[8],"4 格");
+    assert.equal(forms[0].pixels,"l");
+    assert.equal(forms[0].buttons.length,slots.size);
+    assert.deepEqual(forms[0].buttons.slice(0,4),["取消","完成","宽度","−"]);
+    assert.match(forms[0].buttons[54],/折界器/);
+    const preview=forms[0].buttons.slice(55);
+    assert.equal(preview.length,32);
+    assert.ok(preview.every(line=>/^p[0-8]{36}$/.test(line)));
+    assert.match(preview.join(""),/2/);
+    assert.notDeepEqual(preview,forms[1].buttons.slice(55));
+    await changeWidth(1);
+    assert.equal(forms[2].buttons[8],"3 格","cancel discards edits");
+    choices.push(3,1);hooks.onUse(event);
+    for(let i=0;i<4;i++){advance(1);await Promise.resolve();}
+    assert.equal(forms[4].buttons[8],"4 格","done saves edits");
+    assert.equal(forms[5].buttons[8],"3 格");
+    function place(z:number){
+      hooks.onUse(event);
+      hooks.onUseOn({...event,block:{location:vec.of(0,64,z),dimension},usedOnBlockPermutation:{type:{id:"minecraft:sand"}}});
+      advance(1);
+    }
+    player.location=vec.of(.5,65,.5);place(3);place(-4);advance(1);
+    assert.equal(carriers.size,12);assert.ok(patches>0);
+    mob.location=vec.of(.5,65,3.3);walk(3.3);
+    mob.location=vec.of(.5,65,3.7);walk(3.7);
+    assert.ok(mob.location.z< -3,"animals use the fold-key crossing");
+    assert.equal(teleports.length,1);assert.ok(player.location.z< -3);
+    advance(1);assert.equal(teleports.length,1);
+    walk(-3.7);assert.equal(teleports.length,2);assert.ok(player.location.z>3);
+    player.isSneaking=true;hooks.onUse(event);advance(1);assert.equal(carriers.size,0);
+    assert.equal(properties.get("lookingglass:fold.gates"),undefined);
   } finally {
     delete globals.__rwRender;
   }

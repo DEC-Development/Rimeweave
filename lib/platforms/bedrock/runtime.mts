@@ -1,3 +1,5 @@
+import { emitWorldView } from "./world-view/resources.mts";
+import {choiceSource} from "./choices.mts";
 import { propertyLayout } from "./property-layout.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { enchantmentPlans } from "../../compiler/status/validate.mts";
@@ -23,7 +25,7 @@ import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
 // @minecraft/server in the project remain external game-provided modules.
-const adapter = (storageSource: string, surfaces?: ReturnType<typeof bedrockSurfaces>, screens=false, sync="") => `
+const adapter = (storageSource: string, surfaces?: ReturnType<typeof bedrockSurfaces>, screens=false, sync="", choices=false) => `
 ${sync}
 ${screens ? 'import {openScreen} from "./screens.js";' : ""}
 __RIMEWEAVE_STORAGE_IMPORT__
@@ -94,7 +96,9 @@ export const system = {
   runInterval(callback, ticks) { return nativeSystem.runInterval(callback, ticks); },
   clearRun(handle) { nativeSystem.clearRun(handle); }
 };
+${choices ? choiceSource("__RW_CHOICE_ID__") : ""}
 export const hud=createHudRuntime(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},system,{
+  ${choices ? "choices," : ""}
   refresh:true,players:()=>nativeWorld.getAllPlayers(),livePlayers:()=>world.getPlayers(),
   ${screens ? "open(id,screen){nativeSystem.run(()=>openScreen(nativeWorld.getAllPlayers().find(player=>player.id===id),screen));}," : ""}
   send(id,frame,wire){const player=nativeWorld.getAllPlayers().find(player=>player.id===id);if(player)player.onScreenDisplay.setTitle(wire,{fadeInDuration:0,stayDuration:${titlePacket.stayTicks},fadeOutDuration:0});}
@@ -191,6 +195,8 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
           if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
           if(Object.keys(callbacks).length)init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
         } else {
+          let useTick=-1;
+          const uses=new Map();
           const used=(hook,e,extra={},actor=e.source)=>{
             if(actor?.typeId!=="minecraft:player")return;
             const data={player:playerSnapshot(actor.id,actor.name),item:itemSnapshot(e.itemStack,id),...extra};
@@ -206,6 +212,17 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
                 data.token=expected??actor.id+"-"+Date.now()+"-"+Math.random();
                 if(!expected){stack.setDynamicProperty(key,data.token);slot.setItem(stack);}
               }
+            }
+            // A block interaction can also raise the generic use callback in the same tick.
+            if((hook==="onUse"||hook==="onUseOnBlock") && hooks.includes("onUse") && hooks.includes("onUseOnBlock")){
+              if(useTick!==nativeSystem.currentTick){uses.clear();useTick=nativeSystem.currentTick;}
+              const key=actor.id+":"+data.hand,previous=uses.get(key);
+              if(previous && previous.hook!==hook && contentQueue.includes(previous)){
+                if(hook==="onUseOnBlock")Object.assign(previous,{hook,data});
+                return;
+              }
+              const event={kind,id,hook,data};
+              uses.set(key,event);contentQueue.push(event);return;
             }
             notify(hook,data);
           };
@@ -292,15 +309,18 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
   const ddui = plans.some(p => p.live);
   const storageSource = nativeBlockEntities(c) ? nativeStorageSource(ddui) : bedrockStorageSource(ddui);
   const forms = plans.some(p => p.container && !p.live && (!nativeBlockEntities(c) || p.display));
+  const choices=!!content.choices && !statusOnly;
   const storageImports = [
-    forms ? 'import {ActionFormData} from "@minecraft/server-ui";' : "",
+    forms || choices ? 'import {ActionFormData} from "@minecraft/server-ui";' : "",
     ddui ? 'import * as DDUI from "@minecraft/server-ui";' : "",
     !nativeBlockEntities(c) && plans.some(p => p.container) ? 'import {StructureSaveMode} from "@minecraft/server";' : "",
   ].join("\n");
   const surfaces=content.rendering ? bedrockSurfaces(c) : undefined;
+  const worldViews=content.worldViews && !statusOnly && content.rendering && (bedrockEngine(c)[1]>21 || (bedrockEngine(c)[1]===21 && bedrockEngine(c)[2]>=120));
   const result = await build({
     ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
+    define:{__RIMEWEAVE_BEDROCK__:"true",__RW_VIEW_ENTITY__:JSON.stringify(c.id+":rw_world_view")},
     bundle: true,
     write: false,
     format: "esm",
@@ -309,7 +329,7 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
     sourcemap: "linked",
     external: ["@minecraft/server","@minecraft/server-ui"],
     logLevel: "silent",
-    inject: registry.inject,
+    inject: worldViews ? [join(import.meta.dirname,"world-view/runtime.mts"),...registry.inject] : registry.inject,
     plugins: [
       projectSources(c,"runtime"),
       ...registry.plugins,
@@ -325,7 +345,7 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
             path: "./screens.js", external: true,
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-bedrock" }, () => ({
-            contents: adapter(storageSource,surfaces,!!content.screens?.length && !statusOnly,sync).replace("__RW_DIMENSIONS__",JSON.stringify((content.dimensions??[]).map(w=>c.id+":"+w.id))).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
+            contents: adapter(storageSource,surfaces,!!content.screens?.length && !statusOnly,sync,choices).replaceAll("__RW_CHOICE_ID__",c.id).replace("__RW_DIMENSIONS__",JSON.stringify((content.dimensions??[]).map(w=>c.id+":"+w.id))).replace("__RIMEWEAVE_GAME_MODE_STYLE__",(nativeBlockEntities(c)||ddui)?"capitalized":"lowercase").replaceAll('"__RIMEWEAVE_MOD_ID__"',JSON.stringify(c.id)).replace("__RIMEWEAVE_ENCHANT_PLANS__",JSON.stringify(enchantmentPlans(c,content))).replace("__RIMEWEAVE_WEAR_PLANS__",JSON.stringify(bedrockWearPlans(c,behaviorContent))).replace("__RIMEWEAVE_PROJECTILE_PLANS__",JSON.stringify(bedrockProjectilePlans(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_PLANS__",JSON.stringify(plans)).replace("__RIMEWEAVE_ITEM_NAMES__",() => JSON.stringify(itemNames)).replace("__RIMEWEAVE_STORAGE_ICONS__",JSON.stringify(legacyStorageIcons(c,behaviorContent))).replace("__RIMEWEAVE_STORAGE_INSTALL__",nativeBlockEntities(c)?"installNativeStorage":"installStorage").replace("__RIMEWEAVE_STORAGE_IMPORT__",storageImports).replace("__RIMEWEAVE_DDUI__",ddui?"DDUI":"undefined").replace("__RIMEWEAVE_STORAGE_FORM__",forms?"ActionFormData":"undefined"),
             loader: "js",
             resolveDir: c.root,
           }));
@@ -335,6 +355,9 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
   });
   const version = c.version.split(".").map(Number);
   const serverVersion = bedrockServerVersion(c, ddui, content.rendering);
+  // Per-viewer property overrides first shipped in @minecraft/server 1.19.
+  const [,minor,patch]=bedrockEngine(c);
+  const viewerProperties=(minor>21||minor===21&&patch>=120)&&entities.some(e=>e.client?.properties?.length);
   const part = (key: string) => ({ uuid: uuid("rimeweave:bedrock:" + c.id + ":" + key), version });
   const manifest = {
     format_version: 2,
@@ -349,12 +372,16 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
       { ...part("script"), type: "script", language: "javascript", entry: "scripts/main.js" },
     ],
     dependencies: [{ module_name: "@minecraft/server", version:
-      entities.some(e => e.rideable?.control === false) && serverVersion.startsWith("1.")
+      (worldViews || viewerProperties || entities.some(e => e.rideable?.control === false)) && serverVersion.startsWith("1.")
         ? "1.19.0" : serverVersion }],
   };
+  if(choices)manifest.dependencies.push({module_name:"@minecraft/server-ui",version:serverVersion.startsWith("1.")?"1.2.0":"2.0.0"});
   const prefix = c.id + "_BP/";
+  const viewFiles:Files={};
+  if(worldViews)emitWorldView(c.id,viewFiles);
   return {
     ...surfaces?.files,
+    ...viewFiles,
     [prefix + "manifest.json"]: JSON.stringify(manifest, null, 2),
     [prefix + "scripts/main.js"]: result.outputFiles.find((f) => f.path.endsWith("main.js"))!.text,
     [prefix + "scripts/main.js.map"]: result.outputFiles.find((f) =>

@@ -27,6 +27,7 @@ async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boo
   const { content, entities, particles, rules } = plan;
   if (content.dimensions?.length && compareVersions(bedrockVersion(c), "1.26.32") < 0)
     throw Error("World generation requires Bedrock 1.26.32+, NetEase, Fabric or NeoForge");
+  if(content.worldViews && entities.some(e=>e.id==="rw_world_view"))throw Error("Reserved entity: "+c.id+":rw_world_view");
   const surface = c.id + ":rw_surface";
   if (content.rendering && particles.some((p) => p.id === surface || p.id.startsWith(surface + "_")))
     throw Error("Particle ID " + surface + " is reserved for world rendering");
@@ -90,6 +91,6 @@ export function finishBedrockPack(
   files: Files,
 ) {
   bedrockBossBars(c.id, plan.entities, files, target === "bedrock" ? c.id + "_RP" : "resource_pack");
-  if (target === "bedrock") bedrockScreens(c, plan.screens, files);
+  if (target === "bedrock") bedrockScreens(c, plan.screens, files, plan.content.choices);
   else neteaseScreens(c, plan.screens, files);
 }

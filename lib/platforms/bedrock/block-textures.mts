@@ -10,7 +10,10 @@ const directions = ["west", "east", "down", "up", "north", "south"];
 
 function metadata(file: string) {
   if (!existsSync(file)) return {};
-  const { config, error } = ts.parseConfigFileTextToJson(file, `{"value":\n${readFileSync(file, "utf8")}\n}`);
+  const { config, error } = ts.parseConfigFileTextToJson(
+    file,
+    `{"value":\n${readFileSync(file, "utf8")}\n}`,
+  );
   if (error) throw Error("Invalid block resource index " + file + ": " + error.messageText);
   return config.value;
 }
@@ -18,7 +21,10 @@ function metadata(file: string) {
 export function installedPack(project: string, version: string) {
   if (process.env.RIMEWEAVE_BEDROCK_PACK) return process.env.RIMEWEAVE_BEDROCK_PACK;
   if (process.platform !== "win32") return;
-  const roots = new Set([join(parse(resolve(project)).root, "Program Files"), process.env.ProgramFiles]);
+  const roots = new Set([
+    join(parse(resolve(project)).root, "Program Files"),
+    process.env.ProgramFiles,
+  ]);
   const choices: { version: string; dir: string }[] = [];
   for (const root of roots) {
     if (!root || !existsSync(root)) continue;
@@ -71,7 +77,10 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
       if (Array.isArray(animations))
         for (const item of animations) {
           if (item.flipbook_texture?.startsWith("textures/blocks/"))
-            timings.set(item.flipbook_texture.slice(16), Math.max(1, Number(item.ticks_per_frame) || 1));
+            timings.set(
+              item.flipbook_texture.slice(16),
+              Math.max(1, Number(item.ticks_per_frame) || 1),
+            );
         }
       const folder = join(dir, "textures", "blocks");
       if (existsSync(folder))
@@ -149,7 +158,8 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
     "sea_lantern",
   ])
     if (!table["minecraft:" + name]) cube(name);
-  for (const id of ["grass", "grass_block"]) column(id, "grass_side_carried", "grass_carried", "dirt");
+  for (const id of ["grass", "grass_block"])
+    column(id, "grass_side_carried", "grass_carried", "dirt");
   for (const name of ["sandstone", "red_sandstone"])
     column(name, name + "_normal", name + "_top", name + "_bottom");
   for (const name of ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"]) {
@@ -168,4 +178,28 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
   cube("mossy_cobblestone", "cobblestone_mossy");
   cube("prismarine", "prismarine_rough");
   return { table, sheets };
+}
+
+/** Build-time model hints for shapes whose geometry the vanilla client supplies in code. */
+export function blockVisuals(version: string, root = process.env.RIMEWEAVE_BEDROCK_PACK) {
+  const { table, sheets } = blockTextures(version, root);
+  const models = new Map<
+    string,
+    { shape: "cross" | "cube" | "column" | "liquid"; cutout: boolean; faces: string[] }
+  >();
+  for (const [id, faces] of Object.entries(table)) {
+    const name = id.slice(10);
+    const cross =
+      /^(short_grass|fern|tall_grass|large_fern|dandelion|poppy|blue_orchid|allium|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|[a-z]+_tulip)$/.test(
+        name,
+      );
+    const liquid = /^(flowing_)?(water|lava)$/.test(name);
+    const column = /_log$|_stem$|_pillar$/.test(name);
+    models.set(id, {
+      shape: cross ? "cross" : liquid ? "liquid" : column ? "column" : "cube",
+      cutout: cross || /(^|_)leaves$|(^|_)glass$/.test(name),
+      faces,
+    });
+  }
+  return { models, sheets };
 }

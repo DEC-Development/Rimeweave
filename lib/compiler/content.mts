@@ -28,6 +28,8 @@ export interface ContentDefinitions {
   creativeSequence?: string[];
   creativePlan?: CreativePlan;
   rendering?: boolean;
+  choices?: boolean;
+  worldViews?: boolean;
   itemUses?: { item: string; fn: string }[];
   screens?: import("./ui/screen.mts").ScreenPlan[];
   modelRigs?: Record<string, import("../../sdk/entity-model.mts").ModelRig>;
@@ -440,5 +442,5 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
   validateStatus(c,definitions);
   const creativePlan = [...definitions.blocks, ...definitions.items].some(m => m.creative !== undefined)
     ? planCreative(definitions) : undefined;
-  return { ...(definitions.dimensions ? {dimensions:definitions.dimensions}:{}), ...(creativePlan ? { creativePlan } : {}), ...(definitions.rendering ? { rendering: true } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
+  return { ...(definitions.dimensions ? {dimensions:definitions.dimensions}:{}), ...(creativePlan ? { creativePlan } : {}), ...(definitions.worldViews && definitions.rendering ? {worldViews:true} : {}), ...(definitions.choices ? {choices:true} : {}), ...(definitions.rendering ? { rendering: true } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

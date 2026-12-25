@@ -113,7 +113,7 @@ export interface ChoiceForm {
   preview:(values:readonly number[])=>HudNode;
 }
 export interface HudAPI {
-  /** Poll until the player confirms (indices) or cancels (null). Currently backed by Fabric. */
+  /** Poll until the player confirms (indices) or cancels (null). Backed by Fabric and Bedrock. */
   openChoices(player:Pick<Player,"id">,form:ChoiceForm):()=>number[]|null|undefined;
   mount(hud: PlayerHud): () => void;
   open(player: { readonly id: string }, screen: import("./screen.mts").ScreenDefinition): void;
