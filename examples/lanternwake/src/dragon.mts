@@ -31,7 +31,7 @@ export const dragonPearl = defineItem({
       return;
     }
     const start = vec.add(player.position, vec.of(0, 12, 0));
-    const dragon = player.dimension.spawnEntity(dragonId, start);
+    const dragon = player.dimension.spawnEntity(starDragon, start);
     player.data.set("dragon", dragon.id);
     halo(player.dimension.id, start, 2);
   },

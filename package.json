@@ -20,6 +20,7 @@
     "./worldgen": "./sdk/worldgen.mts",
     "./creative": "./sdk/creative.mts",
     "./recipe": "./sdk/recipe.mts",
+    "./resource": "./sdk/resource.mts",
     "./vanilla": "./sdk/vanilla.mts",
     "./loot": "./sdk/loot.mts",
     "./multiblock": "./sdk/multiblock.mts",

@@ -238,7 +238,7 @@ export function javaEntitySource(
   const navigationCode=opensDoors?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){var navigation=new net.minecraft.world.entity.ai.navigation.GroundPathNavigation(this,level);navigation.setCanOpenDoors(true);return navigation;}`:navigationClass?`@Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){return new net.minecraft.world.entity.ai.navigation.${navigationClass}(this,level);}`:"";
   const moveControl=navigation==="fly"?`moveControl=new net.minecraft.world.entity.ai.control.FlyingMoveControl(this,10,true);`:(navigation==="swim"||navigation==="amphibious")?`moveControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingMoveControl(this,85,10,0.02f,0.1f,true);lookControl=new net.minecraft.world.entity.ai.control.SmoothSwimmingLookControl(this,10);`:"";
   const seat=e.rideable?.seat??[0,e.size.height*0.8,0];
-  const passengers=e.rideable?.passengers;
+  const passengers=e.rideable?.passengers?.map(type => typeof type === "string" ? type : namespace + ":" + type.id);
   if(passengers?.some(id=>!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)))throw Error("Invalid passenger: "+e.id);
   const allowed=passengers?'java.util.List.of('+passengers.map(id=>JSON.stringify(id)).join(",")+').contains(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(passenger.getType()).toString())':'passenger instanceof Player';
   const riding=e.rideable?`

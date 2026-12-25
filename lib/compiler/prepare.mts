@@ -75,5 +75,5 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
       throw Error("Block entity identifier conflicts: " + block.id);
   }
   const particles = await loadParticleDefinitions(c, declarations.particles);
-  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes };
+  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes, worldgen: declarations.worldgen };
 }

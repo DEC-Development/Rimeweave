@@ -1,3 +1,4 @@
+import type { EntityType } from "./resource.mts";
 export type { VisualProperty, EntityVisuals, ViewerVisuals } from "./visual-property.mts";
 export { surface } from "./surface.mts";
 export type { WalkingOptions } from "./footing.mts";
@@ -49,7 +50,7 @@ export interface EntityProperties {
   navigation?: "walk" | "fly" | "swim" | "amphibious";
   canClimb?: boolean;
   /** Single player seat. Ground control uses the engine's native vehicle input. */
-  rideable?: { readonly seat?: readonly [number,number,number]; readonly passengers?: readonly string[]; readonly control?: boolean };
+  rideable?: { readonly seat?: readonly [number,number,number]; readonly passengers?: readonly EntityType[]; readonly control?: boolean };
   spawnable?: boolean;
   /** Native drops when this entity dies. */
   loot?: import("./loot.mts").LootTableDefinition;

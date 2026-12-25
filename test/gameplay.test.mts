@@ -1,3 +1,4 @@
+import { blockRef } from "../sdk/resource.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createGameAccess } from "../sdk/game-runtime.mts";
@@ -24,10 +25,10 @@ test("shared game handles use native identity, query, inventory and persistent s
       case "data.set":{const key=`${args.id}:${args.key}`;if(args.value===null)saved.delete(key);else saved.set(key,String(args.value));return;}
       case "dimension.entities":assert.equal(args.radius,5);return [one,two];
       case "inventory.add":return 2;
-      case "dimension.setBlock":assert.deepEqual(args.states,{growth:1});return;
+      case "dimension.setBlock":assert.equal(args.typeId,"winter:test");assert.deepEqual(args.states,{growth:1});return;
       default:throw Error(op);
     }
-  },identity=>({...identity,state:undefined,triggerEvent(){}}));
+  },identity=>({...identity,state:undefined,triggerEvent(){}}),"winter");
   const player=access.getEntity(one.id)!;
   assert.deepEqual(player.position,vec.of(1,2,3));
   player.velocity=vec.of(1,0,0);
@@ -41,7 +42,7 @@ test("shared game handles use native identity, query, inventory and persistent s
   assert.equal(player.inventory!.add({typeId:"minecraft:stone",count:64}),2);
   assert.throws(()=>player.inventory!.get(36),/slot/);
   assert.deepEqual(player.dimension.getEntities({location:player.position,radius:5,exclude:[player]}).map(entity=>entity.id),[two.id]);
-  player.dimension.setBlock(player.position,"winter:test",{growth:1});
+  player.dimension.setBlock(player.position,blockRef("test"),{growth:1});
   assert.throws(()=>player.damage(NaN),/finite/);
   assert.ok(calls.includes("entity.damage"));
 });

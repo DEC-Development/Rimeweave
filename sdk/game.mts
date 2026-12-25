@@ -1,4 +1,4 @@
-import type { ItemRef, BlockRef, EntityRef } from "./resource.mts";
+import type { ItemRef, ItemType, BlockType, EntityType, EntityRef } from "./resource.mts";
 import type { Entity, EntityLocation } from "./runtime.d.mts";
 
 export interface Vector3 {
@@ -76,7 +76,7 @@ export interface Dimension {
   readonly id: DimensionId;
   getEntities(query?: EntityQuery): Entity[];
   /** Supplying an owner attributes projectile impacts to the shooter. */
-  spawnEntity(type: EntityRef | string, position: Vector3, owner?: Pick<Entity,"id">): Entity;
+  spawnEntity(type: EntityType, position: Vector3, owner?: Pick<Entity,"id">): Entity;
   /** Ticks since sunrise, in the interval [0, 24000). */
   getTimeOfDay?(): number;
   /** Whether precipitation reaches this position. */
@@ -90,7 +90,7 @@ export interface Dimension {
   getInventory(position: Vector3): Inventory | undefined;
   getBlockEntity(position: Vector3): BlockEntityAccess | undefined;
   getRedstonePower(position: Vector3): number;
-  setBlock(position: Vector3, block: BlockRef | string, states?: Readonly<Record<string,string|number|boolean>>): void;
+  setBlock(position: Vector3, block: BlockType | Pick<WorldBlock, "typeId">, states?: Readonly<Record<string,string|number|boolean>>): void;
   raycastBlock(origin: Vector3, direction: Vector3, distance: number): BlockRaycastHit | undefined;
   raycastEntities(origin: Vector3, direction: Vector3, distance: number): EntityRaycastHit[];
 }
@@ -103,7 +103,7 @@ export type StackInput = InventoryStack | { readonly item: ItemRef; readonly cou
 export interface InventoryItemSnapshot extends InventoryStack { readonly durability?: import("./item.mts").ItemDurability; }
 export interface SlotExchange {
   readonly slot: number;
-  readonly consume: ItemRef | string;
+  readonly consume: ItemType | Pick<InventoryStack, "typeId">;
   readonly count?: number;
   /** A result replaces the consumed stack only when the slot is fully consumed. */
   readonly result?: StackInput;
@@ -113,10 +113,10 @@ export interface Inventory {
   get(slot: number): InventoryItemSnapshot | undefined;
   set(slot: number, stack?: StackInput): void;
   /** Returns the amount that could not fit. */
-  add(stack: StackInput | ItemRef | string, count?: number): number;
-  has(item: ItemRef | string, count?: number): boolean;
+  add(stack: StackInput | ItemType, count?: number): number;
+  has(item: ItemType | Pick<InventoryStack, "typeId">, count?: number): boolean;
   /** Removes the full amount or leaves all slots unchanged. */
-  take(item: ItemRef | string, count?: number): boolean;
+  take(item: ItemType | Pick<InventoryStack, "typeId">, count?: number): boolean;
   /** Validate every input before applying a recipe. A mismatch leaves the inventory intact. */
   exchange(changes: readonly SlotExchange[]): boolean;
   /** Moves the actual native stack, preserving its data, and returns the number moved. */

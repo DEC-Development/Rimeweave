@@ -217,7 +217,7 @@ export function createScriptRuntime(
           if (value?.typeId !== typeId) throw Error("Block removed: " + typeId);
           const rw_view = "v" + index;
           if (value.states.rw_view !== rw_view)
-            dimension.setBlock(position, typeId, { ...value.states, rw_view });
+            dimension.setBlock(position, value, { ...value.states, rw_view });
         }
         const data = fields(
           def.data ?? {},

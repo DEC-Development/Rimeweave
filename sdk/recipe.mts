@@ -41,15 +41,20 @@ export interface SmithingRecipe extends RecipeBase {
   readonly base: string;
   readonly addition: string;
 }
+export interface BrewingRecipe extends RecipeBase {
+  readonly kind: "brewing";
+  readonly input: string;
+  readonly reagent: string;
+}
 export type RecipeDefinition =
-  ShapedRecipe | ShapelessRecipe | CookingRecipe | StonecuttingRecipe | SmithingRecipe;
+  ShapedRecipe | ShapelessRecipe | CookingRecipe | StonecuttingRecipe | SmithingRecipe | BrewingRecipe;
 type IngredientInput = RecipeIngredient | ItemRef;
 type RecipeInput<T = RecipeDefinition> = T extends RecipeDefinition ? {
   [K in keyof T]: K extends "result" ? string | ItemRef | { item: string | ItemRef; count?: number }
     : K extends "ingredient" ? IngredientInput
     : K extends "ingredients" ? readonly IngredientInput[]
     : K extends "key" ? Readonly<Record<string, IngredientInput>>
-    : K extends "template" | "base" | "addition" ? string | ItemRef
+    : K extends "template" | "base" | "addition" | "input" | "reagent" ? string | ItemRef
     : K extends "station" ? BlockRef | string : T[K]
 } : never;
 
@@ -69,6 +74,7 @@ export function defineRecipe<const Id extends string>(definition: RecipeInput & 
     case "shapeless": return { ...definition, result, station: definition.station && local(definition.station),
       ingredients: definition.ingredients.map(ingredient) };
     case "smithing": return { ...definition, result, template: local(definition.template), base: local(definition.base), addition: local(definition.addition) };
+    case "brewing": return { ...definition, result, input: local(definition.input), reagent: local(definition.reagent) };
     default: return { ...definition, result, ingredient: ingredient(definition.ingredient) };
   }
 }

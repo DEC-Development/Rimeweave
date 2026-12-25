@@ -7,7 +7,7 @@ import {
   type Entity,
   type Player,
 } from "@dec-development/rimeweave/runtime";
-import { chime, litFins, markFin, warmth, whaleId, type Fin } from "./whale.mts";
+import { chime, litFins, markFin, warmth, whale as whaleType, whaleId, type Fin } from "./whale.mts";
 import { connect, halo } from "./starlight.mts";
 
 const compassRange = 32;
@@ -77,7 +77,7 @@ function summonWhale(player: Player) {
     return player.sendMessage("找一片开阔的天空，朝地平线使用罗盘。");
   }
 
-  const whale = dimension.spawnEntity(whaleId, target);
+  const whale = dimension.spawnEntity(whaleType, target);
   whale.rotation = { yaw: player.rotation.yaw + 180, pitch: 0 };
   player.data.set("guide", whale.id);
   const view = whale.visuals.for(player);

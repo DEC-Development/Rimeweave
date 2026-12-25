@@ -75,7 +75,8 @@ test("multiblock placement preflights loaded cells and rolls back partial native
   let fail = true;
   const dimension = {
     getBlock: (position: Vector3) => blocks.get(key(position)),
-    setBlock(position: Vector3, typeId: string) {
+    setBlock(position: Vector3, block: string | { typeId: string } | { id: string }) {
+      const typeId = typeof block === "string" ? block : "typeId" in block ? block.typeId : "test:" + block.id;
       blocks.set(key(position), { position, typeId, states: {} });
       if (typeId === "test:part" && fail) throw Error("native failure");
     },

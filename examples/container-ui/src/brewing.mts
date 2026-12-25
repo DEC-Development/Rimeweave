@@ -110,7 +110,7 @@ export const frostAlembic = defineBlock({
       ...bottles.map(slot => ({
         slot, consume: bottle,
         result: { typeId: "winter_container:frost_draught", count: 1 },
-      })),
+      } as const)),
     ]);
     self.data.ticks = completed ? 100 : 0;
     self.data.batch = "";

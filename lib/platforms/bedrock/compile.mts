@@ -19,6 +19,7 @@ import { bedrockRuntime } from "./runtime.mts";
 import { bedrockScreens } from "./screen.mts";
 import { bedrockVersion } from "./version.mts";
 import { bedrockWorldgen } from "./worldgen.mts";
+import { compileVanillaWorldgen } from "./vanilla-worldgen.mts";
 
 async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boolean) {
   const { content, entities, particles, rules } = plan;
@@ -34,6 +35,7 @@ async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boo
   bedrockEntities(c, entities, files, "bedrock", particles);
   bedrockContent(c, content, files);
   if (content.dimensions?.length) await bedrockWorldgen(c, content.dimensions, files);
+  if (plan.worldgen) compileVanillaWorldgen(c, plan.worldgen, files);
   if (!runtime && (content.effects?.length || content.enchantments?.length)) {
     const bundle = await bedrockRuntime(c, [], content, true);
     const prefix = c.id + "_BP/scripts/";

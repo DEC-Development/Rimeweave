@@ -33,7 +33,8 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     if (!Number.isFinite(value) || value < 0) throw Error("Expected a nonnegative finite number");
     return value;
   }
-  function identifier(resource: string | { readonly id: string }) {
+  function identifier(resource: string | { readonly id: string } | { readonly typeId: string }) {
+    if (typeof resource !== "string" && "typeId" in resource) resource = resource.typeId;
     if (typeof resource !== "string" && !namespace) throw Error("Missing project namespace");
     const value = typeof resource === "string" ? resource : namespace + ":" + resource.id;
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value)) throw Error("Expected a namespaced identifier: " + value);
@@ -268,5 +269,5 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   function getPlayer(id:string) {
     const value=getEntity(id);return value?.typeId==="minecraft:player"?value as Player:undefined;
   }
-  return { scripts, entity, dimension, data:data(), getEntity, getPlayer };
+  return { scripts, entity, dimension, identifier, data:data(), getEntity, getPlayer };
 }

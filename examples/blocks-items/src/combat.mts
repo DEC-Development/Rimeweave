@@ -17,7 +17,7 @@ export const frostCrystal = defineBlock({
     if (!current || current.typeId !== "frost_content:frost_crystal") return;
     const growth = Number(current.states.growth);
     if (growth < 2)
-      dimension.setBlock(block, current.typeId, {
+      dimension.setBlock(block, current, {
         growth: growth + 1,
         charged: current.states.charged,
       });

@@ -89,6 +89,10 @@ export function validateRecipes(c: Config, content: ContentDefinitions) {
       if (count !== 1) throw Error("Smithing produces one item: " + r.id);
       if (c.targets.includes("netease") && r.addition !== "minecraft:netherite_ingot")
         throw Error("NetEase smithing transform requires netherite ingot: " + r.id);
+    } else if (r.kind === "brewing") {
+      item(r.input);
+      item(r.reagent);
+      if (count !== 1) throw Error("Brewing produces one item: " + r.id);
     } else if (r.kind === "stonecutting") ingredient(r.ingredient);
     else if (["smelting", "blasting", "smoking", "campfire"].includes(r.kind)) {
       ingredient(r.ingredient);

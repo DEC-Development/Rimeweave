@@ -101,7 +101,7 @@ function deploy(player: Player) {
   const ground = dimension.raycastBlock(above, vec.of(0, -1, 0), 4);
   if (!ground) return player.sendMessage("前方没有落脚点。");
 
-  const hull = dimension.spawnEntity("frostfang:tank", ground.position);
+  const hull = dimension.spawnEntity(tank, ground.position);
   hull.rotation = { yaw: player.rotation.yaw, pitch: 0 };
   if (!player.ride(hull)) player.sendMessage("对战车使用交互键上车。");
 }

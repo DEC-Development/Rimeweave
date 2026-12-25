@@ -82,7 +82,7 @@ export function defineMultiblock(cells: readonly MultiblockCell[]) {
           throw Error("Multiblock destination changed during placement");
         // Include a write that might throw after actually changing the block.
         written.push(position);
-        dimension.setBlock(position, cell.typeId, cell.states);
+        dimension.setBlock(position, cell, cell.states);
       }
       if (!matches(dimension, origin, rotation)) throw Error("Multiblock placement did not produce the requested structure");
       return { placed: true };

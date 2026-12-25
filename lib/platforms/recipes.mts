@@ -7,6 +7,9 @@ import {
   stationTag,
 } from "../compiler/recipes/validate.mts";
 import type { Files } from "../build/artifacts.mts";
+import { vanillaPotions } from "../../sdk/vanilla.mts";
+
+const vanillaPotionIds = new Set<string>(Object.values(vanillaPotions));
 
 export function recipeResources(
   c: Config,
@@ -24,6 +27,7 @@ export function recipeResources(
     ingredient = (value: import("../../sdk/recipe.mts").RecipeIngredient) =>
       normalizeIngredient(c.id, value);
   for (const r of content.recipes ?? []) {
+    if (java && r.kind === "brewing") continue;
     const result = { item: item(r.result.item), count: r.result.count ?? 1 },
       javaResult = { id: result.item, count: result.count };
     let name: string, data: Record<string, unknown>;
@@ -64,6 +68,17 @@ export function recipeResources(
             addition: item(r.addition),
             result: result.item,
           };
+    } else if (r.kind === "brewing") {
+      name = "recipe_brewing_container";
+      const input = item(r.input);
+      data = {
+        tags: ["brewing_stand"],
+        input: input === vanillaPotions.awkward ? "minecraft:potion:4" : input,
+        reagent: item(r.reagent),
+        output: vanillaPotionIds.has(result.item)
+          ? result.item.replace("minecraft:", "minecraft:potion_type:")
+          : result.item,
+      };
     } else if (r.kind === "stonecutting") {
       name = java ? "stonecutting" : "recipe_shapeless";
       data = java
@@ -104,7 +119,7 @@ export function recipeResources(
       java
         ? { type: "minecraft:" + name, ...data }
         : {
-            format_version: target === "netease" ? "1.20.10" : "1.21.50",
+            format_version: r.kind === "brewing" ? "1.12" : target === "netease" ? "1.20.10" : "1.21.50",
             ["minecraft:" + name]: { description: { identifier: c.id + ":" + r.id }, ...data },
           },
       null,

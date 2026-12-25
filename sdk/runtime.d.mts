@@ -1,4 +1,4 @@
-export type { ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
+export type { ItemType, BlockType, EntityType, ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
 import type { GameEventBus } from "./events.mts";
 import type { DataStore, Dimension, DimensionId, EntityAccess, Vector3 } from "./game.mts";
 export type { Vector3, Rotation, Dimension, DimensionId, EntityQuery, WorldBlock, BlockEntityAccess, EntityRaycastHit, BlockRaycastHit, DamageCause, DamageOptions, EffectOptions, DataStore, DataValue, Inventory, InventoryStack, SlotExchange } from "./game.mts";
@@ -102,6 +102,8 @@ export interface Player extends Entity, PlayerAccess {
   runCommand(command: string): void;
 }
 export declare const world: {
+  /** Resolve a registered type for comparisons with a live snapshot. */
+  typeId(type: import("./resource.mts").EntityType | import("./resource.mts").BlockType | import("./resource.mts").ItemType): string;
   readonly data: DataStore;
   getDimension(id: DimensionId): Dimension;
   getEntity(id: string): Entity | undefined;
