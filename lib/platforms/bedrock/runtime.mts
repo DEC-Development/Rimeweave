@@ -65,7 +65,7 @@ const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__
 ${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation, !!sync) : gameSource("", "", !!sync)}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
-  typeId:gameAccess.identifier,data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
+  typeId:gameAccess.identifier,matchesType:gameAccess.matchesType,matchesTypePrefix:gameAccess.matchesTypePrefix,isLocalType:gameAccess.isLocalType,data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
   __setGoalActive(entity,id,active){nativeEntity(entity.id).setProperty("__RIMEWEAVE_MOD_ID__"+":rw_goal_"+id,active);},
   __defineEntityStates(typeId,names) { entityStates.set(typeId,new Map(names.map(name=>[nativeStateId(name),name]))); },
   sendMessage(text) { nativeWorld.sendMessage(text); },

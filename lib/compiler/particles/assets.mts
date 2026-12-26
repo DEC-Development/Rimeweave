@@ -136,7 +136,8 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
   if (
     material !== "particles_alpha" &&
     material !== "particles_blend" &&
-    material !== "particles_opaque"
+    material !== "particles_opaque" &&
+    material !== "particles_add"
   )
     throw Error("Unsupported material " + String(material));
   const texturePath = render.texture;
@@ -163,6 +164,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     "emitter_shape_box",
     "particle_lifetime_expression",
     "particle_initial_speed",
+    "particle_initial_spin",
     "particle_motion_dynamic",
     "particle_appearance_billboard",
     "particle_appearance_tinting",
@@ -232,7 +234,10 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
   const motion = component("particle_motion_dynamic", [
     "linear_acceleration",
     "linear_drag_coefficient",
+    "rotation_acceleration",
+    "rotation_drag_coefficient",
   ]);
+  const spin = component("particle_initial_spin", ["rotation", "rotation_rate"]);
   const collision = component("particle_motion_collision", [
     "collision_radius",
     "collision_drag",
@@ -246,7 +251,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     "uv",
   ]);
   const facing = billboard.facing_camera_mode ?? "lookat_xyz";
-  if (!["lookat_xyz", "rotate_xyz", "lookat_y", "rotate_y"].includes(String(facing)))
+  if (!["lookat_xyz", "rotate_xyz", "lookat_y", "rotate_y", "direction_z"].includes(String(facing)))
     throw Error("Unsupported billboard facing: " + String(facing));
   const uv = record(billboard.uv ?? {}, "uv");
   keys(uv, ["texture_width", "texture_height", "uv", "uv_size", "flipbook"], "billboard UV");
@@ -271,6 +276,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     ? `new Flipbook(${vector(flipbook.step_UV ?? [0, 0], 2)},${expr(flipbook.frames_per_second ?? 1)},${expr(flipbook.max_frame ?? 1)},${flipbook.stretch_to_lifetime === true},${flipbook.loop === true})`
     : "null";
   const tint = gradient(component("particle_appearance_tinting", ["color"]).color ?? [1, 1, 1, 1]);
+  const initialSpeed = components["minecraft:particle_initial_speed"] ?? 1;
   const plan = `new Plan(${[
     isSteady,
     expr(instant.num_particles ?? 10),
@@ -284,9 +290,14 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     JSON.stringify(typeof direction === "string" ? direction : "vector"),
     vector(typeof direction === "string" ? [0, 0, 0] : direction, 3),
     expr(life),
-    expr(components["minecraft:particle_initial_speed"] ?? 1),
+    Array.isArray(initialSpeed) ? "null" : expr(initialSpeed),
+    Array.isArray(initialSpeed) ? vector(initialSpeed, 3) : "null",
     vector(motion.linear_acceleration ?? [0, 0, 0], 3),
     expr(motion.linear_drag_coefficient ?? 0),
+    expr(spin.rotation ?? 0),
+    expr(spin.rotation_rate ?? 0),
+    expr(motion.rotation_acceleration ?? 0),
+    expr(motion.rotation_drag_coefficient ?? 0),
     vector(billboard.size ?? [0.1, 0.1], 2),
     JSON.stringify(facing),
     vector(flipbook?.base_UV ?? uv.uv ?? [0, 0], 2),
@@ -295,7 +306,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     `${height}d`,
     flipbookPlan,
     tint,
-    material === "particles_blend",
+    material === "particles_blend" || material === "particles_add",
     Object.hasOwn(components, "minecraft:particle_appearance_lighting"),
     Object.hasOwn(components, "minecraft:particle_motion_collision"),
     expr(collision.enabled ?? 1),

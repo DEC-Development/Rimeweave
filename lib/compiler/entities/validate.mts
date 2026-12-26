@@ -29,7 +29,7 @@ export function validateEntityBehavior(
     const kind=behavior.kind==="custom"?"custom:"+behavior.id:behavior.kind;
     if (kinds.has(kind)) throw Error("Duplicate behavior kind for " + id);
     kinds.add(kind);
-    if (controls(behavior).includes("move") && !movement && behavior.kind!=="summon"&&behavior.kind!=="custom"&&behavior.kind!=="rangedAttack")
+    if (controls(behavior).includes("move") && !movement && behavior.kind!=="summon"&&behavior.kind!=="custom"&&behavior.kind!=="rangedAttack"&&behavior.kind!=="randomLook")
       throw Error(
         behavior.kind === "wander"
           ? "Wander requires movement for " + id

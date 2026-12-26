@@ -23,7 +23,7 @@ type Arguments = Record<string, unknown>;
 
 /** Shared handles; the host resolves the identity in the current game on every access. */
 export function createGameAccess(invoke: (operation: string, args: Arguments) => unknown,
-  base: (identity: Identity) => Pick<Entity, "id" | "typeId" | "state" | "triggerEvent"> & Partial<Pick<Player, "name" | "sendMessage" | "runCommand">>, namespace?: string) {
+  base: (identity: Identity) => Pick<Entity, "id" | "typeId" | "state" | "triggerEvent"> & Partial<Pick<Player, "name" | "sendMessage" | "runCommand">>, namespace?: string, supportsFog = false) {
   const call = <T,>(operation: string, args: Arguments = {}) => invoke(operation, args) as T;
   function point(value: Vector3) {
     if (![value.x,value.y,value.z].every(Number.isFinite)) throw Error("Expected finite coordinates");
@@ -39,6 +39,15 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     const value = typeof resource === "string" ? resource : namespace + ":" + resource.id;
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value)) throw Error("Expected a namespaced identifier: " + value);
     return value;
+  }
+  function matchesType(actual: string | { readonly typeId: string } | undefined, expected: string | { readonly id: string }) {
+    return (typeof actual === "string" ? actual : actual?.typeId) === identifier(expected);
+  }
+  function matchesTypePrefix(actual: { readonly typeId: string } | undefined, prefix: string) {
+    return namespace !== undefined && actual?.typeId.startsWith(namespace + ":" + prefix) === true;
+  }
+  function isLocalType(typeId: string) {
+    return namespace !== undefined && typeId.startsWith(namespace + ":");
   }
   function data(id?: string, block?: {dimension:DimensionId;position:Vector3;typeId:string}, item?: Arguments): DataStore {
     const operation=item?"itemData":block?"blockData":"data",owner=item??block??{id};
@@ -95,6 +104,12 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
         call("player.animation.play",{id,name:animation.id,repeat:animation.clip.repeat});
       },
       stopAnimation() {call("player.animation.stop",{id});},
+      ...(supportsFog ? {
+        setFog(layer: string, fog?: string | { readonly id: string }) {
+          if (!/^[a-z][a-z0-9_]*$/.test(layer)) throw Error("Invalid fog layer: " + layer);
+          call("player.fog.set", { id, layer, fogId: fog === undefined ? undefined : identifier(fog) });
+        },
+      } : {}),
       actionBar(text) { call("player.actionBar",{id,text}); },
       title(text,{subtitle="",fadeInTicks=10,stayTicks=70,fadeOutTicks=20}={}) {
         const ticks=(value:number)=>integral(value,0,2147483647,"title duration");
@@ -269,5 +284,5 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   function getPlayer(id:string) {
     const value=getEntity(id);return value?.typeId==="minecraft:player"?value as Player:undefined;
   }
-  return { scripts, entity, dimension, identifier, data:data(), getEntity, getPlayer };
+  return { scripts, entity, dimension, identifier, matchesType, matchesTypePrefix, isLocalType, data:data(), getEntity, getPlayer };
 }

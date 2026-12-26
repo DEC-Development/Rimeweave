@@ -309,11 +309,19 @@ export type ItemScript<D extends ScriptData> = {
 };
 export type ItemDefinition<D extends ScriptData = {}> = ItemProperties & ItemScript<D>;
 export function defineItem<const Id extends string, D extends ScriptData = {}>(
-  definition: Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair"> & {
+  definition: Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair" | "tool"> & {
     readonly id: Id;
     readonly repair?: ItemRepairDefinition<ItemId | ItemRef>;
     readonly blockPlacer?: BlockRef | ItemId;
-    readonly entityPlacer?: Omit<NonNullable<ItemProperties["entityPlacer"]>, "entity"> & { readonly entity: EntityRef | ItemId };
+    readonly entityPlacer?: {
+      readonly entity: EntityRef | ItemId;
+      readonly useOn?: readonly (BlockRef | ItemId)[];
+      readonly dispenseOn?: readonly (BlockRef | ItemId)[];
+    };
+    readonly tool?: Omit<NonNullable<ItemProperties["tool"]>, "effectiveAgainst"> & {
+      readonly effectiveAgainst?: NonNullable<ItemProperties["tool"]>["effectiveAgainst"]
+        | readonly (readonly [BlockRef | ItemId, number])[];
+    };
     readonly projectile?: ProjectileRef;
   },
 ) {

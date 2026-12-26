@@ -5,6 +5,7 @@ export type Expression =
       kind: "particle";
       field: "age" | "lifetime" | "frame" | "random1" | "random2" | "random3" | "random4";
     }
+  | { kind: "emitter"; field: "age" | "random1" | "random2" | "random3" | "random4" }
   | { kind: "variable"; name: string; fallback?: Expression }
   | { kind: "group"; expression: Expression }
   | { kind: "unary"; operator: string; operand: Expression }
@@ -49,6 +50,8 @@ export function emitMolang(node: Expression): string {
       if (node.field.startsWith("random")) return `variable.particle_random_${node.field.at(-1)}`;
       return `variable.particle_${node.field}`;
     }
+    case "emitter":
+      return node.field === "age" ? "variable.emitter_age" : `variable.emitter_random_${node.field.at(-1)}`;
     case "variable":
       return node.fallback
         ? `(variable.${node.name} ?? ${emitMolang(node.fallback)})`
@@ -86,6 +89,8 @@ export function emitJava(node: Expression, binding?: (name: string, fallback?: s
       return node.field.startsWith("random")
         ? `p.randoms[${Number(node.field.at(-1)) - 1}]`
         : `p.${node.field}`;
+    case "emitter":
+      return node.field === "age" ? "p.emitter.age" : `p.emitter.randoms[${Number(node.field.at(-1)) - 1}]`;
     case "variable":
       return binding ? binding(node.name, node.fallback ? emit(node.fallback) : undefined) : `p.variable(${JSON.stringify(node.name)},${node.fallback ? emit(node.fallback) : "0d"})`;
     case "group":

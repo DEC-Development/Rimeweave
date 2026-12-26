@@ -23,14 +23,34 @@ function validateRange(value: LootRange, label: string) {
     throw Error("Invalid loot range: " + label);
 }
 
-function validateConditions(value: LootConditions, context: LootContext, label: string) {
-  if (
-    value.chance !== undefined &&
-    (!Number.isFinite(value.chance) || value.chance < 0 || value.chance > 1)
-  )
+function validateProbability(value: number, label: string) {
+  if (!Number.isFinite(value) || value < 0 || value > 1)
     throw Error("Invalid loot probability: " + label);
+}
+
+function validateConditions(value: LootConditions, context: LootContext, label: string) {
+  if (value.chance !== undefined) validateProbability(value.chance, label);
   if (value.killedByPlayer !== undefined && (value.killedByPlayer !== true || context !== "entity"))
     throw Error("Player kill condition requires entity loot: " + label);
+  if (value.killedByPlayerOrPets !== undefined && (value.killedByPlayerOrPets !== true || context !== "entity"))
+    throw Error("Player or pet kill condition requires entity loot: " + label);
+  if (value.killedByEntity !== undefined && (context !== "entity" || !validItem.test(value.killedByEntity)))
+    throw Error("Entity kill condition requires entity loot and a namespaced entity ID: " + label);
+  if (value.onFire !== undefined && (context !== "entity" || typeof value.onFire !== "boolean"))
+    throw Error("On-fire condition requires entity loot and a boolean value: " + label);
+  if (value.lootingChance !== undefined) {
+    validateProbability(value.lootingChance.chance, label + ".lootingChance.chance");
+    if (!Number.isFinite(value.lootingChance.multiplier) || value.lootingChance.multiplier < 0)
+      throw Error("Invalid loot looting multiplier: " + label);
+  }
+  if (value.difficultyChance !== undefined) {
+    const { default: defaultChance, peaceful, easy, normal, hard } = value.difficultyChance;
+    const chances = [defaultChance, peaceful ?? defaultChance, easy ?? defaultChance, normal ?? defaultChance, hard ?? defaultChance];
+    if (chances.some(chance => !Number.isFinite(chance) || chance < 0))
+      throw Error("Invalid loot difficulty chance: " + label);
+  }
+  if (value.regionalDifficultyChance !== undefined)
+    validateProbability(value.regionalDifficultyChance, label + ".regionalDifficultyChance");
 }
 
 export function validateLootTables(
@@ -63,6 +83,14 @@ export function validateLootTables(
     for (const pool of table.pools) {
       validateRange(pool.rolls ?? 1, table.id);
       validateConditions(pool, context, table.id);
+      if (pool.bedrockConditions) validateConditions(pool.bedrockConditions, context, table.id);
+      if (pool.tiers) {
+        const { initialRange, bonusRolls, bonusChance } = pool.tiers;
+        validateRange(initialRange, table.id + ".tiers.initialRange");
+        validateRange(bonusRolls, table.id + ".tiers.bonusRolls");
+        validateProbability(bonusChance, table.id + ".tiers.bonusChance");
+        if (initialRange < 1) throw Error("Invalid loot initial tier range: " + table.id);
+      }
       if (!Array.isArray(pool.entries) || !pool.entries.length)
         throw Error("Empty loot pool: " + table.id);
       for (const entry of pool.entries) {
@@ -70,6 +98,9 @@ export function validateLootTables(
         const weight = entry.weight ?? 1;
         if (!Number.isInteger(weight) || weight < 1 || weight > 32767)
           throw Error("Invalid loot weight: " + table.id);
+        const quality = entry.quality ?? 0;
+        if (!Number.isInteger(quality) || quality < -2147483648 || quality > 2147483647)
+          throw Error("Invalid loot quality: " + table.id);
         if (Number("item" in entry) + Number("table" in entry) + Number("empty" in entry) !== 1)
           throw Error("Invalid loot entry: " + table.id);
         if ("item" in entry) {
@@ -87,6 +118,52 @@ export function validateLootTables(
           if (entry.enchantLevels) {
             validateRange(entry.enchantLevels.levels, table.id);
             if (typeof entry.enchantLevels.treasure !== "boolean") throw Error("Invalid loot treasure setting: " + table.id);
+          }
+          for (const effect of entry.functions ?? []) {
+            switch (effect.kind) {
+              case "setCount":
+              case "looting":
+                validateRange(effect.count, table.id + "." + effect.kind);
+                break;
+              case "setData":
+                validateRange(effect.data, table.id + "." + effect.kind);
+                break;
+              case "enchantRandomly":
+                break;
+              case "furnaceSmelt":
+                if (effect.conditions) validateConditions(effect.conditions, context, table.id + ".furnaceSmelt");
+                break;
+              case "setLore":
+                if (!Array.isArray(effect.lore) || effect.lore.some((line: unknown) => typeof line !== "string"))
+                  throw Error("Invalid loot lore: " + table.id);
+                break;
+              case "randomAuxValue":
+                if (!Array.isArray(effect.values)) throw Error("Invalid loot aux range: " + table.id);
+                validateRange(effect.values, table.id + ".randomAuxValue");
+                break;
+              case "explorationMap":
+                if (!/^[a-z0-9_]+$/.test(effect.bedrockDestination) || !validItem.test(effect.javaDestination) ||
+                    (effect.javaDecoration !== undefined && !validItem.test(effect.javaDecoration)))
+                  throw Error("Invalid loot exploration map destination or decoration: " + table.id);
+                break;
+              case "enchantRandomGear":
+                validateProbability(effect.chance, table.id + "." + effect.kind);
+                break;
+              case "specificEnchantments": {
+                const ids = new Set<string>();
+                if (!effect.enchantments.length) throw Error("Empty loot enchantments: " + table.id);
+                for (const { id, level } of effect.enchantments) {
+                  if (!validItem.test(id) || ids.has(id)) throw Error("Invalid or duplicate loot enchantment: " + id);
+                  ids.add(id);
+                  validateRange(level, table.id + "." + id);
+                  if ((typeof level === "number" ? level : level[0]) < 1)
+                    throw Error("Invalid loot enchantment level: " + id);
+                }
+                break;
+              }
+              default:
+                throw Error("Unknown loot item function: " + table.id);
+            }
           }
         } else if ("table" in entry) {
           const child = byId.get(entry.table.id);

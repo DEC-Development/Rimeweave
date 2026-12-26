@@ -17,6 +17,7 @@
     "./particles": "./sdk/particles.mts",
     "./block": "./sdk/block.mts",
     "./item": "./sdk/item.mts",
+    "./spawning": "./sdk/spawning.mts",
     "./worldgen": "./sdk/worldgen.mts",
     "./creative": "./sdk/creative.mts",
     "./recipe": "./sdk/recipe.mts",

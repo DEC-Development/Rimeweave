@@ -1,5 +1,4 @@
 import { rotate } from "./worldgen/terrain.mts";
-import type { WorldgenDefinition } from "./worldgen/vanilla.mts";
 
 /** Static world declarations. All coordinates in templates are inclusive, relative to the bottom centre. */
 export type BlockId = `${string}:${string}`;
@@ -223,22 +222,31 @@ export function defineDimension(
   };
 }
 export { createGenerator, type Column, type Placement, type Write } from "./worldgen/terrain.mts";
+export { defineFeature, defineOre, defineStructures } from "./worldgen/vanilla.mts";
 export type {
-  BiomeFilter, CavePlant, OreFeature, Processor, Rule,
+  BiomeFilter, BlockFeature, UndergroundFeature, OreFeature, Processor, Rule, StructureChoice, StructureDefinitions,
   StructureFeature, StructureSet, StructureStart, SurfaceFeature, TemplatePool, WorldgenDefinition,
 } from "./worldgen/vanilla.mts";
 
-export function defineWorldgen(definition: WorldgenDefinition): WorldgenDefinition {
-  const pools = new Set(definition.templatePools.map(pool => pool.id));
-  const processors = new Set(definition.structureProcessors.map(processor => processor.id));
-  for (const start of definition.structureStarts) {
-    if (!pools.has(start.pool.id)) throw Error("Unregistered template pool: " + start.pool.id);
-  }
-  for (const pool of definition.templatePools) {
-    if (pool.fallback && !pools.has(pool.fallback.id)) throw Error("Unregistered fallback: " + pool.fallback.id);
-    for (const part of pool.elements) {
-      if (part.processor && !processors.has(part.processor.id)) throw Error("Unregistered processor: " + part.processor.id);
-    }
-  }
-  return definition;
+interface FogRange {
+  readonly color: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface Fog {
+  readonly id: string;
+  readonly air: FogRange;
+  readonly weather?: FogRange;
+  readonly water?: FogRange & { readonly transition?: {
+    readonly initialDistance: number;
+    readonly initialFraction: number;
+    readonly halfwaySeconds: number;
+    readonly halfwayFraction: number;
+    readonly durationSeconds: number;
+  } };
+}
+
+export function defineFog(fog: Fog): Fog {
+  return fog;
 }

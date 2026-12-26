@@ -133,7 +133,11 @@ export const ai = {
   float: optional("float"),
   panic: optional("panic"),
   avoid: required("avoid"),
-  tempt: required("tempt"),
+  tempt(priority: number, options: Omit<Options<"tempt">, "items"> & {
+    items: readonly (Goal<"tempt">["items"][number] | import("./resource.mts").ItemRef)[];
+  }) {
+    return { ...options, kind: "tempt" as const, priority };
+  },
   breed: optional("breed"),
   followParent: optional("followParent"),
   wander: optional("wander"),

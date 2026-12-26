@@ -76,6 +76,9 @@ export function compileParticleExpression(
       const name = path.join(".");
       if (name === "particle.age") return { kind: "particle", field: "age" };
       if (name === "particle.lifetime") return { kind: "particle", field: "lifetime" };
+      if (name === "emitter.age") return { kind: "emitter", field: "age" };
+      if (/^emitter\.random\.[0-3]$/.test(name))
+        return { kind: "emitter", field: `random${(Number(path[2]) + 1) as 1 | 2 | 3 | 4}` };
       if (name === "frameAlpha") return { kind: "particle", field: "frame" };
       if (/^particle\.random\.[0-3]$/.test(name))
         return { kind: "particle", field: `random${(Number(path[2]) + 1) as 1 | 2 | 3 | 4}` };
@@ -155,7 +158,7 @@ export function compileParticleExpression(
       if (name === "random" && args.length === 0)
         return { kind: "call", name, args: [number(0), number(1)] };
       if (
-        ["abs", "sqrt", "floor", "ceil", "round", "sin", "cos", "pow", "min", "max"].includes(
+        ["abs", "sqrt", "floor", "ceil", "round", "sin", "cos", "exp", "pow", "min", "max"].includes(
           name,
         ) &&
         functions[name] === args.length

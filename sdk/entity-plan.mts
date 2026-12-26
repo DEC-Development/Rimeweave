@@ -4,6 +4,12 @@ import type { BehaviorAnimationPose, EntityClientDefinition } from "./entity-vis
 
 /** Native output shared by all backends and the runtime event bridge. */
 export interface EntityPlan extends EntityProperties {
+  spawn?: {
+    category: "monster" | "creature" | "water_creature" | "ambient";
+    groups: readonly { tag: string; weight: number; min: number; max: number; light?: readonly [number, number]; height?: readonly [number, number]; medium?: "land" | "water" | "lava";
+      chance?: number; distance?: readonly [number,number]; exposure?: "surface" | "underground";
+      density?: {surface?: number; underground?: number}; peaceful?: boolean; excludedFloor?: readonly string[] }[];
+  };
   onMeleeHit?(entity: Entity): void;
   stateMachine?: EntityStateMachine;
   parallelActions?: Record<string, ParallelActionPlan>;

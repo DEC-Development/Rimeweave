@@ -21,6 +21,10 @@ export interface ParticleExpressionContext<V extends ParticleVariables> {
     readonly lifetime: number;
     readonly random: readonly [number, number, number, number];
   };
+  readonly emitter: {
+    readonly age: number;
+    readonly random: readonly [number, number, number, number];
+  };
   readonly frameAlpha: number;
 }
 
@@ -53,7 +57,7 @@ export interface ParticleDefinition<V extends ParticleVariables> {
   /** Optional conservative cost for effects whose expressions cannot be bounded statically. */
   readonly estimate?: import("./particle-manager.mts").ParticleEstimate;
   readonly texture: `textures/${string}`;
-  readonly material?: "particles_alpha" | "particles_blend" | "particles_opaque";
+  readonly material?: "cutout" | "translucent" | "additive" | "particles_alpha" | "particles_blend" | "particles_opaque";
   readonly emitter: {
     readonly rate:
       | { kind: "instant"; count: ParticleExpression<V> }
@@ -63,8 +67,16 @@ export interface ParticleDefinition<V extends ParticleVariables> {
   };
   readonly particle: {
     readonly lifetime: ParticleExpression<V>;
-    readonly speed?: ParticleExpression<V>;
-    readonly motion?: { acceleration?: Vector3<V>; drag?: ParticleExpression<V> };
+    /** Scalar speed along the emission direction, or the full initial velocity in blocks per second. */
+    readonly speed?: ParticleExpression<V> | Vector3<V>;
+    /** Initial angle in degrees and angular velocity in degrees per second. */
+    readonly spin?: { angle?: ParticleExpression<V>; speed?: ParticleExpression<V> };
+    readonly motion?: {
+      acceleration?: Vector3<V>;
+      drag?: ParticleExpression<V>;
+      angularAcceleration?: ParticleExpression<V>;
+      angularDrag?: ParticleExpression<V>;
+    };
     readonly collision?: {
       enabled?: ParticleExpression<V>;
       radius?: ParticleExpression<V>;
@@ -74,7 +86,7 @@ export interface ParticleDefinition<V extends ParticleVariables> {
     };
     readonly appearance: {
       readonly size: Vector2<V>;
-      readonly facing?: "lookat_xyz" | "lookat_y" | "rotate_xyz" | "rotate_y";
+      readonly facing?: "lookat_xyz" | "lookat_y" | "rotate_xyz" | "rotate_y" | "direction_z";
       readonly lit?: boolean;
       readonly color?:
         | Color<V>

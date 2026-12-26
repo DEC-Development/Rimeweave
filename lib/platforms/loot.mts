@@ -1,6 +1,7 @@
 import type {
   LootConditions,
   LootContext,
+  LootItemFunction,
   LootRange,
   LootTableDefinition,
 } from "../../sdk/loot.mts";
@@ -18,7 +19,7 @@ export function lootResources(
   entities: EntityPlan[],
   files: Files,
 ) {
-  const java = target === "fabric" || target === "neoforge" || target==="forge";
+  const java = target === "fabric" || target === "neoforge" || target === "forge";
   const prefix = java
     ? `data/${c.id}/loot_table/`
     : target === "bedrock"
@@ -29,42 +30,142 @@ export function lootResources(
     typeof value === "number"
       ? value
       : { ...(java ? { type: "minecraft:uniform" } : {}), min: value[0], max: value[1] };
-  function conditions(value: LootConditions) {
-    return [
-      ...(value.chance === undefined
-        ? []
-        : [{ condition: type("random_chance"), chance: value.chance }]),
-      ...(value.killedByPlayer ? [{ condition: type("killed_by_player") }] : []),
-    ];
-  }
+  const setCount = (count: LootRange) => ({ function: type("set_count"), count: range(count) });
+
   function write(path: string, table: LootTableDefinition, context: LootContext) {
+    function unsupported(field: string): never {
+      throw Error(`Loot table ${table.id}: ${field} has no native equivalent on ${target}`);
+    }
+
+    function conditions(value: LootConditions) {
+      const result: object[] = [];
+      if (value.chance !== undefined)
+        result.push({ condition: type("random_chance"), chance: value.chance });
+      if (value.killedByPlayer) result.push({ condition: type("killed_by_player") });
+      if (value.killedByEntity) {
+        result.push(java
+          ? { condition: "minecraft:entity_properties", entity: "attacker", predicate: { type: value.killedByEntity } }
+          : { condition: "killed_by_entity", entity_type: value.killedByEntity });
+      }
+      if (value.killedByPlayerOrPets) {
+        if (java) unsupported("killedByPlayerOrPets");
+        result.push({ condition: "killed_by_player_or_pets" });
+      }
+      if (value.onFire !== undefined) {
+        result.push(java
+          ? { condition: "minecraft:entity_properties", entity: "this", predicate: { flags: { is_on_fire: value.onFire } } }
+          : { condition: "entity_properties", entity: "this", properties: { on_fire: value.onFire } });
+      }
+      if (value.lootingChance) {
+        const { chance, multiplier } = value.lootingChance;
+        result.push(java
+          ? {
+              condition: "minecraft:random_chance_with_enchanted_bonus",
+              enchantment: "minecraft:looting",
+              unenchanted_chance: chance,
+              enchanted_chance: {
+                type: "minecraft:linear",
+                base: chance + multiplier,
+                per_level_above_first: multiplier,
+              },
+            }
+          : { condition: "random_chance_with_looting", chance, looting_multiplier: multiplier });
+      }
+      if (value.difficultyChance) {
+        if (java) unsupported("difficultyChance");
+        const { default: defaultChance, peaceful, easy, normal, hard } = value.difficultyChance;
+        result.push({ condition: "random_difficulty_chance", default_chance: defaultChance, peaceful, easy, normal, hard });
+      }
+      if (value.regionalDifficultyChance !== undefined) {
+        if (java) unsupported("regionalDifficultyChance");
+        result.push({ condition: "random_regional_difficulty_chance", max_chance: value.regionalDifficultyChance });
+      }
+      return result;
+    }
+
+    function itemFunction(effect: LootItemFunction) {
+      switch (effect.kind) {
+        case "setCount":
+          return setCount(effect.count);
+        case "looting":
+          return java
+            ? { function: "minecraft:enchanted_count_increase", enchantment: "minecraft:looting", count: range(effect.count) }
+            : { function: "looting_enchant", count: range(effect.count) };
+        case "setData":
+          if (java) unsupported(effect.kind);
+          return { function: "set_data", data: effect.data };
+        case "enchantRandomly":
+          return java
+            ? { function: "minecraft:enchant_randomly", options: "#minecraft:on_random_loot" }
+            : { function: "enchant_randomly" };
+        case "furnaceSmelt":
+          return { function: type("furnace_smelt"), ...(effect.conditions ? { conditions: conditions(effect.conditions) } : {}) };
+        case "setLore":
+          return { function: type("set_lore"), lore: effect.lore, ...(java ? { mode: "replace_all" } : {}) };
+        case "randomAuxValue":
+          return java ? undefined : { function: "random_aux_value", values: range(effect.values) };
+        case "explorationMap":
+          return java
+            ? { function: "minecraft:exploration_map", destination: effect.javaDestination, decoration: effect.javaDecoration }
+            : { function: "exploration_map", destination: effect.bedrockDestination };
+        case "enchantRandomGear":
+          if (java) unsupported(effect.kind);
+          return { function: "enchant_random_gear", chance: effect.chance };
+        case "specificEnchantments":
+          return java
+            ? {
+                function: "minecraft:set_enchantments",
+                enchantments: Object.fromEntries(effect.enchantments.map(({ id, level }) => [id, range(level)])),
+              }
+            : {
+                function: "specific_enchants",
+                enchants: effect.enchantments.map(({ id, level }) => ({ id: id.replace(/^minecraft:/, ""), level })),
+              };
+      }
+    }
+
     const pools = table.pools.map((pool) => ({
-      rolls: range(pool.rolls ?? 1),
-      conditions: conditions(pool),
+      ...(!java && pool.tiers ? {
+        tiers: {
+          initial_range: pool.tiers.initialRange,
+          bonus_rolls: pool.tiers.bonusRolls,
+          bonus_chance: pool.tiers.bonusChance,
+        },
+      } : { rolls: range(pool.rolls ?? 1) }),
+      conditions: [...conditions(pool), ...(!java && pool.bedrockConditions ? conditions(pool.bedrockConditions) : [])],
       entries: pool.entries.map((entry) => {
         const functions = "item" in entry ? [
-          ...(entry.count !== undefined ? [{ function: type("set_count"), count: range(entry.count) }] : []),
-          ...(!java && entry.damageFraction !== undefined ? [{ function: "set_damage", damage: range(entry.damageFraction) }] : []),
-          ...(!java && entry.enchantLevels ? [{ function: "enchant_with_levels", levels: range(entry.enchantLevels.levels), treasure: entry.enchantLevels.treasure }] : []),
+          ...(entry.count !== undefined ? [setCount(entry.count)] : []),
+          ...(entry.damageFraction !== undefined ? [{ function: type("set_damage"), damage: range(entry.damageFraction) }] : []),
+          ...(entry.enchantLevels ? [{
+            function: type("enchant_with_levels"),
+            levels: range(entry.enchantLevels.levels),
+            ...(java
+              ? { options: entry.enchantLevels.treasure ? "#minecraft:on_random_loot" : "#minecraft:in_enchanting_table" }
+              : { treasure: entry.enchantLevels.treasure }),
+          }] : []),
+          ...(entry.functions ?? []).map(itemFunction).filter(effect => effect !== undefined),
         ] : [];
         return {
-        ...("item" in entry
-          ? {
-              type: type("item"),
-              name: typeof entry.item === "string" ? entry.item : c.id + ":" + entry.item.id,
-              ...(functions.length ? { functions } : {}),
-            }
-          : "table" in entry
+          ...("item" in entry
             ? {
-                type: type("loot_table"),
-                ...(java
-                  ? { value: `${c.id}:rimeweave/${entry.table.id}` }
-                  : { name: `loot_tables/rimeweave/${entry.table.id}.json` }),
+                type: type("item"),
+                name: typeof entry.item === "string" ? entry.item : c.id + ":" + entry.item.id,
+                ...(functions.length ? { functions } : {}),
               }
-            : { type: type("empty") }),
-        weight: entry.weight ?? 1,
-        conditions: conditions(entry),
-      }; }),
+            : "table" in entry
+              ? {
+                  type: type("loot_table"),
+                  ...(java
+                    ? { value: `${c.id}:rimeweave/${entry.table.id}` }
+                    : { name: `loot_tables/rimeweave/${entry.table.id}.json` }),
+                }
+              : { type: type("empty") }),
+          weight: entry.weight ?? 1,
+          quality: entry.quality,
+          conditions: conditions(entry),
+        };
+      }),
     }));
     if (Object.hasOwn(files, prefix + path + ".json"))
       throw Error("Duplicate loot resource: " + path);

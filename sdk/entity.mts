@@ -65,13 +65,6 @@ export interface EntityProperties {
   /** Transform instead of taking damage. Delay is measured in game ticks. */
   transform?: { on: "hurt" | "fatalDamage"; into: string; delayTicks?: number };
   fuse?: { ticks: number; explosion: import("./item.mts").ExplosionProfile };
-  /** Natural spawn groups in Java biome tags. */
-  spawn?: {
-    category: "monster" | "creature" | "water_creature" | "ambient";
-    groups: readonly { tag: string; weight: number; min: number; max: number; light?: readonly [number, number]; height?: readonly [number, number]; medium?: "land" | "water" | "lava";
-      chance?: number; distance?: readonly [number,number]; exposure?: "surface" | "underground";
-      density?: {surface?: number; underground?: number}; peaceful?: boolean; excludedFloor?: readonly string[] }[];
-  };
   /** Roll native attributes when constructing a mob. Saved attributes survive reloads. */
   spawnRanges?: Partial<Record<"health" | "movement" | "attackDamage", readonly [number, number]>>;
 }

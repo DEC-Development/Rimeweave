@@ -152,7 +152,12 @@ export function defineBlock<
   definition: Omit<BlockProperties, "states" | "variants" | "support"> & {
     readonly id: Id;
     /** The special value "self" allows this block to support another of its own kind. */
-    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks"> & { blocks?: readonly (string | BlockRef)[] };
+    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks" | "upper"> & {
+      blocks?: readonly (string | BlockRef)[];
+      upper?: Omit<NonNullable<NonNullable<BlockProperties["support"]>["upper"]>, "block"> & {
+        block: string | BlockRef;
+      };
+    };
     readonly states?: S;
     readonly variants?: readonly BlockVariant<NoInfer<S>>[];
   } & BlockScript<D>,

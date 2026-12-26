@@ -22,11 +22,13 @@ public final class ParticleClient {
     public static final class Context {
         final RandomSource rng;
         final Map<String,Double> variables;
+        final Context emitter;
         final double[] randoms = new double[4];
         double age, lifetime, frame;
-        Context(RandomSource rng, Map<String,Double> variables) {
+        Context(RandomSource rng, Map<String,Double> variables, Context emitter) {
             this.rng = rng;
             this.variables = variables;
+            this.emitter = emitter == null ? this : emitter;
             for (int i = 0; i < randoms.length; i++) randoms[i] = rng.nextDouble();
         }
         double random(double min, double max) { return min + rng.nextDouble() * (max - min); }
@@ -37,8 +39,9 @@ public final class ParticleClient {
     public record Tint(Expr[] color, Expr interpolant, double[] stops, Expr[][] colors) {}
     public record Plan(boolean steady, Expr count, Expr rate, Expr limit, Expr duration,
                        String shape, Expr[] dimensions, Expr[] offset, boolean surface,
-                       String direction, Expr[] directionVector, Expr life, Expr speed,
-                       Expr[] acceleration, Expr drag, Expr[] size, String facing,
+                       String direction, Expr[] directionVector, Expr life, Expr speed, Expr[] initialVelocity,
+                       Expr[] acceleration, Expr drag, Expr angle, Expr spin, Expr angularAcceleration, Expr angularDrag,
+                       Expr[] size, String facing,
                        Expr[] uv, Expr[] uvSize, double width, double height, Flipbook flipbook, Tint tint,
                        boolean blend, boolean lit, boolean collision, Expr collisionEnabled,
                        Expr collisionRadius, Expr collisionDrag, Expr restitution, boolean expireOnContact) {}
@@ -110,7 +113,7 @@ public final class ParticleClient {
             super(level, x, y, z);
             this.plan = plan;
             this.sprites = sprites;
-            this.context = new Context(random, variables);
+            this.context = new Context(random, variables, null);
             this.attachment=attachment;
             this.lifetime = ticks(value(plan.duration, context));
             this.context.lifetime = lifetime / 20.0;
@@ -136,7 +139,7 @@ public final class ParticleClient {
         }
 
         private void emit() {
-            Context particle = new Context(random, context.variables);
+            Context particle = new Context(random, context.variables, context);
             Vec3 extent = vec(plan.dimensions, particle), outward = unit(random), relative = Vec3.ZERO;
             if (plan.shape.equals("sphere")) {
                 double radius = Math.max(0, extent.x) * (plan.surface ? 1 : Math.cbrt(random.nextDouble()));
@@ -167,7 +170,7 @@ public final class ParticleClient {
             Vec3 offset=vec(plan.offset,particle).add(relative);
             Vec3 position=attachment==null?new Vec3(x,y,z).add(offset):attachment.point(offset);
             Vec3 worldDirection=attachment==null?direction:attachment.direction(direction).normalize();
-            Visual visual = new Visual(level, position, worldDirection, plan, particle, sprites,attachment!=null&&attachment.local?attachment:null,offset,direction);
+            Visual visual = new Visual(level, position, worldDirection, plan, particle, sprites, attachment, offset, direction);
             Minecraft.getInstance().particleEngine.add(visual);
             if (plan.steady) live.add(visual);
         }
@@ -179,16 +182,30 @@ public final class ParticleClient {
         private final float[] rgba = new float[4];
         private final Attachment attachment;
         private Vec3 localPosition,localPrevious,localVelocity;
+        private final Vec3 initialDirection;
+        private double angle, previousAngle, angularVelocity;
 
         Visual(ClientLevel level, Vec3 position, Vec3 direction, Plan plan, Context context, SpriteSet sprites,Attachment attachment,Vec3 localOffset,Vec3 localDirection) {
             super(level, position.x, position.y, position.z);
             this.plan = plan;
             this.context = context;
-            this.attachment=attachment;
+            this.attachment = attachment != null && attachment.local ? attachment : null;
             context.lifetime = Math.max(0.05, value(plan.life, context));
             this.lifetime = ticks(context.lifetime);
-            Vec3 velocity = direction.scale(value(plan.speed, context) / 20);
-            if(attachment!=null){localPosition=localPrevious=localOffset;localVelocity=localDirection.scale(value(plan.speed,context)/20);}
+            double speed = plan.speed == null ? 0 : value(plan.speed, context) / 20;
+            Vec3 localSpeed = plan.initialVelocity == null
+                    ? localDirection.scale(speed)
+                    : vec(plan.initialVelocity, context).scale(1.0 / 20);
+            Vec3 velocity = plan.initialVelocity == null
+                    ? direction.scale(speed)
+                    : attachment == null ? localSpeed : attachment.direction(localSpeed);
+            initialDirection = direction;
+            angle = previousAngle = value(plan.angle, context);
+            angularVelocity = value(plan.spin, context);
+            if (this.attachment != null) {
+                localPosition = localPrevious = localOffset;
+                localVelocity = localSpeed;
+            }
             setParticleSpeed(velocity.x, velocity.y, velocity.z);
             setSprite(sprites.get(0, 1));
             float radius = (float)Math.max(0.001, value(plan.collisionRadius, context));
@@ -211,6 +228,10 @@ public final class ParticleClient {
             if (age++ >= lifetime) { remove(); return; }
             context.age = age / 20.0;
             context.frame = 0;
+            previousAngle = angle;
+            angularVelocity = (angularVelocity + value(plan.angularAcceleration, context) / 20)
+                    * Math.max(0, 1 - value(plan.angularDrag, context) / 20);
+            angle += angularVelocity / 20;
             Vec3 acceleration = vec(plan.acceleration, context).scale(1.0 / 400);
             double drag = Math.max(0, 1 - value(plan.drag, context) / 20);
             if(attachment!=null){
@@ -257,6 +278,15 @@ public final class ParticleClient {
             float v1 = v0 + (float)(value(plan.uvSize[1], context) / plan.height);
             Quaternionf rotation = new Quaternionf(camera.rotation());
             if (plan.facing.endsWith("_y")) rotation.rotationY((float)Math.toRadians(-camera.getYRot()));
+            if (plan.facing.equals("direction_z")) {
+                Vec3 direction = attachment == null ? new Vec3(xd, yd, zd) : attachment.direction(localVelocity);
+                if (direction.lengthSqr() < 1e-12) direction = initialDirection;
+                if (direction.lengthSqr() >= 1e-12) {
+                    Vec3 normal = direction.normalize();
+                    rotation.rotationTo(0, 0, 1, (float)normal.x, (float)normal.y, (float)normal.z);
+                }
+            }
+            rotation.rotateZ((float)Math.toRadians(previousAngle + (angle - previousAngle) * partialTick));
             Vec3 eye = camera.getPosition();
             Vec3 rendered=attachment==null?new Vec3(xo+(x-xo)*partialTick,yo+(y-yo)*partialTick,zo+(z-zo)*partialTick):attachment.point(localPrevious.lerp(localPosition,partialTick));
             float px=(float)(rendered.x-eye.x),py=(float)(rendered.y-eye.y),pz=(float)(rendered.z-eye.z);

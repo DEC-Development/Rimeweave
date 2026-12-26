@@ -58,6 +58,22 @@ function playerOperation(player,op,a){
     case "player.levels.add":player.addLevels(a.amount);return;
     case "player.animation.play":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player."+a.name,{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:a.repeat==="once"?"query.all_animations_finished":"0.0"});return;
     case "player.animation.stop":player.playAnimation("animation."+"__RIMEWEAVE_MOD_ID__"+".player.stop",{controller:"controller.animation."+"__RIMEWEAVE_MOD_ID__"+".player",stopExpression:"query.all_animations_finished"});return;
+    case "player.fog.set":{
+      const layer="__RIMEWEAVE_MOD_ID__"+".rimeweave.fog."+a.layer;
+      // The command fog stack survives world reloads, so save its active entry with the player.
+      const previous=player.getDynamicProperty(layer);
+      if(previous===a.fogId)return;
+      if(previous!==undefined){
+        player.runCommand('fog @s remove "'+layer+'"');
+        player.setDynamicProperty(layer);
+      }
+      if(a.fogId!==undefined){
+        const result=player.runCommand('fog @s push "'+a.fogId+'" "'+layer+'"');
+        if(!result.successCount)throw Error('Cannot push fog: '+a.fogId);
+        player.setDynamicProperty(layer,a.fogId);
+      }
+      return;
+    }
     case "player.actionBar":player.onScreenDisplay.setActionBar(a.text);return;
     case "player.title":player.onScreenDisplay.setTitle(a.text,{subtitle:a.subtitle,fadeInDuration:a.fadeInTicks,stayDuration:a.stayTicks,fadeOutDuration:a.fadeOutTicks});return;
     case "player.cooldown.reduce":{
@@ -261,6 +277,6 @@ const gameAccess=createGameAccess(gameOperation,info=>{
     get state(){const state=nativeEntity(initial).getProperty(namespace+':state');return typeof state==='number'?entityStates.get(info.typeId)?.get(state):state;},
     triggerEvent(event){nativeEntity(initial).triggerEvent(event.includes(':')?event:namespace+':'+event);}
   };
-}, "__RIMEWEAVE_MOD_ID__");`; }
+}, "__RIMEWEAVE_MOD_ID__", true);`; }
 
 export const bedrockGameSource = gameSource();

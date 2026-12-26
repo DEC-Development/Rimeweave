@@ -36,7 +36,10 @@ type Decision<Name extends string> = (
 
 /** A reusable native action. Its clock advances independently of rendering. */
 type Ranged = Extract<EntityBehavior, { kind: "rangedAttack" }>;
-type Goal = Exclude<EntityBehavior, Ranged> | (Omit<Ranged, "projectile"> & { projectile: Ranged["projectile"] | EntityRef });
+type Tempt = Extract<EntityBehavior, { kind: "tempt" }>;
+type Goal = Exclude<EntityBehavior, Ranged | Tempt>
+  | (Omit<Ranged, "projectile"> & { projectile: Ranged["projectile"] | EntityRef })
+  | ReturnType<typeof import("./entity-ai.mts").ai.tempt>;
 type Properties = Omit<EntityProperties, "transform" | "behaviors"> & {
   behaviors?: Goal[];
   transform?: Omit<NonNullable<EntityProperties["transform"]>, "into"> & { into: string | EntityRef };
@@ -136,9 +139,13 @@ function locomotion({ idle, walk, blendTicks }: Locomotion): AnimationController
 /** The same lowering runs during static discovery and registration in the game. */
 export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, namespace = "preview"): EntityPlan {
   function goals(list?: Goal[]): EntityBehavior[] | undefined {
-    return list?.map(goal => goal.kind === "rangedAttack"
-      ? { ...goal, projectile: typeof goal.projectile === "string" ? goal.projectile : `${namespace}:${goal.projectile.id}` as const }
-      : goal);
+    return list?.map(goal => {
+      if (goal.kind === "rangedAttack")
+        return { ...goal, projectile: typeof goal.projectile === "string" ? goal.projectile : `${namespace}:${goal.projectile.id}` as const };
+      if (goal.kind === "tempt")
+        return { ...goal, items: goal.items.map(item => typeof item === "string" ? item : `${namespace}:${item.id}` as const) };
+      return goal;
+    });
   }
   function properties({ behaviors, transform, ...rest }: Properties): EntityProperties {
     return { ...rest, ...(behaviors && { behaviors: goals(behaviors) }),

@@ -6,12 +6,18 @@ import { neteaseContainerRuntime } from "./storage.mts";
 import { neteaseHud } from "./hud.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-export function scripts(c: Config, timers: { interval: number; fn: string }[], huds:HudDefinition[]=[],content:ContentDefinitions={blocks:[],items:[]}): Files {
+export function scripts(
+  c: Config,
+  timers: readonly { interval: number; fn: string }[],
+  itemUses: readonly { item: string; fn: string }[],
+  huds: HudDefinition[],
+  content: ContentDefinitions,
+): Files {
   const ranged=neteaseRangedRuntime(c,content);
   const rangedClient=neteaseRangedClient(c,content);
   const status=neteaseStatusRuntime(c,content);
   const containers=neteaseContainerRuntime(c,content);
-  const byItem = Object.fromEntries((content.itemUses ?? []).map(({item,fn}) => [item, "/function " + c.id + "/" + fn]));
+  const byItem = Object.fromEntries(itemUses.map(({item,fn}) => [item, "/function " + c.id + "/" + fn]));
   const screenIds = content.screens?.map(plan => plan.id) ?? [];
   const pkg = "rimeweave_" + c.id;
   const clients = [
@@ -50,7 +56,7 @@ ${status?"from .status import StatusController":""}
 ${containers?"from .containers import ContainerController":""}
 
 TIMERS = ${JSON.stringify(timers.map((t) => [t.interval, "/function " + t.fn]))}
-
+${itemUses.length ? `USE_ON_BLOCK = ${JSON.stringify(byItem)}\n` : ""}
 class Rules(api.GetServerSystemCls()):
     def __init__(self, namespace, systemName):
         super(Rules, self).__init__(namespace, systemName)
@@ -61,13 +67,16 @@ ${status?"        self.status = StatusController(self)":""}
 ${containers?"        self.containers = ContainerController(self)":""}
 ${huds.length?"        self.hud = HudController()":""}
         self.command = api.GetEngineCompFactory().CreateCommand(api.GetLevelId())
-${content.itemUses?.length ? `        self.ListenForEvent(api.GetEngineNamespace(),api.GetEngineSystemName(),"ServerItemUseOnEvent",self,self.use_on_block)
+${itemUses.length ? `        self.ListenForEvent(api.GetEngineNamespace(),api.GetEngineSystemName(),"ServerItemUseOnEvent",self,self.use_on_block)
 
     def use_on_block(self, event):
+        player = event.get("entityId")
+        if not player or event.get("ret"):
+            return
         item = event.get("itemDict") or {}
-        command = ${JSON.stringify(byItem)}.get(item.get("newItemName") or item.get("itemName"))
-        if command and not event.get("ret"):
-            self.command.SetCommand(command,event["entityId"])
+        command = USE_ON_BLOCK.get(item.get("newItemName") or item.get("itemName"))
+        if command:
+            self.command.SetCommand(command, player)
 ` : ""}
 
     def Update(self):

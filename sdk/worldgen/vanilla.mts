@@ -5,7 +5,6 @@ export interface SurfaceFeature {
   readonly id: string;
   readonly block: BlockType;
   readonly biomes: BiomeFilter;
-  readonly avoidWater?: boolean;
   readonly atOriginHeight?: boolean;
   readonly enforceSurvival?: boolean;
   readonly scatter?: { readonly attempts: number; readonly chance: number; readonly horizontalRange: readonly [number, number] };
@@ -33,14 +32,13 @@ export interface StructureFeature {
   readonly grounded: boolean;
 }
 
-/** 地下花卉：仅在地面生长，群系与垂直范围各自指定。 */
-export interface CavePlant {
+/** 地下地物：仅在地面生长，群系与垂直范围各自指定。 */
+export interface UndergroundFeature {
   readonly block: BlockRef;
   readonly biomes: BiomeFilter;
   readonly attempts: number;
   readonly height: readonly [number, number];
   readonly ground: readonly BlockType[];
-  readonly avoidWater?: boolean;
 }
 
 /** 每个内层数组是同一个有序处理器；不同处理器顺序应用。 */
@@ -55,6 +53,7 @@ export type StructureSet = {
 
 /** Predicates can combine biome properties with &&, || and !. */
 export type BiomeFilter = (biome: Readonly<Record<
+  "spawnEndermen" | "deepDark" | "mushroomIsland" | "warpedForest" | "monster" | "animal" | "soulSandValley" |
   "lushCaves" | "netherWastes" | "overworld" | "ocean" | "frozen" | "plains" | "river" | "lakes" | "mountain" | "hills" | "basaltDeltas" | "beach" | "mesa" | "taiga" | "forest" | "hill" | "extremeHills" | "crimsonForest" | "jungle" | "end" | "cold" | "ice" | "darkOak" | "mangroveSwamp" | "warm" | "soulsandValley" | "nether" | "savanna" | "flowerForest" | "desert" | "swamp" | "cherryGrove", boolean>>) => boolean;
 
 export interface StructureStart {
@@ -76,14 +75,33 @@ export type PoolElement = {
 };
 export interface TemplatePool { readonly id: string; readonly fallback?: TemplatePool; readonly elements: readonly PoolElement[] }
 
-interface StructureChoice {
+export interface StructureChoice {
   readonly id: string;
   readonly features: readonly StructureFeature[];
 }
 
-export interface WorldgenDefinition {
+export type BlockFeature = SurfaceFeature | UndergroundFeature;
+
+export function defineOre(ore: OreFeature): OreFeature {
+  return ore;
+}
+
+export function defineFeature<const T extends BlockFeature>(feature: T): T {
+  return feature;
+}
+
+/** Group related structure declarations without requiring unused categories. */
+export function defineStructures<const T extends Partial<StructureDefinitions>>(structures: T): T {
+  return structures;
+}
+
+export interface WorldgenDefinition extends StructureDefinitions {
   readonly surfaceFeatures: readonly SurfaceFeature[];
   readonly oreFeatures: readonly OreFeature[];
+  readonly undergroundFeatures: readonly UndergroundFeature[];
+}
+
+export interface StructureDefinitions {
   readonly structureFeatures: readonly StructureFeature[];
   readonly structureChoices: readonly StructureChoice[];
   readonly structureRules: readonly (
@@ -91,7 +109,6 @@ export interface WorldgenDefinition {
     | { readonly id: string; readonly target: StructureFeature | StructureChoice; readonly chance: number; readonly kind: "fixed"; readonly biomes: BiomeFilter; readonly height: readonly [number, number] }
     | { readonly id: string; readonly target: StructureFeature | StructureChoice; readonly chance: number; readonly kind: "underground"; readonly biomes: BiomeFilter; readonly height: readonly [number, number]; readonly ceilingOffset: number }
   )[];
-  readonly cavePlants: readonly CavePlant[];
   readonly structureProcessors: readonly Processor[];
   readonly structureSets: readonly StructureSet[];
   readonly templatePools: readonly TemplatePool[];

@@ -31,8 +31,8 @@ import {
 } from "../java/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
-export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false): Files {
-  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return {};
+export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false, worldgen?: string): Files {
+  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return {};
   const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,!!content.rendering):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
@@ -69,6 +69,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        worldgen,
         views,
         blockData:javaBlockDataSource(c.id),
         gameEvents,
@@ -138,6 +139,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       for(const [name,source] of Object.entries(rules.sources))writeFileSync(join(bridge,name+".java"),source);
       writeFileSync(join(dir,"src","main","resources",rules.name),JSON.stringify(rules.config));
     }
+    if (worldgen) writeFileSync(join(bridge, "ContentWorldgen.java"), worldgen);
     if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
     writeFileSync(join(bridge,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
@@ -202,7 +204,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     }
     writeFileSync(
       join(main, "EntityInit.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${hudSources ? `rimeweave.mod_${c.id}.HudPackets.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionPackets.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerMenus.register();`:""}${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ModInitializer;import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;import net.minecraft.core.Registry;import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.entity.*;\npublic class EntityInit implements ModInitializer { ${registrations.join("\n")} public void onInitialize(){${hudSources ? `rimeweave.mod_${c.id}.HudPackets.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionPackets.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerMenus.register();`:""}${contentSources ? `rimeweave.mod_${c.id}.ContentInit.register();` : ""}${worldgen ? `rimeweave.mod_${c.id}.ContentWorldgen.register();` : ""}${particles.length ? `rimeweave.mod_${c.id}.ParticleEffects.register();` : ""}${attributes.join("\n")}} }\n`,
     );
     writeFileSync(
       join(client, "EntityClient.java"),
@@ -286,9 +288,10 @@ export function applyFabricEntities(
   particles: ParticleAsset[] = [],
   content: ContentDefinitions = emptyContent,
   hud=false,
+  worldgen?: string,
 ): void {
-  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud) return;
-  const artifacts = generated ?? fabricEntities(c, entities, particles,content,hud);
+  if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return;
+  const artifacts = generated ?? fabricEntities(c, entities, particles,content,hud,worldgen);
   for (const [path, bytes] of Object.entries(artifacts)) {
     if (Object.keys(files).some((key) => key.toLowerCase() === path.toLowerCase()))
       throw Error("Duplicate generated class: " + path);

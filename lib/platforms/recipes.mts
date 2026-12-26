@@ -48,7 +48,15 @@ export function recipeResources(
           : {
               tags: [r.station ? stationTag(c.id, r.station) : "crafting_table"],
               ...(r.kind === "shaped" && target === "bedrock" ? { assume_symmetry: true } : {}),
-              result,
+              result: r.byproducts?.length
+                ? [
+                    result,
+                    ...r.byproducts.map((output) => ({
+                      item: item(output.item),
+                      count: output.count ?? 1,
+                    })),
+                  ]
+                : result,
               unlock: { context: "AlwaysUnlocked" },
             }),
       };
@@ -83,7 +91,7 @@ export function recipeResources(
       name = java ? "stonecutting" : "recipe_shapeless";
       data = java
         ? { ingredient: ingredient(r.ingredient), result: javaResult }
-        : { tags: ["stonecutter"], ingredients: [ingredient(r.ingredient)], result };
+        : { tags: ["stonecutter"], ingredients: [ingredient(r.ingredient)], result, priority: 0 };
     } else {
       name = java ? (r.kind === "campfire" ? "campfire_cooking" : r.kind) : "recipe_furnace";
       const station = {

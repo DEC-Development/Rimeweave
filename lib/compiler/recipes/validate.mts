@@ -1,6 +1,6 @@
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../content.mts";
-import type { RecipeDefinition, RecipeIngredient } from "../../../sdk/recipe.mts";
+import type { RecipeDefinition, RecipeIngredient, RecipeResult } from "../../../sdk/recipe.mts";
 import { maxDurability } from "../tools/tool-profile.mts";
 
 export const qualifyItem = (namespace: string, id: string) =>
@@ -35,13 +35,10 @@ export function validateRecipes(c: Config, content: ContentDefinitions) {
     else if (!value || typeof value.tag !== "string" || !idPattern.test(value.tag))
       throw Error("Invalid recipe ingredient");
   }
-  for (const r of content.recipes ?? []) {
-    if (!r || typeof r.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(r.id) || seen.has(r.id))
-      throw Error("Invalid or duplicate recipe id: " + r?.id);
-    seen.add(r.id);
-    if (!r.result) throw Error("Recipe needs result: " + r.id);
-    const output = item(r.result.item),
-      count = r.result.count ?? 1;
+  function resultCount(result: RecipeResult, label: string, id: string) {
+    if (!result) throw Error(`Recipe needs ${label}: ${id}`);
+    const output = item(result.item),
+      count = result.count ?? 1;
     if (
       !Number.isInteger(count) ||
       count < 1 ||
@@ -50,8 +47,18 @@ export function validateRecipes(c: Config, content: ContentDefinitions) {
           ? (output.maxStackSize ?? (maxDurability(output) || output.equipment ? 1 : 64))
           : 64)
     )
-      throw Error("Invalid recipe result count: " + r.id);
+      throw Error(`Invalid recipe ${label} count: ${id}`);
+    return count;
+  }
+  for (const r of content.recipes ?? []) {
+    if (!r || typeof r.id !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(r.id) || seen.has(r.id))
+      throw Error("Invalid or duplicate recipe id: " + r?.id);
+    seen.add(r.id);
+    const count = resultCount(r.result, "result", r.id);
     if (r.kind === "shaped" || r.kind === "shapeless") {
+      if (r.byproducts !== undefined && !Array.isArray(r.byproducts))
+        throw Error("Invalid recipe byproducts: " + r.id);
+      for (const byproduct of r.byproducts ?? []) resultCount(byproduct, "byproduct", r.id);
       if (r.station !== undefined && !blocks.get(r.station)?.craftingTable)
         throw Error("Recipe requires a registered crafting table: " + r.id);
       if (r.kind === "shaped") {

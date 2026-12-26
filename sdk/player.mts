@@ -50,6 +50,8 @@ export interface PlayerAccess {
   readonly experience: PlayerExperience;
   addExperience(points: number): void;
   addLevels(levels: number): void;
+  /** Sets or clears this project's named fog layer on hosts with command fog. */
+  setFog?(layer: string, fog?: import("./worldgen.mts").Fog): void;
   actionBar(text: string): void;
   playAnimation(animation: PlayerAnimation): void;
   stopAnimation(): void;

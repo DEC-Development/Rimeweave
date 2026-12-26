@@ -1,3 +1,5 @@
+import type { SpawnDefinition } from "../../sdk/spawning.mts";
+import { collectWorldgen } from "./vanilla-worldgen.mts";
 import * as vanilla from "../../sdk/vanilla.mts";
 import * as gen from "../../sdk/worldgen.mts";
 import { surface } from "../../sdk/surface.mts";
@@ -37,6 +39,8 @@ import { projectSources } from "./source.mts";
 export interface Declarations {
   dimensions?: gen.WorldDefinition[];
   worldgen?: gen.WorldgenDefinition;
+  fogs?: readonly gen.Fog[];
+  spawning?: readonly SpawnDefinition[];
   creativeSequence?: string[];
   rendering?: boolean;
   huds: HudDefinition[];
@@ -74,10 +78,11 @@ export function mergeLegacyDeclarations<T extends { id: string }>(
   return result;
 }
 
+const spawnModule = "@dec-development/rimeweave/spawning";
 const worldModule="@dec-development/rimeweave/worldgen";
 const factories={stamp:gen.stamp,grove:gen.grove,scatter:gen.scatter,ore:gen.ore,terrain:gen.terrain,biome:gen.biome,landmark:gen.landmark,template:gen.template,box:gen.box,portal:gen.portal};
 type ReferenceKind = "itemRef" | "blockRef" | "entityRef" | "projectileRef";
-type DeclarationKind = ReferenceKind | "defineWorldgen" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
+type DeclarationKind = ReferenceKind | "defineFog" | "defineSpawn" | "defineOre" | "defineFeature" | "defineStructures" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
 const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
@@ -114,7 +119,11 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     ts.ScriptKind.JS,
   );
   let rendering = false;
-  let worldgen: gen.WorldgenDefinition | undefined;
+  const fogs: gen.Fog[] = [];
+  const spawning: SpawnDefinition[] = [];
+  const ores: gen.OreFeature[] = [];
+  const features: gen.BlockFeature[] = [];
+  const structures: Partial<gen.StructureDefinitions>[] = [];
   const dimensions=new Set<gen.WorldDefinition>(), worldImports=new Map<string,string>();
   const creativeImports = new Set<string>();
   const arrangements: ReturnType<typeof creative.arrange>[] = [];
@@ -140,7 +149,8 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   function kind(module: string, name: string): DeclarationKind | undefined {
     if (module === entityModule && (name === "defineEntity" || name === "defineEntities" || name === "definePlayerAnimation"))
       return name;
-    if (module === worldModule && (name === "defineDimension" || name === "defineWorldgen")) return name;
+    if (module === spawnModule && name === "defineSpawn") return name;
+    if (module === worldModule && (name === "defineFog" || name === "defineDimension" || name === "defineOre" || name === "defineFeature" || name === "defineStructures")) return name;
     if (module === particleModule && name === "defineParticle") return name;
     if (module === blockModule && name === "defineBlock") return name;
     if (module === resourceModule && (name === "itemRef" || name === "blockRef" || name === "entityRef" || name === "projectileRef")) return name;
@@ -164,7 +174,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         continue;
       }
       if(module===worldModule&&bindings&&ts.isNamedImports(bindings))for(const b of bindings.elements)worldImports.set(b.name.text,(b.propertyName??b.name).text);
-      if (![worldModule,entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,lootModule,resourceModule,vanillaModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
+      if (![spawnModule,worldModule,entityModule,particleModule,blockModule,itemModule,uiModule,recipeModule,lootModule,resourceModule,vanillaModule,combatModule,...Object.keys(statusModules)].includes(module)) continue;
       if(module===uiModule&&bindings){
         if(ts.isNamespaceImport(bindings))uiNamespaces.add(bindings.name.text);
         else if(ts.isNamedImports(bindings))for(const binding of bindings.elements)uiImports.set(binding.name.text,(binding.propertyName??binding.name).text);
@@ -478,12 +488,26 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
           references.push({ kind: declaration, id });
           return { id };
         }
-        if (declaration === "defineWorldgen") {
-          if (args.length !== 1 || !args[0] || typeof args[0] !== "object" || Array.isArray(args[0]))
-            return unsupported(node);
-          if (worldgen) throw Error("Multiple worldgen declarations");
-          worldgen = gen.defineWorldgen(args[0] as gen.WorldgenDefinition);
-          return worldgen;
+        if (declaration === "defineFog") {
+          const fog = args[0] as gen.Fog;
+          if (args.length !== 1 || !fog?.air || !/^[a-z0-9_]+$/.test(fog.id)) return unsupported(node);
+          if (fogs.some(other => other.id === fog.id)) throw Error("Duplicate fog: " + fog.id);
+          fogs.push(fog);
+          return fog;
+        }
+        if (declaration === "defineSpawn") {
+          const definition = args[0] as SpawnDefinition;
+          if (args.length !== 1 || !definition?.rules?.length) return unsupported(node);
+          spawning.push(definition);
+          return definition;
+        }
+        if (declaration === "defineOre" || declaration === "defineFeature" || declaration === "defineStructures") {
+          const [value] = args;
+          if (args.length !== 1 || !value || typeof value !== "object" || Array.isArray(value)) return unsupported(node);
+          if (declaration === "defineOre") ores.push(value as gen.OreFeature);
+          else if (declaration === "defineFeature") features.push(value as gen.BlockFeature);
+          else structures.push(value as Partial<gen.StructureDefinitions>);
+          return value;
         }
         if(declaration==="defineDimension"){
           const world=gen.defineDimension(...args as Parameters<typeof gen.defineDimension>);
@@ -524,7 +548,15 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
           const qualify = (ref: string | { readonly id: string }) => typeof ref === "string" ? ref : c.id + ":" + ref.id;
           if (kind === "block") {
             const block = args[0] as Parameters<typeof import("../../sdk/block.mts").defineBlock>[0];
-            if (block.support?.blocks) value.support = { ...block.support, blocks: block.support.blocks.map(ref => ref === "self" ? qualify(block) : qualify(ref)) };
+            if (block.support) {
+              const { blocks, upper } = block.support;
+              const supportId = (ref: string | { readonly id: string }) => qualify(ref === "self" ? block : ref);
+              value.support = {
+                ...block.support,
+                blocks: blocks?.map(supportId),
+                upper: upper && { ...upper, block: supportId(upper.block) },
+              };
+            }
           }
           if (kind === "item") {
             const item = args[0] as Parameters<typeof import("../../sdk/item.mts").defineItem>[0];
@@ -533,8 +565,21 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
               rates: item.repair.rates?.map(rate => ({ ...rate, items: rate.items.map(qualify) })),
             };
             if (typeof item.blockPlacer === "object") value.blockPlacer = qualify(item.blockPlacer);
-            if (typeof item.entityPlacer?.entity === "object")
-              value.entityPlacer = { ...item.entityPlacer, entity: qualify(item.entityPlacer.entity) };
+            if (item.entityPlacer) {
+              const { entity, useOn, dispenseOn } = item.entityPlacer;
+              value.entityPlacer = {
+                entity: qualify(entity),
+                useOn: useOn?.map(qualify),
+                dispenseOn: dispenseOn?.map(qualify),
+              };
+            }
+            const overrides = item.tool?.effectiveAgainst;
+            if (Array.isArray(overrides)) {
+              value.tool = {
+                ...item.tool,
+                effectiveAgainst: Object.fromEntries(overrides.map(([block, speed]) => [qualify(block), speed])),
+              };
+            }
             if (typeof item.projectile === "object") value.projectile = item.projectile.id;
           }
           const hooks = scriptHooks(kind, value);
@@ -633,6 +678,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   }
   const creativeSequence: string[] = [];
   visit(source, false);
+  const worldgen = collectWorldgen(ores, features, structures);
   const registered = { itemRef: items, blockRef: blocks, entityRef: entities, projectileRef: projectiles };
   for (const { kind, id } of references) {
     if (![...registered[kind]].some(definition => definition.id === id))
@@ -648,5 +694,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       Object.assign(member, { creative: creative.at(destination, rank) });
     });
   }
-  return { ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

@@ -97,7 +97,7 @@ export function lowerParticle(
   }
   const { emitter, particle, texture, material } = effect.definition;
   const { rate, shape } = emitter,
-    { appearance, motion, collision } = particle;
+    { appearance, motion, collision, spin } = particle;
   const { uv, color } = appearance;
   const components: Record<string, unknown> = {
     [rate.kind === "instant" ? "minecraft:emitter_rate_instant" : "minecraft:emitter_rate_steady"]:
@@ -119,7 +119,10 @@ export function lowerParticle(
     "minecraft:particle_motion_dynamic": {
       linear_acceleration: motion?.acceleration,
       linear_drag_coefficient: motion?.drag,
+      rotation_acceleration: motion?.angularAcceleration,
+      rotation_drag_coefficient: motion?.angularDrag,
     },
+    ...(spin ? { "minecraft:particle_initial_spin": { rotation: spin.angle, rotation_rate: spin.speed } } : {}),
     "minecraft:particle_appearance_billboard": {
       size: appearance.size,
       facing_camera_mode: appearance.facing ?? "lookat_xyz",
@@ -177,7 +180,12 @@ export function lowerParticle(
     particle_effect: {
       description: {
         identifier: effect.id,
-        basic_render_parameters: { texture, material: material ?? "particles_blend" },
+        basic_render_parameters: {
+          texture,
+          material: material === "cutout" ? "particles_alpha"
+            : material === "additive" ? "particles_add"
+              : material === "translucent" ? "particles_blend" : material ?? "particles_blend",
+        },
       },
       components,
     },

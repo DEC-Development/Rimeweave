@@ -103,7 +103,10 @@ export interface Player extends Entity, PlayerAccess {
 }
 export declare const world: {
   /** Resolve a registered type for comparisons with a live snapshot. */
-  typeId(type: import("./resource.mts").EntityType | import("./resource.mts").BlockType | import("./resource.mts").ItemType): string;
+  typeId(type: import("./resource.mts").ResourceType): string;
+  matchesType(actual: string | import("./resource.mts").ResourceSnapshot | undefined, expected: import("./resource.mts").ResourceType): boolean;
+  matchesTypePrefix(actual: import("./resource.mts").ResourceSnapshot | undefined, prefix: string): boolean;
+  isLocalType(typeId: string): boolean;
   readonly data: DataStore;
   getDimension(id: DimensionId): Dimension;
   getEntity(id: string): Entity | undefined;

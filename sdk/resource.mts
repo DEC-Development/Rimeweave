@@ -14,6 +14,8 @@ export type VanillaBlock = Values<Vanilla["vanillaBlocks"]>;
 export type ItemType = ItemRef | VanillaItem;
 export type EntityType = EntityRef | VanillaEntity;
 export type BlockType = BlockRef | VanillaBlock;
+export type ResourceType = ItemType | BlockType | EntityType;
+export type ResourceSnapshot = { readonly typeId: string };
 
 /** Forward references for mutually dependent declarations. The compiler checks each binding. */
 function reference<K extends string>() {

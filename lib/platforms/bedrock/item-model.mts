@@ -4,7 +4,7 @@ import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { heldGeometry, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 import { chargeTicks, rangedAppearance } from "../../compiler/items/projectiles.mts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const armorGeometry: Record<ArmorSlot, string> = {
@@ -127,8 +127,21 @@ export function itemAttachable(c: Config, item: ItemPlan, rp: string, files: Fil
   const armor = gear && gear.slot !== "offhand" ? gear : undefined;
   if (armor) {
     let geometryId = "geometry.humanoid.armor." + armorGeometry[armor.slot];
+    let poseAnimation: string | undefined;
     if (armor.geometry) {
       const geometry = loadItemGeometry(c, { geometry: armor.geometry });
+      const posePath = join(c.root, "assets", armor.geometry.replace(/\.geo\.json$/, ".pose"));
+      if (existsSync(posePath)) {
+        const bones = JSON.parse(readFileSync(posePath, "utf8"));
+        if (!bones || typeof bones !== "object" || Array.isArray(bones) ||
+            Object.keys(bones).some(name => !geometry.bones.some(bone => bone.name === name)))
+          throw Error("Invalid wearable pose: " + armor.geometry);
+        poseAnimation = `animation.rimeweave.${c.id}.${item.id}.worn_pose`;
+        files[`${rp}/animations/rimeweave/${item.id}.worn_pose.json`] = JSON.stringify({
+          format_version: "1.8.0",
+          animations: { [poseAnimation]: { loop: true, bones } },
+        });
+      }
       geometryId = "geometry.rimeweave." + c.id + "." + item.id + ".worn";
       files[rp + "/models/entity/rimeweave/" + item.id + ".armor.geo.json"] = JSON.stringify(
         {
@@ -153,8 +166,10 @@ export function itemAttachable(c: Config, item: ItemPlan, rp: string, files: Fil
               enchanted: "textures/misc/enchanted_item_glint",
             },
             geometry: { default: geometryId },
+            ...(poseAnimation ? { animations: { worn_pose: poseAnimation } } : {}),
             scripts: {
               parent_setup: "variable." + armorLayer[armor.slot] + "_layer_visible = 0.0;",
+              ...(poseAnimation ? { animate: ["worn_pose"] } : {}),
             },
             render_controllers: ["controller.render.armor"],
           },

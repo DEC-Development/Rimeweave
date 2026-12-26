@@ -1,4 +1,5 @@
-import type { CompiledArtifact } from "../../build/artifacts.mts";
+import { compileJavaSpawning } from "./spawning.mts";
+import type { CompiledArtifact, Files } from "../../build/artifacts.mts";
 import { loadJavaParticles } from "../../compiler/particles/assets.mts";
 import type { PreparedContent } from "../../compiler/prepare.mts";
 import type { Config } from "../../project/types.mts";
@@ -10,6 +11,7 @@ import { java } from "./pack.mts";
 import { bundleJavaRuntime } from "./script.mts";
 import { javaStatusResources } from "./status.mts";
 import { javaV8Runtime } from "./v8.mts";
+import { compileJavaWorldgen } from "./vanilla-worldgen.mts";
 import { javaDimensions } from "./worldgen.mts";
 
 export async function compileJava(
@@ -17,16 +19,23 @@ export async function compileJava(
   target: "fabric" | "neoforge" | "forge",
   plan: PreparedContent,
 ): Promise<CompiledArtifact> {
-  const { content, entities, rules } = plan;
+  const { content, rules } = plan;
   if (target === "forge" && content.dimensions?.length)
     throw Error("World generation requires Bedrock 1.26.32+, NetEase, Fabric or NeoForge");
+  const worldgenFiles: Files = {};
+  const spawning = compileJavaSpawning(c.id, target, plan.spawning ?? [], worldgenFiles);
+  const entities = plan.entities.map(entity => {
+    const spawn = spawning.get(entity.id);
+    return spawn ? { ...entity, spawn } : entity;
+  });
+  const worldgen = plan.worldgen && compileJavaWorldgen(c, target, plan.worldgen, worldgenFiles);
   const runtime = c.mode === "runtime";
   const particles = loadJavaParticles(c, plan.particles);
   const needsBridge = !!(plan.huds.length || plan.screens.length || content.itemUses?.length);
   const generateFabric = target === "fabric" &&
-    (runtime || entities.length || particles.length || hasContent(content) || needsBridge);
+    (runtime || entities.length || particles.length || hasContent(content) || needsBridge || worldgen);
   const generated = generateFabric
-    ? fabricEntities(c, entities, particles, content, needsBridge)
+    ? fabricEntities(c, entities, particles, content, needsBridge, worldgen)
     : undefined;
   const files = runtime
     ? {
@@ -36,9 +45,9 @@ export async function compileJava(
     : java(c, rules!, target);
   if (target === "fabric") {
     if (generateFabric)
-      applyFabricEntities(c, entities, files, generated, particles, content, needsBridge);
+      applyFabricEntities(c, entities, files, generated, particles, content, needsBridge, worldgen);
   } else {
-    applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target);
+    applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target, worldgen);
   }
   // Minecraft 1.21.1 checks this tag in LivingEntity.canBreatheUnderwater.
   const aquatic = entities
@@ -49,6 +58,10 @@ export async function compileJava(
   javaDamageTypes(c, plan.damageTypes, files);
   javaStatusResources(c, content, files);
   if (content.dimensions?.length) javaDimensions(c.id, content.dimensions, files);
+  for (const [path, resource] of Object.entries(worldgenFiles)) {
+    if (Object.hasOwn(files, path)) throw Error("Duplicate resource: " + path);
+    files[path] = resource;
+  }
   return {
     files,
     extension: "jar",

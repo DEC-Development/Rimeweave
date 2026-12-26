@@ -1,6 +1,5 @@
 import { biomeFilters } from "./biome-filter.mts";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { WorldgenDefinition } from "../../../sdk/worldgen/vanilla.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -16,7 +15,6 @@ function placementBlock(namespace: string, block: string | { readonly id: string
   if (block === "minecraft:snow") return "minecraft:snow_layer";
   return blockId(namespace, block);
 }
-const tag = (value: string, operator: "==" | "!=" = "==") => ({ test: "has_biome_tag", operator, value } as const);
 /** 从项目地物声明生成基岩原生地物和分布规则。 */
 export function addBedrockSurfaceFeatures(output: Files, prefix: string, namespace: string, { surfaceFeatures }: WorldgenDefinition) {
   const ids = new Set();
@@ -36,10 +34,7 @@ export function addBedrockSurfaceFeatures(output: Files, prefix: string, namespa
     const height = "query.heightmap(variable.worldx, variable.worldz)";
     const ruleDoc = { format_version: "1.13.0", "minecraft:feature_rules": {
       description: { identifier: namespace + idFeature + "_rule", places_feature: namespace + (scatter ? "scatter_" : "") + idFeature },
-      conditions: { placement_pass: "surface_pass", "minecraft:biome_filter": [
-        ...biomeFilters(feature.biomes),
-        ...(feature.avoidWater === false ? [] : [{ any_of: [tag("river", "!="), tag("lakes", "!=")] }]),
-      ] },
+      conditions: { placement_pass: "surface_pass", "minecraft:biome_filter": biomeFilters(feature.biomes) },
       distribution: { iterations: attempts, scatter_chance: chance, x: 0,
         y: feature.atOriginHeight ? 0 : { distribution: "uniform", extent: [height, height + " + 1"] }, z: 0 },
     } };
@@ -84,15 +79,15 @@ export function addBedrockOres(output: Files, prefix: string, namespace: string,
   }
 }
 
-/** 输出结构片段及等权结构池；结构模板由清单校验后写入。 */
+/** 输出结构片段及等权结构池。 */
 export function addBedrockStructureFeatures(output: Files, prefix: string, namespace: string, { structureFeatures, structureChoices, structureRules }: WorldgenDefinition) {
   for (const feature of structureFeatures) {
-    if (!/^[a-z][a-z0-9_]*$/.test(feature.template) || !Number.isInteger(feature.radius) || feature.radius < 0)
+    if (!/^(?:[a-z0-9_]+\/)*[a-z0-9_]+$/.test(feature.template) || !Number.isInteger(feature.radius) || feature.radius < 0)
       throw Error("无效的结构地物：" + feature.template);
     const id = feature.template + "_mcstructure";
     output[prefix + "features/" + id + ".json"] = JSON.stringify({
       format_version: "1.13.0", "minecraft:structure_template_feature": {
-        description: { identifier: namespace + id }, structure_name: "mystructure:" + feature.template,
+        description: { identifier: namespace + id }, structure_name: feature.template.includes("/") ? feature.template.replace("/", ":") : "mystructure:" + feature.template,
         adjustment_radius: feature.radius, facing_direction: "random",
         constraints: feature.grounded ? { grounded: {} } : {},
       },
@@ -123,8 +118,8 @@ export function addBedrockStructureFeatures(output: Files, prefix: string, names
   }
 }
 
-export function addBedrockCavePlants(output: Files, prefix: string, namespace: string, { cavePlants }: WorldgenDefinition) {
-  for (const plant of cavePlants) {
+export function addBedrockUndergroundFeatures(output: Files, prefix: string, namespace: string, { undergroundFeatures }: WorldgenDefinition) {
+  for (const plant of undergroundFeatures) {
     const id = plant.block.id + "_feature";
     output[prefix + "features/" + id + ".json"] = JSON.stringify({
       format_version: "1.13.0", "minecraft:multiface_feature": {
@@ -134,7 +129,6 @@ export function addBedrockCavePlants(output: Files, prefix: string, namespace: s
       },
     }, null, 2);
     const filter = biomeFilters(plant.biomes);
-    if (plant.avoidWater) filter.push({ any_of: [tag("river", "!="), tag("lakes", "!=")] });
     const uniform = (extent: readonly [number, number]) => ({ distribution: "uniform", extent });
     output[prefix + "feature_rules/" + id + "_rule.json"] = JSON.stringify({
       format_version: "1.16.0", "minecraft:feature_rules": {
@@ -233,12 +227,12 @@ export function addBedrockWorldgen(files: Files, prefix: string, id: string, roo
   addBedrockSurfaceFeatures(worldgen, prefix, namespace, data);
   addBedrockOres(worldgen, prefix, namespace, data);
   addBedrockStructureFeatures(worldgen, prefix, namespace, data);
-  addBedrockCavePlants(worldgen, prefix, namespace, data);
+  addBedrockUndergroundFeatures(worldgen, prefix, namespace, data);
   addBedrockProcessors(worldgen, prefix, namespace, data);
   addBedrockStructureSets(worldgen, prefix, namespace, data);
   addBedrockTemplatePools(worldgen, prefix, namespace, data);
   addBedrockStructureStarts(worldgen, prefix, namespace, data);
-  addBedrockStructures(worldgen, prefix, root);
+  addBedrockStructures(worldgen, prefix, root, data);
 
   const used = new Set(Object.keys(files).map(path => path.toLowerCase()));
   for (const path of Object.keys(worldgen)) {
@@ -249,17 +243,41 @@ export function addBedrockWorldgen(files: Files, prefix: string, id: string, roo
   Object.assign(files, worldgen);
 }
 
-// 二进制结构是项目资产；清单固定路径和内容，防止打包时遗漏或误用外部目录。
-export function addBedrockStructures(output: Files, prefix: string, root: string) {
-  const base = join(root, "worldgen", "bedrock");
-  const manifest: Record<string, string> = JSON.parse(readFileSync(join(base, "structures.sha256.json"), "utf8"));
-  for (const [name, hash] of Object.entries(manifest)) {
-    if (!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.mcstructure$/.test(name))
-      throw Error("无效的结构模板路径：" + name);
-    const data = readFileSync(join(base, "structures", name));
-    if (createHash("sha256").update(data).digest("hex") !== hash)
-      throw Error("结构模板与项目清单不符：" + name);
-    output[prefix + "structures/" + name] = data;
+export function addBedrockStructures(
+  output: Files, prefix: string, root: string,
+  { structureFeatures, templatePools }: WorldgenDefinition,
+) {
+  const base = join(root, "assets", "structures");
+  const templates = new Set<string>();
+  for (const { template } of structureFeatures) {
+    if (!/^(?:[a-z0-9_]+\/)*[a-z0-9_]+$/.test(template)) throw Error("无效的结构模板路径：" + template);
+    const name = template + ".mcstructure";
+    if (template.includes("/")) {
+      templates.add(name);
+      continue;
+    }
+    // Bedrock gives templates at the structures root the mystructure namespace.
+    const namespaced = "mystructure/" + name;
+    const atRoot = existsSync(join(base, name));
+    const inNamespace = existsSync(join(base, namespaced));
+    if (atRoot && inNamespace) throw Error("Duplicate structure template: mystructure:" + template);
+    templates.add(inNamespace ? namespaced : name);
+  }
+  for (const pool of templatePools) {
+    for (const { template } of pool.elements) {
+      if (!/^(?:[a-z0-9_]+\/)*[a-z0-9_]+$/.test(template))
+        throw Error("无效的结构模板路径：" + template);
+      templates.add(template + ".mcstructure");
+    }
+  }
+  // Templates can also be placed by commands, outside of generation rules.
+  if (existsSync(base)) {
+    for (const path of readdirSync(base, { recursive: true, encoding: "utf8" })) {
+      if (path.endsWith(".mcstructure")) templates.add(path.replaceAll("\\", "/"));
+    }
+  }
+  for (const name of templates) {
+    output[prefix + "structures/" + name] = readFileSync(join(base, name));
   }
 }
 

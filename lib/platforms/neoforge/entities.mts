@@ -48,9 +48,10 @@ export function applyNeoForgeEntities(
   content: ContentDefinitions = emptyContent,
   hud=false,
   loader:"neoforge"|"forge"="neoforge",
+  worldgen?: string,
 ): void {
   const forge=loader==="forge";
-  if (!forge&&!runtime && !entities.length && !particles.length && !hasContent(content) && !hud) return;
+  if (!forge&&!runtime && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return;
   const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering):undefined;
   const gameEvents=runtime?javaGameEventsSource(c.id,"neoforge"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
@@ -93,6 +94,7 @@ export function applyNeoForgeEntities(
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        worldgen,
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
@@ -115,6 +117,7 @@ export function applyNeoForgeEntities(
     const src = join(dir, "src", "main", "java", ...pkg.split("."));
     mkdirSync(src, { recursive: true });
     if(rules)for(const [name,source] of Object.entries(rules.sources))writeFileSync(join(src,name+".java"),source);
+    if (worldgen) writeFileSync(join(src, "ContentWorldgen.java"), worldgen);
     if(gameSource)writeFileSync(join(src,"GameAccess.java"),gameSource);
     writeFileSync(join(src,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(src,"GameEvents.java"),gameEvents);
@@ -176,7 +179,7 @@ export function applyNeoForgeEntities(
     }
     writeFileSync(
       join(src, "Entry.java"),
-      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${playerMotion?"PlayerMotionPackets.register(bus);":""}${containerSources?"ContainerMenus.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?(forge?"HudClient.register(bus);":"HudClient.register();"):""}${playerMotion?"PlayerMotionClient.register();":""}${containerSources?"ContainerClient.register(bus);":""}${armorClient && !forge ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
+      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${playerMotion?"PlayerMotionPackets.register(bus);":""}${containerSources?"ContainerMenus.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${worldgen ? "ContentWorldgen.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?(forge?"HudClient.register(bus);":"HudClient.register();"):""}${playerMotion?"PlayerMotionClient.register();":""}${containerSources?"ContainerClient.register(bus);":""}${armorClient && !forge ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
     );
     writeFileSync(
       join(src, "Entities.java"),

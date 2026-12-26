@@ -1,3 +1,5 @@
+import { bedrockFog } from "./fog.mts";
+import { addBedrockSpawning } from "./spawning.mts";
 import type { CompiledArtifact, Files } from "../../build/artifacts.mts";
 import { serializeBedrockParticle } from "../../compiler/particles/registry.mts";
 import type { PreparedContent } from "../../compiler/prepare.mts";
@@ -64,7 +66,9 @@ export async function compileBedrockPack(
   } else {
     files = await compileAddon(c, plan, scheduleRules);
   }
+  if (plan.spawning) addBedrockSpawning(files, target === "bedrock" ? c.id + "_BP/" : "behavior_pack/", c.id, plan.spawning);
   const prefix = target === "bedrock" ? c.id + "_RP" : "resource_pack";
+  for (const fog of plan.fogs ?? []) files[`${prefix}/fogs/${fog.id}.json`] = bedrockFog(c.id, fog);
   bedrockHuds(c, huds, files, prefix);
   bedrockPlayerAnimations(c, content.playerAnimations ?? [], files, prefix);
   if (target === "bedrock") bedrockContainerScreens(c, content, files);

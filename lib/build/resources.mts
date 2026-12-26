@@ -15,7 +15,7 @@ export function resources(c: Config, target: Target, files: Files) {
   const used = new Set(Object.keys(files).map((key) => key.toLowerCase()));
   function visit(dir: string, path: string, sharedRoot = false) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if(sharedRoot&&entry.isDirectory()&&["imports","wiki"].includes(entry.name))continue;
+      if (sharedRoot && entry.isDirectory() && ["imports", "wiki", "structures"].includes(entry.name)) continue;
       const src = join(dir, entry.name);
       if (entry.name.includes("\\") || entry.isSymbolicLink())
         throw Error("Unsupported resource " + src);

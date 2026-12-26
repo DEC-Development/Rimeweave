@@ -48,6 +48,16 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
   content.modelRigs = compileModelRigs(c, entities);
   validateLootTables(c, declarations.lootTables, content, entities);
   const entityIds = new Set(entities.map((entity) => `${c.id}:${entity.id}`));
+  const seenSpawns = new Set<string>();
+  for (const definition of declarations.spawning ?? []) {
+    const id = typeof definition.entity === "string" ? definition.entity : c.id + ":" + definition.entity.id;
+    if (seenSpawns.has(id)) throw Error("Duplicate spawn rule: " + id);
+    seenSpawns.add(id);
+    for (const type of [definition.entity, ...definition.rules.flatMap(rule => rule.variants?.map(v => v.entity) ?? [])]) {
+      if (type && typeof type !== "string" && !entityIds.has(c.id + ":" + type.id))
+        throw Error("Unregistered spawn entity: " + type.id);
+    }
+  }
   const projectileIds = new Set((content.projectiles ?? []).map((p) => `${c.id}:${p.id}`));
   for (const entity of entities) {
     const states = Object.values(entity.stateMachine?.states ?? {});
@@ -75,5 +85,5 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
       throw Error("Block entity identifier conflicts: " + block.id);
   }
   const particles = await loadParticleDefinitions(c, declarations.particles);
-  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes, worldgen: declarations.worldgen };
+  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes, worldgen: declarations.worldgen, spawning: declarations.spawning, fogs: declarations.fogs };
 }
