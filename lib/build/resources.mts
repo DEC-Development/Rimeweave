@@ -8,6 +8,8 @@ import { projectAssets } from "../project/assets.mts";
 import { uuid as packUuid } from "../platforms/bedrock/pack.mts";
 import { bedrockEngine } from "../platforms/bedrock/version.mts";
 
+const javaBlockAtlas = "assets/minecraft/atlases/blocks.json";
+
 // Resource paths are relative to the mod JAR or the behavior pack root.
 export function resources(c: Config, target: Target, files: Files) {
   const java = isJavaTarget(target);
@@ -35,7 +37,11 @@ export function resources(c: Config, target: Target, files: Files) {
         continue;
       }
       used.add(dest.toLowerCase());
-      Object.defineProperty(files, dest, { value: readFileSync(src), enumerable: true });
+      Object.defineProperty(files, dest, {
+        value: readFileSync(src),
+        enumerable: true,
+        writable: java && dest === javaBlockAtlas,
+      });
     }
   }
   const assets = projectAssets(c);
@@ -99,6 +105,32 @@ export function resources(c: Config, target: Target, files: Files) {
     const dir = join(c.root, "native", group);
     if (existsSync(dir)) visit(dir, prefix);
   }
+  if (java) addJavaBlockAtlasSources(c.id, files);
+}
+
+function addJavaBlockAtlasSources(namespace: string, files: Files) {
+  const root = `assets/${namespace}/`;
+  const textures = new Set<string>();
+  for (const [path, contents] of Object.entries(files)) {
+    if (!path.startsWith(root + "models/") || !path.endsWith(".json")) continue;
+    const model = JSON.parse(String(contents).replace(/^\uFEFF/, ""));
+    for (const texture of Object.values(model.textures ?? {})) {
+      if (typeof texture !== "string" || !texture.startsWith(namespace + ":")) continue;
+      const sprite = texture.slice(namespace.length + 1);
+      // Vanilla already stitches the standard item and block directories.
+      if (sprite.startsWith("item/") || sprite.startsWith("block/")) continue;
+      if (Object.hasOwn(files, root + "textures/" + sprite + ".png")) textures.add(texture);
+    }
+  }
+  if (!textures.size) return;
+
+  // Minecraft reads the mod's sources alongside the vanilla blocks atlas.
+  const atlas = Object.hasOwn(files, javaBlockAtlas)
+    ? JSON.parse(String(files[javaBlockAtlas]).replace(/^\uFEFF/, ""))
+    : { sources: [] };
+  if (!Array.isArray(atlas.sources)) throw Error("Invalid atlas sources: " + javaBlockAtlas);
+  const sources = [...textures].sort().map((resource) => ({ type: "minecraft:single", resource }));
+  files[javaBlockAtlas] = JSON.stringify({ ...atlas, sources: [...sources, ...atlas.sources] }, null, 2);
 }
 
 /** Merge generated resource tables and UI hooks with authored assets. */

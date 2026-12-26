@@ -1,14 +1,14 @@
 import type { ContentDefinitions } from "../../compiler/content.mts";
 
 // 仅在有对应规则时挂接原生铁砧和耐久处理，未声明的原版物品走游戏原逻辑。
-export function javaItemRules(ns: string, content: ContentDefinitions, fabric: boolean) {
+export function javaItemRules(ns: string, content: ContentDefinitions, fabric: boolean, runtime = false) {
   const items = content.items.map(item => ({
     id: item.id,
     chance: item.durabilityDamageChance === "default" ? undefined : item.durabilityDamageChance,
     repair: Object.fromEntries((item.repair?.rates ?? []).flatMap(rate =>
       rate.items.map(material => [material, rate.fraction] as const))),
   })).filter(item => item.chance || Object.keys(item.repair).length);
-  if (!items.length) return;
+  if (!items.length && !runtime) return;
   const name = ns + ".item-rules.mixins.json";
   const pkg = "rimeweave.mod_" + ns;
   const header = `package ${pkg}.rules;
@@ -24,6 +24,16 @@ import org.spongepowered.asm.mixin.injection.callback.*;
     return JSON.stringify(s);
   };
   const key = (i: (typeof items)[number]) => id(ns + ":" + i.id);
+  // Vanilla fires PLACED_BLOCK with the final position after a successful placement.
+  if (runtime) sources.ContentPlacementMixin = header + `
+@Mixin(value=net.minecraft.advancements.critereon.ItemUsedOnLocationTrigger.class,remap=${fabric})
+public abstract class ContentPlacementMixin {
+  @Inject(method="trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/item/ItemStack;)V",at=@At("TAIL"))
+  private void ${ns}$placed(net.minecraft.server.level.ServerPlayer player, net.minecraft.core.BlockPos pos, ItemStack stack, CallbackInfo ci) {
+    if ((Object)this == net.minecraft.advancements.CriteriaTriggers.PLACED_BLOCK)
+      ${pkg}.GameEvents.placed(player, pos);
+  }
+}`;
   const damage = items.filter((i) => i.chance);
   if (damage.length) {
     const branches = damage.map((i) => {

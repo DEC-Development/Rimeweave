@@ -354,7 +354,7 @@ public final class ServerAdapter {
         }
         public boolean supportsEvent(String name) {
             return switch (name) {
-                case "system.tick", "player.join", "player.leave", "block.break.before", "block.break.after", "block.interact.before", "item.use.before" -> true;
+                case "system.tick", "player.join", "player.leave", "block.break.before", "block.break.after", "block.place.after", "block.interact.before", "item.use.before" -> true;
                 case "entity.hurt.before", "entity.hurt.after", "entity.death", "entity.load", "entity.unload" -> true;
                 case "entity.spawn" -> target.equals("neoforge");
                 default -> false;

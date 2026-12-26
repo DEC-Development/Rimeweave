@@ -7,7 +7,8 @@ import {
   stationTag,
 } from "../compiler/recipes/validate.mts";
 import type { Files } from "../build/artifacts.mts";
-import { vanillaPotions } from "../../sdk/vanilla.mts";
+import { vanillaItems, vanillaPotions } from "../../sdk/vanilla.mts";
+import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
 
 const vanillaPotionIds = new Set<string>(Object.values(vanillaPotions));
 
@@ -23,11 +24,16 @@ export function recipeResources(
       : target === "bedrock"
         ? `${c.id}_BP/recipes/`
         : "behavior_pack/recipes/";
-  const item = (id: string) => qualifyItem(c.id, id),
+  const useFabric1211Items = target === "fabric" && (c.resolvedMinecraft ?? java1211.minecraft) === java1211.minecraft;
+  const fallback = (id: string) => (useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id);
+  const item = (id: string) => qualifyItem(c.id, fallback(id)),
     ingredient = (value: import("../../sdk/recipe.mts").RecipeIngredient) =>
-      normalizeIngredient(c.id, value);
+      normalizeIngredient(c.id, typeof value === "string" ? fallback(value) : value);
   for (const r of content.recipes ?? []) {
     if (java && r.kind === "brewing") continue;
+    // Stone swords stand in for loot only. Recycling them would convert cobblestone into copper.
+    if (useFabric1211Items && (r.kind === "smelting" || r.kind === "blasting") &&
+      r.ingredient === vanillaItems.copper_sword) continue;
     const result = { item: item(r.result.item), count: r.result.count ?? 1 },
       javaResult = { id: result.item, count: result.count };
     let name: string, data: Record<string, unknown>;

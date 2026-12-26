@@ -10,6 +10,7 @@ import type { ContentDefinitions } from "../compiler/content.mts";
 import type { Files } from "../build/artifacts.mts";
 import type { Config } from "../project/types.mts";
 import type { Target } from "../../sdk/index.mts";
+import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
 
 export function lootResources(
   c: Config,
@@ -25,6 +26,8 @@ export function lootResources(
     : target === "bedrock"
       ? `${c.id}_BP/loot_tables/`
       : "behavior_pack/loot_tables/";
+  const useFabric1211Items = target === "fabric" && (c.resolvedMinecraft ?? java1211.minecraft) === java1211.minecraft;
+  const item = (id: string) => (useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id);
   const type = (name: string) => (java ? "minecraft:" + name : name);
   const range = (value: LootRange) =>
     typeof value === "number"
@@ -150,7 +153,7 @@ export function lootResources(
           ...("item" in entry
             ? {
                 type: type("item"),
-                name: typeof entry.item === "string" ? entry.item : c.id + ":" + entry.item.id,
+                name: typeof entry.item === "string" ? item(entry.item) : c.id + ":" + entry.item.id,
                 ...(functions.length ? { functions } : {}),
               }
             : "table" in entry

@@ -421,17 +421,26 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.*;`}
 public final class GameEvents {
   private static final Gson GSON=new Gson();
-  private static BiFunction<Object,String[],Boolean> goalDispatch;
+  private static BiFunction<Object,String[],Boolean> eventDispatch;
   private static final ThreadLocal<Integer> goalDepth=ThreadLocal.withInitial(()->0);
   public static boolean insideScriptGoal(){return goalDepth.get()>0;}
   public static boolean scriptGoal(Entity entity,String id,String phase){
-    if(goalDispatch==null||!(entity.level() instanceof ServerLevel level))return false;
-    int previous=goalDepth.get();goalDepth.set(previous+1);try{return goalDispatch.apply(level.getServer(),new String[]{"__goal",GSON.toJson(Map.of("id",entity.getStringUUID(),"goal",id,"phase",phase))});}finally{goalDepth.set(previous);}
+    if(eventDispatch==null||!(entity.level() instanceof ServerLevel level))return false;
+    int previous=goalDepth.get();goalDepth.set(previous+1);try{return eventDispatch.apply(level.getServer(),new String[]{"__goal",GSON.toJson(Map.of("id",entity.getStringUUID(),"goal",id,"phase",phase))});}finally{goalDepth.set(previous);}
+  }
+  public static void placed(net.minecraft.server.level.ServerPlayer player,net.minecraft.core.BlockPos pos){
+    if(eventDispatch==null)return;
+    ServerLevel level=player.serverLevel();
+    var state=level.getBlockState(pos);
+    var block=Map.of("typeId",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+        "dimensionId",GameAccess.dimension(level),"x",pos.getX(),"y",pos.getY(),"z",pos.getZ());
+    send(eventDispatch,player,"block.place.after",Map.of("block",block,
+        "player",Map.of("id",player.getStringUUID(),"name",player.getGameProfile().getName())));
   }
   private static boolean send(BiFunction<Object,String[],Boolean> dispatch,Entity entity,String event,Map<String,Object> data){if(!(entity.level() instanceof ServerLevel level))return false;return dispatch.apply(level.getServer(),new String[]{event,GSON.toJson(data)});}
   private static Map<String,Object> damage(Entity entity,DamageSource source,Float amount){Map<String,Object> data=new HashMap<>();data.put("entity",GameAccess.identity(entity));if(amount==null){data.put("tags",entity.getTags().stream().toList());data.put("position",GameAccess.point(entity.position()));data.put("dimensionId",GameAccess.dimension(entity.level()));}data.put("cause",source.getMsgId());if(source.getEntity()!=null)data.put("source",GameAccess.identity(source.getEntity()));if(amount!=null)data.put("amount",amount);return data;}
   public static void register(BiFunction<Object,String[],Boolean> dispatch){
-    goalDispatch=dispatch;
+    eventDispatch=dispatch;
     ${target==="fabric"?`
     ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->!send(dispatch,entity,"entity.hurt.before",damage(entity,source,amount)));
     ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,base,amount,blocked)->send(dispatch,entity,"entity.hurt.after",damage(entity,source,amount)));

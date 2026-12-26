@@ -69,7 +69,7 @@ export function applyNeoForgeEntities(
       throw Error("Invalid Java texture resource location for " + e.id);
   }
   const pkg = "rimeweave.mod_" + c.id;
-  const rules=javaItemRules(c.id,content,false);
+  const rules=javaItemRules(c.id,content,false,!!gameEvents);
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],loader);
   const hudSources=hud||content.rendering?javaHudSources(c,loader,content.rendering,content.screens,content.itemUses):undefined;
   const containerSources=javaContainerSources(c,content,true);

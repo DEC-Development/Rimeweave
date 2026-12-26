@@ -17,3 +17,13 @@ export const java1211 = {
     ],
   },
 } as const;
+
+/** Item stand-ins for Fabric 1.21.1 recipe and loot resources. */
+export const fabric1211ItemFallbacks: Readonly<Record<string, string | undefined>> = {
+  "minecraft:copper_nugget": "minecraft:copper_ingot",
+  "minecraft:copper_sword": "minecraft:stone_sword",
+  "minecraft:copper_helmet": "minecraft:chainmail_helmet",
+  "minecraft:copper_chestplate": "minecraft:chainmail_chestplate",
+  "minecraft:copper_leggings": "minecraft:chainmail_leggings",
+  "minecraft:copper_boots": "minecraft:chainmail_boots",
+};

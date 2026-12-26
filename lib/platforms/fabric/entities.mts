@@ -49,7 +49,13 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       throw Error("Invalid Java texture resource location for " + entity.id);
   }
   const pkg = "rimeweave.generated_" + c.id;
-  const rules=javaItemRules(c.id,content,true);
+  const blockLayers = content.blocks.flatMap(block => {
+    const modes = [block.opacity, ...[block.materials, ...(block.variants ?? []).map(v => v.materials)]
+      .flatMap(map => map && map !== "variants" ? Object.values(map).map(m => typeof m === "string" ? undefined : m.opacity) : [])];
+    const layer = modes.includes("translucent") ? "translucent" : modes.includes("cutout") || block.plant ? "cutout" : undefined;
+    return layer ? [`net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(ResourceLocation.parse("${c.id}:${block.id}")),net.minecraft.client.renderer.RenderType.${layer}());`] : [];
+  }).join("\n");
+  const rules=javaItemRules(c.id,content,true,!!gameEvents);
   const views = content.rendering ? worldViewSources(c.id) : undefined;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
   const mixins = [playerMotion?.mixinName, rules?.name, views?.name, fog?.fabric?.name].filter(Boolean);
@@ -78,7 +84,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         blockData:javaBlockDataSource(c.id),
         gameEvents,
         models,
-        playerMotion,rules,
+        playerMotion,rules,blockLayers,
         ...(particleSources ? { particleSources } : {}),
         ...(contentSources ? { contentSources } : {}),
         ...(armorClient ? {armorClient}:{}),
@@ -220,7 +226,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     );
     writeFileSync(
       join(client, "EntityClient.java"),
-      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${hudSources ? `rimeweave.mod_${c.id}.HudClient.register();`:""}${fog?`rimeweave.mod_${c.id}.FogClient.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionClient.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerClient.register();`:""}${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${projectileClient?`rimeweave.mod_${c.id}.ProjectileClient.register();`:""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
+      `package ${pkg};\nimport net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;import net.minecraft.client.renderer.entity.MobRenderer;import net.minecraft.client.model.PigModel;import net.minecraft.client.model.geom.ModelLayers;import net.minecraft.resources.ResourceLocation;\npublic class EntityClient implements ClientModInitializer { public void onInitializeClient(){${blockLayers}${hudSources ? `rimeweave.mod_${c.id}.HudClient.register();`:""}${fog?`rimeweave.mod_${c.id}.FogClient.register();`:""}${playerMotion?`rimeweave.mod_${c.id}.PlayerMotionClient.register();`:""}${containerSources?`rimeweave.mod_${c.id}.ContainerClient.register();`:""}${armorClient ? `rimeweave.mod_${c.id}.ContentArmorClient.register();` : ""}${projectileClient?`rimeweave.mod_${c.id}.ProjectileClient.register();`:""}${particles.length ? `rimeweave.mod_${c.id}.ClientParticles.register();` : ""}${renderers.join("\n")}} }\n`,
     );
     const args = [
       "-classpath",
