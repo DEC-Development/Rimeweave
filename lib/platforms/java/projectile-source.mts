@@ -79,7 +79,7 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
       : p.damageGrowth
       ? `DAMAGE_STAGES[Math.min(DAMAGE_STAGES.length-1,tickCount/${p.damageGrowth.intervalTicks ?? 1})]`
       : String(p.damage) + "f";
-    const trail = p.javaTrailParticle;
+    const trail = p.trailParticle;
     if (trail && !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(trail))
       throw Error("Invalid projectile trail particle: " + id);
     const emitTrail = trail ? `
@@ -101,13 +101,17 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
         double drag=isInWater()?0.8f:0.99f;
         double inertia=isInWater()?${p.liquidInertia??0.8}d:${p.inertia??0.99}d;
         double gravity=isNoGravity()?0:getDefaultGravity();
-        setDeltaMovement(getDeltaMovement().add(0,gravity,0).scale(inertia/drag).subtract(0,gravity,0));`:""}
+        setDeltaMovement(getDeltaMovement().add(0,gravity,0).scale(inertia/drag).subtract(0,gravity,0));`:""}${emitTrail}
         if(!level().isClientSide&&!isRemoved()&&tickCount>=${p.lifetimeTicks??1201}){${explosionSource(p.expiryExplosion)}discard();}
       }
     }`);
     create.push(`case "${id}" -> new ${cls}(owner,level);`);
+    const scale = p.model?.scale;
+    if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0))
+      throw Error("Invalid projectile model scale: " + id);
+    const renderer = scale === undefined ? "ThrownItemRenderer::new" : `ctx->new ModelRenderer(ctx,${scale}f)`;
     renderers.push(
-      `${neo ? "event.registerEntityRenderer" : "EntityRendererRegistry.register"}(ContentInit.${type},ThrownItemRenderer::new);`,
+      `${neo ? "event.registerEntityRenderer" : "EntityRendererRegistry.register"}(ContentInit.${type},${renderer});`,
     );
   }
   for (const item of content.items)
@@ -147,12 +151,46 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
   const propertyRegistrations = animated
     .map((i) => `registerFrames("${c.id}:${i.id}",${chargeTicks(i)});`)
     .join("");
+  const modelRenderer = projectiles.some((p) => p.model) ? `
+      private static final class ModelRenderer extends EntityRenderer<ThrowableItemProjectile> {
+        private final ItemRenderer items;
+        private final float scale;
+        ModelRenderer(EntityRendererProvider.Context context,float scale){
+          super(context);
+          this.items=context.getItemRenderer();
+          this.scale=scale;
+        }
+        @Override public void render(ThrowableItemProjectile projectile,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
+          poses.pushPose();
+          poses.scale(scale,scale,scale);
+          float age=projectile.tickCount+partialTick;
+          poses.mulPose(Axis.YP.rotationDegrees(age*11.25f));
+          poses.mulPose(Axis.ZP.rotationDegrees(age*5.625f));
+          items.renderStatic(projectile.getItem(),ItemDisplayContext.FIXED,light,OverlayTexture.NO_OVERLAY,poses,buffers,projectile.level(),projectile.getId());
+          poses.popPose();
+          super.render(projectile,yaw,partialTick,poses,buffers,light);
+        }
+        @Override public ResourceLocation getTextureLocation(ThrowableItemProjectile projectile){
+          return InventoryMenu.BLOCK_ATLAS;
+        }
+      }` : "";
   const client = `package rimeweave.mod_${c.id};
     import net.minecraft.client.renderer.entity.ThrownItemRenderer;
+    ${modelRenderer ? `import com.mojang.blaze3d.vertex.PoseStack;
+    import com.mojang.math.Axis;
+    import net.minecraft.client.renderer.MultiBufferSource;
+    import net.minecraft.client.renderer.entity.EntityRenderer;
+    import net.minecraft.client.renderer.entity.EntityRendererProvider;
+    import net.minecraft.client.renderer.entity.ItemRenderer;
+    import net.minecraft.client.renderer.texture.OverlayTexture;
+    import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
+    import net.minecraft.world.inventory.InventoryMenu;
+    import net.minecraft.world.item.ItemDisplayContext;` : ""}
     import net.minecraft.client.renderer.item.ItemProperties;import net.minecraft.client.renderer.item.ItemPropertyFunction;
     import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.item.Item;import net.minecraft.world.item.CrossbowItem;
     ${neo ? "import net.neoforged.bus.api.IEventBus;import net.neoforged.neoforge.client.event.EntityRenderersEvent;" : "import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;"}
     public final class ProjectileClient {
+      ${modelRenderer}
       ${neo ? "public static void register(IEventBus bus){bus.addListener(ProjectileClient::renderers);bus.addListener(ProjectileClient::setup);} static void setup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event){event.enqueueWork(()->{" + propertyRegistrations + "});} static void renderers(EntityRenderersEvent.RegisterRenderers event){" : "public static void register(){" + propertyRegistrations}${renderers.join("")} }
       static void registerFrames(String id,int ticks){
         Item item=BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));

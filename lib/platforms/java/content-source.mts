@@ -382,7 +382,7 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
   }
   for (const projectile of content.projectiles ?? []) {
     const layer0 = texture(projectile.texture);
-    const model = projectile.javaModel;
+    const model = projectile.model;
     json(base + "models/item/rw_projectile_" + projectile.id + ".json", model
       ? { textures: { layer0, particle: layer0 }, elements: javaItemElements(loadItemGeometry(c, model)) }
       : { parent: "minecraft:item/generated", textures: { layer0 } });
