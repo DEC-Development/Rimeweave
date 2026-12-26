@@ -125,8 +125,9 @@ function entityBody(value){
   currentBodies.set(value.id,position);
   const animal=value.typeId!=="minecraft:player" && value.matches({families:["animal"]});
   const size=value.getAABB?.()?.extent;
-  const fallback=value.typeId==="minecraft:player"?[.6,1.8]:/:(axolotl|chicken|rabbit)$/.test(value.typeId)?[.75,.8]:/:(horse|camel|donkey|mule)$/.test(value.typeId)?[1.7,2.5]:[1,1.6];
-  return {position,previous:previousBodies.get(value.id)??position,width:size?2*Math.max(size.x,size.z):fallback[0],height:size?2*size.y:fallback[1],factor:1,animal};
+  const factor=value.typeId==="minecraft:player"?value.getComponent("minecraft:scale")?.value??1:1;
+  const fallback=value.typeId==="minecraft:player"?[.6*factor,1.8*factor]:/:(axolotl|chicken|rabbit)$/.test(value.typeId)?[.75,.8]:/:(horse|camel|donkey|mule)$/.test(value.typeId)?[1.7,2.5]:[1,1.6];
+  return {position,previous:previousBodies.get(value.id)??position,width:size?2*Math.max(size.x,size.z):fallback[0],height:size?2*size.y:fallback[1],factor,animal};
 }
 function freePosition(value,{target,min,max,sizeRatio}){
   const body=entityBody(value),r=body.width*sizeRatio/2-.0001,h=body.height*sizeRatio-.0001;
@@ -281,6 +282,12 @@ function gameOperation(op,a){
     case 'entity.eye':return value.getHeadLocation();
     case 'entity.ride':return nativeEntity(a.vehicle).getComponent('minecraft:rideable')?.addRider(value)??false;
     case 'entity.dismount':{const vehicle=value.getComponent('minecraft:riding')?.entityRidingOn;vehicle?.getComponent('minecraft:rideable')?.ejectRider(value);return;}
+    case 'entity.scale.set':{
+      const factors=__RW_SCALE_FACTORS__;
+      const index=factors.reduce((best,n,i)=>Math.abs(n-a.factor)<Math.abs(factors[best]-a.factor)?i:best,0);
+      value.triggerEvent("__RIMEWEAVE_MOD_ID__"+":rw_scale_"+index);
+      return;
+    }
     case 'entity.body':return entityBody(value);
     case 'entity.findFreePosition':return freePosition(value,a);
     case 'entity.pose':return {position:value.location,yaw:value.getRotation().y,onGround:value.isOnGround};

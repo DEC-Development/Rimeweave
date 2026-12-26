@@ -45,6 +45,7 @@ export interface Declarations {
   rendering?: boolean;
   choices?: boolean;
   worldViews?: boolean;
+  playerScale?: boolean;
   huds: HudDefinition[];
   playerAnimations?: PlayerAnimation[];
   entities: EntityPlan[];
@@ -120,7 +121,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     true,
     ts.ScriptKind.JS,
   );
-  let rendering = false, choices = false, worldViews = false;
+  let rendering = false, choices = false, worldViews = false, playerScale = false;
   const fogs: gen.Fog[] = [];
   const spawning: SpawnDefinition[] = [];
   const ores: gen.OreFeature[] = [];
@@ -247,6 +248,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   function collectWrites(node:ts.Node) {
     if (ts.isPropertyAccessExpression(node)) {
       if (node.name.text === "openChoices") choices = true;
+      if (node.name.text === "setScaleFactor") playerScale = true;
       if (node.name.text === "setWorldView") worldViews = true;
     }
     if(ts.isBinaryExpression(node)&&node.operatorToken.kind>=ts.SyntaxKind.FirstAssignment&&node.operatorToken.kind<=ts.SyntaxKind.LastAssignment){
@@ -700,5 +702,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       Object.assign(member, { creative: creative.at(destination, rank) });
     });
   }
-  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(choices ? {choices:true} : {}), ...(worldViews ? {worldViews:true} : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(choices ? {choices:true} : {}), ...(playerScale ? {playerScale:true} : {}), ...(worldViews ? {worldViews:true} : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

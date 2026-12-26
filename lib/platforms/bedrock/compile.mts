@@ -16,6 +16,7 @@ import { bedrockContent } from "./content.mts";
 import { bedrockEntities } from "./entities.mts";
 import { bedrockHuds } from "./hud.mts";
 import { bedrock } from "./pack.mts";
+import { patchPlayerScale } from "./player-scale.mts";
 import { bedrockPlayerAnimations } from "./player-animation.mts";
 import { bedrockRuntime } from "./runtime.mts";
 import { bedrockScreens } from "./screen.mts";
@@ -91,6 +92,7 @@ export function finishBedrockPack(
   files: Files,
 ) {
   bedrockBossBars(c.id, plan.entities, files, target === "bedrock" ? c.id + "_RP" : "resource_pack");
+  if (target === "bedrock" && c.mode === "runtime" && plan.content.playerScale) patchPlayerScale(c, files);
   if (target === "bedrock") bedrockScreens(c, plan.screens, files, plan.content.choices);
   else neteaseScreens(c, plan.screens, files);
 }

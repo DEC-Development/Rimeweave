@@ -13,6 +13,7 @@ import type { PlayerAccess, PlayerEquipmentSlot, GameMode, PlayerMovement, Playe
 import type { ItemSnapshot } from "./item.mts";
 import type { Entity, Player } from "./runtime.d.mts";
 
+declare const __RW_PLAYER_SCALE__: boolean;
 declare const __RIMEWEAVE_BEDROCK__: boolean;
 declare const __RIMEWEAVE_FABRIC__: boolean;
 
@@ -156,8 +157,10 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     const snapshot=()=>call<Snapshot>("entity.snapshot",{id});
     const fabric = typeof __RIMEWEAVE_FABRIC__ !== "undefined" && __RIMEWEAVE_FABRIC__;
     const bedrock = typeof __RIMEWEAVE_BEDROCK__ !== "undefined" && __RIMEWEAVE_BEDROCK__;
+    const playerScale = bedrock && identity.typeId === "minecraft:player" &&
+      typeof __RW_PLAYER_SCALE__ !== "undefined" && __RW_PLAYER_SCALE__;
     const access: EntityAccess = {
-      ...(fabric ? {
+      ...(fabric || playerScale ? {
         setScaleFactor(factor: number) {
           if (!(factor >= 0.0625 && factor <= 16)) throw RangeError("Invalid scale factor");
           call("entity.scale.set", {id,factor});

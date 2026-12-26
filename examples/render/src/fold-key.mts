@@ -199,7 +199,7 @@ function openPanel(player: Player, pair?: Pair) {
     { label: "朝向", choices: ["竖直", "地板", "天花板", "倾斜", "嵌入"], selected: s.plane },
     { label: "门框", choices: ["显示", "隐藏"], selected: Number(s.invisible) },
     { label: "缩放", choices: ["自动", "0.5×", "2×", "1×"], selected: s.ratio },
-    { label: "自身", choices: player.setScaleFactor ? ["保持", "恢复原大"] : ["保持"], selected: 0 },
+    { label: "自身", choices: ["保持", "恢复原大"], selected: 0 },
   ];
   if (pair?.second)
     rows.push({ label: "门面", choices: ["线性", "漩涡"], selected: Number(pair.warped) });

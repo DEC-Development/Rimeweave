@@ -1,3 +1,4 @@
+import { scaleFactors } from "./player-scale.mts";
 import { emitWorldView } from "./world-view/resources.mts";
 import {choiceSource} from "./choices.mts";
 import { propertyLayout } from "./property-layout.mts";
@@ -320,7 +321,7 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
   const result = await build({
     ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
-    define:{__RIMEWEAVE_BEDROCK__:"true",__RW_VIEW_ENTITY__:JSON.stringify(c.id+":rw_world_view")},
+    define:{__RW_SCALE_FACTORS__:JSON.stringify(content.playerScale ? scaleFactors : []),__RW_PLAYER_SCALE__:String(!!content.playerScale && !statusOnly),__RIMEWEAVE_BEDROCK__:"true",__RW_VIEW_ENTITY__:JSON.stringify(c.id+":rw_world_view")},
     bundle: true,
     write: false,
     format: "esm",

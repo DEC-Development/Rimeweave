@@ -135,7 +135,7 @@ export interface EntityAccess {
   getBody?(): {position:Vector3; previous:Vector3; width:number; height:number; factor:number; animal:boolean};
   /** Nearest feet position in the box that fits the current pose, without requiring ground. */
   findFreePosition?(target: Vector3, min: Vector3, max: Vector3, sizeRatio?: number): Vector3 | undefined;
-  /** Fabric multiplier, transient on players and saved on mobs. Set to one to remove this project's modifier. */
+  /** Scale multiplier in [1/16, 16]. Bedrock players use discrete behavior groups. Set to one to restore base size. */
   setScaleFactor?(factor: number): void;
   readonly visuals: import("./visual-property.mts").EntityVisuals;
   readonly model?: import("./entity-model.mts").EntityModel;

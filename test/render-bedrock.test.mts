@@ -17,6 +17,11 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
   const [artifact] = await build(root, "bedrock", false, { minecraft: "1.26.32" });
   const files = unzipSync(readFileSync(artifact));
   const resource = (path:string) => JSON.parse(strFromU8(files["lookingglass_RP/" + path]));
+  const behavior = JSON.parse(strFromU8(files["lookingglass_BP/entities/player.json"]))["minecraft:entity"];
+  assert.equal(behavior.description.identifier, "minecraft:player");
+  assert.ok(behavior.events["minecraft:trigger_raid"]);
+  let group = "";
+  const scales: number[] = [];
   const carrier = JSON.parse(strFromU8(files["lookingglass_BP/entities/rw_world_view.json"]))["minecraft:entity"].description;
   assert.equal(carrier.identifier, "lookingglass:rw_world_view");
   assert.equal(Object.keys(carrier.properties).length, 31);
@@ -109,7 +114,17 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
     },
     typeId: "minecraft:player",
     location: vec.of(0, 65, 0),
+    triggerEvent(name: string) {
+      const event = behavior.events[name];
+      if (group && group !== name) assert.ok(event.remove.component_groups.includes(group));
+      [group] = event.add.component_groups;
+      const components = behavior.component_groups[group];
+      const scale = components["minecraft:scale"].value;
+      assert.equal(components["minecraft:movement"].value, behavior.components["minecraft:movement"].value * scale);
+      scales.push(scale);
+    },
     getComponent: (id: string) =>
+      id === "minecraft:scale" ? behavior.component_groups[group]?.[id] :
       id === "minecraft:equippable"
         ? {
             getEquipment: () => (holding ? { typeId: item, amount: 1 } : undefined),
@@ -415,6 +430,10 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
     for(let i=0;i<4;i++){advance(1);await Promise.resolve();}
     assert.equal(forms[4].buttons[8],"4 格","done saves edits");
     assert.equal(forms[5].buttons[8],"3 格");
+    // Select half size in the same panel, then cross in both directions.
+    choices.push(32, 1); hooks.onUse(event);
+    for(let i=0;i<4;i++){advance(1);await Promise.resolve();}
+    assert.equal(forms[6].buttons[32], "0.5×");
     function place(z:number){
       hooks.onUse(event);
       hooks.onUseOn({...event,block:{location:vec.of(0,64,z),dimension},usedOnBlockPermutation:{type:{id:"minecraft:sand"}}});
@@ -428,6 +447,7 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
     assert.equal(teleports.length,1);assert.ok(player.location.z< -3);
     advance(1);assert.equal(teleports.length,1);
     walk(-3.7);assert.equal(teleports.length,2);assert.ok(player.location.z>3);
+    assert.deepEqual(scales, [0.5, 1]);
     player.isSneaking=true;hooks.onUse(event);advance(1);assert.equal(carriers.size,0);
     assert.equal(properties.get("lookingglass:fold.gates"),undefined);
   } finally {
