@@ -77,6 +77,8 @@ function nativeGoal(b: EntityBehavior, navigation?: string) {
       return `new BreedGoal(this,${speed})`;
     case "followParent":
       return `new FollowParentGoal(this,${speed})`;
+    case "findMount":
+      return `new RWFindMountGoal(this,${b.distance},${b.startDelay},${b.maxFailedAttempts})`;
     case "meleeAttack":
       return `new MeleeAttackGoal(this,${speed},${b.trackTarget ?? true})`;
     case "rangedAttack":
@@ -151,9 +153,105 @@ const lookAtTargetGoalSource = `
   }
 `;
 
+function findMountGoalSource(namespace: string) {
+  return `
+  private static final class RWFindMountGoal extends Goal {
+    private final Mob rider;
+    private final double rangeSquared;
+    private final double searchRadius;
+    private final int startDelay, maxAttempts;
+    private int attempts;
+    private long nextSearch, nextPathUpdate;
+    private Entity mount;
+    private net.minecraft.core.BlockPos destination;
+    private net.minecraft.world.level.pathfinder.Path path;
+
+    RWFindMountGoal(Mob rider, double distance, int startDelay, int maxAttempts) {
+      this.rider = rider;
+      this.searchRadius = distance;
+      this.rangeSquared = distance * distance;
+      this.startDelay = startDelay;
+      this.maxAttempts = maxAttempts;
+    }
+
+    private boolean canSeek() {
+      return rider.isAlive() && !rider.isPassenger() && !rider.isVehicle();
+    }
+
+    private boolean isAvailable(Entity candidate) {
+      return candidate.isAlive() && !candidate.isPassenger() && !candidate.isVehicle()
+          && rider.distanceToSqr(candidate) <= rangeSquared
+          && candidate instanceof rimeweave.mod_${namespace}.EntityEvents.Rideable seat
+          && seat.canAddPassenger(rider);
+    }
+
+    private boolean withinMountReach(Entity candidate) {
+      return rider.distanceToSqr(candidate) <= 2.25 && rider.getSensing().hasLineOfSight(candidate);
+    }
+
+    private net.minecraft.world.level.pathfinder.Path reachablePath(Entity candidate) {
+      var candidatePath = rider.getNavigation().createPath(candidate, 0);
+      return candidatePath != null && candidatePath.canReach() ? candidatePath : null;
+    }
+
+    @Override public boolean canUse() {
+      long now = rider.level().getGameTime();
+      if (!canSeek() || rider.tickCount < startDelay || attempts >= maxAttempts || now < nextSearch) return false;
+      nextSearch = now + 15;
+      attempts++;
+      var candidates = rider.level().getEntities(rider, rider.getBoundingBox().inflate(searchRadius), this::isAvailable);
+      candidates.sort(java.util.Comparator.comparingDouble(candidate -> rider.distanceToSqr(candidate)));
+      for (Entity candidate : candidates) {
+        boolean closeEnough = withinMountReach(candidate);
+        var candidatePath = closeEnough ? null : reachablePath(candidate);
+        if (candidatePath == null && !closeEnough) continue;
+        mount = candidate;
+        path = candidatePath;
+        return true;
+      }
+      return false;
+    }
+
+    @Override public void start() {
+      destination = mount.blockPosition();
+      nextPathUpdate = rider.level().getGameTime() + 10;
+      if (path != null) rider.getNavigation().moveTo(path, 1);
+    }
+
+    @Override public boolean canContinueToUse() {
+      return mount != null && canSeek() && isAvailable(mount)
+          && (withinMountReach(mount) || !rider.getNavigation().isDone());
+    }
+
+    @Override public void tick() {
+      if (mount == null || !canSeek() || !isAvailable(mount)) return;
+      if (withinMountReach(mount)) {
+        if (rider.startRiding(mount)) attempts = 0;
+        mount = null;
+        return;
+      }
+      long now = rider.level().getGameTime();
+      if (now >= nextPathUpdate && !destination.equals(mount.blockPosition())) {
+        nextPathUpdate = now + 10;
+        destination = mount.blockPosition();
+        var updatedPath = reachablePath(mount);
+        if (updatedPath == null || !rider.getNavigation().moveTo(updatedPath, 1)) mount = null;
+      }
+    }
+
+    @Override public void stop() {
+      rider.getNavigation().stop();
+      mount = null;
+      path = null;
+    }
+  }
+`;
+}
+
 export function javaGoalExtras(behaviors: readonly EntityBehavior[],namespace:string) {
   return [
     behaviors.some((goal) => goal.kind === "summon") ? summonGoalSource : "",
+    behaviors.some((goal) => goal.kind === "findMount") ? findMountGoalSource(namespace) : "",
     behaviors.some((goal) => goal.kind === "lookAtTarget") ? lookAtTargetGoalSource : "",
     behaviors.some(goal=>goal.kind==="custom")?`private static final class RWCustomGoal extends Goal {
       final Mob mob;final String id;

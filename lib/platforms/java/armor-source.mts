@@ -1,6 +1,7 @@
+import { join } from "node:path";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { Config } from "../../project/types.mts";
-import { javaArmorMesh, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
+import { wornAnimation, javaArmorMesh, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 
 const float = (value: number) => String(value) + "f";
 const tuple = (values: readonly number[]) => values.map(float).join(",");
@@ -19,19 +20,36 @@ export function javaArmorClient(
     const gear = item.equipment;
     if (!gear || gear.slot === "offhand" || !gear.geometry) continue;
     const geometry = loadItemGeometry(c, { geometry: gear.geometry });
-    const parts = javaArmorMesh(geometry, gear.slot),
-      method = "armor" + index;
+    const parts = javaArmorMesh(geometry, gear.slot);
+    const motion = wornAnimation(join(c.root, "assets", gear.geometry.slice(0, -".geo.json".length)), geometry.bones.map(b => b.name));
+    const method = "armor" + index;
     const setup = partNames.map(
       (name) =>
         `PartDefinition ${name}=root.addOrReplaceChild("${name}",CubeListBuilder.create(),PartPose.ZERO);`,
     );
+    const paths = new Map(partNames.map(name => [name, "model." + name.replace(/_(.)/g, (_, letter) => letter.toUpperCase())]));
+    const updates: string[] = [];
     for (const part of parts) {
+      const path = paths.get(part.parent) + '.getChild("' + part.name + '")';
+      paths.set(part.name, path);
+      const frames = part.bone && motion?.tracks?.get(part.bone);
+      if (frames) {
+        const angles = frames.map(([time, rotation]) => [time, ...rotation.map((v, i) => part.rotation[i] + v * Math.PI / 180 * (i === 1 ? 1 : -1))]);
+        const pose = (i: number) => path + ".setRotation(" + tuple(angles[i].slice(1)) + ");";
+        updates.push("if(t<=" + float(angles[0][0]) + ")" + pose(0));
+        for (let i = 1; i < angles.length; i++) {
+          const start = angles[i - 1][0], end = angles[i][0];
+          const values = [1, 2, 3].map(axis => "net.minecraft.util.Mth.catmullrom(u," + tuple([i-2,i-1,i,i+1].map(j => angles[Math.max(0, Math.min(j, angles.length-1))][axis])) + ")");
+          updates.push("else if(t<=" + float(end) + "){float u=(t-" + float(start) + ")/" + float(end-start) + ";" + path + ".setRotation(" + values.join(",") + ");}");
+        }
+        updates.push("else " + pose(angles.length - 1));
+      }
       const cubes =
         "CubeListBuilder.create()" +
         part.cubes
           .map(
             (cube) =>
-              `.texOffs(${cube.uv.join(",")}).mirror(${cube.mirror}).addBox(${tuple(cube.origin)},${tuple(cube.size)},new CubeDeformation(${float(cube.inflate)}))`,
+              `.texOffs(${cube.uv.join(",")}).mirror(${cube.mirror}).addBox(${tuple(cube.origin)},${tuple(cube.size)},new CubeDeformation(${cube.shrink ? tuple(cube.shrink) : float(cube.inflate)}))`,
           )
           .join("");
       setup.push(
@@ -43,16 +61,21 @@ export function javaArmorClient(
       ${setup.join("\n")}
       return new HumanoidModel<>(LayerDefinition.create(mesh,${geometry.description.texture_width},${geometry.description.texture_height}).bakeRoot());
     }`);
+    const animate = updates.length ? "animate" + index + "(model,entity);" : "";
+    if (updates.length) builders.push(`private static void animate${index}(HumanoidModel<LivingEntity> model, LivingEntity entity){
+      float t=entity.tickCount/20f%${float(motion!.duration!)};
+      ${updates.join("\n")}
+    }`);
     const field = "ContentInit.ITEM_" + index;
     if (target === "forge")
       registrations.push(`public static IClientItemExtensions extension${index}(){return new IClientItemExtensions(){
       private HumanoidModel<LivingEntity> model;
-      @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){if(model==null)model=${method}();return model;}
+      @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){if(model==null)model=${method}();${animate}return model;}
     };}`);
     else if (neo)
       registrations.push(`event.registerItem(new IClientItemExtensions(){
       private final HumanoidModel<LivingEntity> model=${method}();
-      @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){return model;}
+      @Override public HumanoidModel<?> getHumanoidArmorModel(LivingEntity entity,ItemStack stack,EquipmentSlot slot,HumanoidModel<?> original){${animate}return model;}
     },${field}.get());`);
     else {
       const texture =
@@ -65,7 +88,7 @@ export function javaArmorClient(
       registrations.push(`ArmorRenderer.register(new ArmorRenderer(){
         private final HumanoidModel<LivingEntity> model=${method}();
         @Override public void render(PoseStack matrices,MultiBufferSource buffers,ItemStack stack,LivingEntity entity,EquipmentSlot slot,int light,HumanoidModel<LivingEntity> original){
-          original.copyPropertiesTo(model);model.setAllVisible(true);
+          original.copyPropertiesTo(model);model.setAllVisible(true);${animate}
           ArmorRenderer.renderPart(matrices,buffers,light,stack,model,ResourceLocation.parse("${texture}"));
         }
       },${field});`);

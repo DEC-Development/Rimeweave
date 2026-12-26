@@ -1,5 +1,5 @@
 import { modelGeometries } from "./geometry-format.mts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { ItemModelDefinition, ArmorSlot } from "../../../sdk/item.mts";
@@ -25,6 +25,7 @@ interface Bone {
   rotation?: Vec3;
   mirror?: boolean;
   cubes?: Cube[];
+  texture_meshes?: readonly { texture: string; position: Vec3; rotation: Vec3; local_pivot: Vec3; scale: Vec3 }[];
 }
 interface Geometry {
   description: {
@@ -225,6 +226,7 @@ const allowedParts: Record<ArmorSlot, string[]> = {
   feet: ["rightLeg", "leftLeg"],
 };
 export interface ArmorMeshPart {
+  readonly bone?: string;
   readonly name: string;
   readonly parent: string;
   readonly offset: Vec3;
@@ -234,6 +236,7 @@ export interface ArmorMeshPart {
     size: Vec3;
     uv: Vec2;
     inflate: number;
+    shrink?: Vec3;
     mirror: boolean;
   }[];
 }
@@ -247,6 +250,9 @@ const radians = ([x, y, z]: Vec3): Vec3 => [
 
 /** Preserve bone animation anchors when lowering a wearable cuboid mesh to Java ModelPart. */
 export function javaArmorMesh(geometry: Geometry, slot: ArmorSlot): ArmorMeshPart[] {
+  const planes = geometry.bones.some((bone) => bone.texture_meshes?.length);
+  const { texture_width: width, texture_height: height } = geometry.description;
+
   const parts: ArmorMeshPart[] = [],
     resolved = new Map<string, { name: string; pivot: Vec3 }>(),
     visiting = new Set<string>();
@@ -272,8 +278,10 @@ export function javaArmorMesh(geometry: Geometry, slot: ArmorSlot): ArmorMeshPar
     const name = "part" + next++;
     const part = {
       name,
+      bone: bone.name,
       parent: parent.name,
-      offset: javaVector(subtract(pivot, parent.pivot)),
+      // Flat attachments use local coordinates relative to the back of the torso.
+      offset: planes && canonical?.part === "body" ? [0, 4, 2] as Vec3 : javaVector(subtract(pivot, parent.pivot)),
       rotation: radians(bone.rotation ?? [0, 0, 0]),
       cubes: [] as Array<ArmorMeshPart["cubes"][number]>,
     };
@@ -303,7 +311,19 @@ export function javaArmorMesh(geometry: Geometry, slot: ArmorSlot): ArmorMeshPar
         });
       else part.cubes.push(entry);
     }
-    const result = { name, pivot };
+    for (const mesh of bone.texture_meshes ?? []) {
+      if (mesh.texture !== "default" || ![mesh.position, mesh.rotation, mesh.local_pivot, mesh.scale].every(v => vector(v, 3)) ||
+          mesh.rotation[0] !== -90 || mesh.rotation[1] !== 0 || mesh.rotation[2] % 180 !== 0)
+        throw Error("Unsupported wearable texture plane: " + bone.name);
+      const mirror = Math.abs(mesh.rotation[2] % 360) === 180;
+      const sx = Math.abs(mesh.scale[0]), sy = Math.abs(mesh.scale[2]);
+      const dx = width * (1 - sx) / 2, dy = height * (1 - sy) / 2;
+      const x = (mirror ? mesh.local_pivot[0] - width : -mesh.local_pivot[0]) * sx;
+      // Keep the full UV rectangle while scaling the physical plane around its pivot.
+      part.cubes.push({ origin: [x - dx + mesh.position[0], -Math.abs(mesh.local_pivot[2]) * sy - dy, mesh.position[2]],
+        size: [width, height, 0], uv: [0, 0], mirror, inflate: 0, shrink: [-dx, -dy, 0] });
+    }
+    const result = { name, pivot: planes && canonical?.part === "body" ? [0, 0, 0] as Vec3 : pivot };
     resolved.set(bone.name, result);
     visiting.delete(bone.name);
     return result;
@@ -311,4 +331,38 @@ export function javaArmorMesh(geometry: Geometry, slot: ArmorSlot): ArmorMeshPar
   for (const bone of geometry.bones) resolve(bone);
   if (!parts.some((part) => part.cubes.length)) throw Error("Wearable geometry has no cubes");
   return parts;
+}
+
+/** A motion sidecar stores a timed rotation loop in model units (seconds and degrees). */
+export function wornAnimation(modelPath: string, boneNames: readonly string[]) {
+  const motionPath = modelPath + ".motion.json",
+    posePath = modelPath + ".pose";
+  const motion = existsSync(motionPath);
+  const path = motion ? motionPath : posePath;
+  if (!motion && !existsSync(path)) return;
+
+  const data = JSON.parse(readFileSync(path, "utf8"));
+  const bones = motion ? data?.bones : data;
+  if (!bones || typeof bones !== "object" || Array.isArray(bones) ||
+      Object.keys(bones).some((name) => !boneNames.includes(name)))
+    throw Error("Invalid wearable animation bones: " + path);
+  if (!motion) return { pose: bones };
+
+  const duration = data.duration;
+  if (!Number.isFinite(duration) || duration <= 0)
+    throw Error("Invalid wearable animation duration: " + path);
+  const animatedBones = Object.entries(bones).map(([name, channels]) => {
+    const rotation = (channels as { rotation?: Record<string, unknown> } | null)?.rotation;
+    if (!rotation || typeof rotation !== "object" || Array.isArray(rotation) || !Object.keys(rotation).length)
+      throw Error("Invalid wearable rotation channel: " + path + " (" + name + ")");
+    const frames = Object.entries(rotation).map(([time, angle]) => {
+      const seconds = Number(time);
+      if (!time.trim() || !Number.isFinite(seconds) || seconds < 0 || seconds > duration ||
+          !Array.isArray(angle) || angle.length !== 3 || !angle.every(Number.isFinite))
+        throw Error("Invalid wearable rotation frame: " + path + " (" + name + ")");
+      return [seconds, angle as Vec3] as const;
+    });
+    return [name, frames.sort((a, b) => a[0] - b[0])] as const;
+  });
+  return { duration: Number(duration), tracks: new Map(animatedBones) };
 }

@@ -17,9 +17,11 @@ export function attachedParticle(
   attachment: AnimationAttachment,
 ): ParticleDocument {
   const root = projectAssets(c)?.root ?? join(c.root, "assets");
-  const declared = definitions.find((def) => def.id === attachment.particle)?.document;
+  const declared = definitions.find((def) => def.id === attachment.particle);
+  if (declared?.loopTicks !== undefined)
+    throw Error("Finite particle loops require a world spawn: " + attachment.particle);
   const asset =
-    declared ??
+    declared?.document ??
     readVisualJson(join(root, "particles")).find(
       (value) =>
         (value as NativeParticle)?.particle_effect?.description?.identifier === attachment.particle,

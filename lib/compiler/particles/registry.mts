@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { relative, resolve, isAbsolute } from "node:path";
 import { mkdirSync, unlinkSync } from "node:fs";
-import type { ParticleEffect, ParticleId, ParticleVariables } from "../../../sdk/particles.mts";
+import { particleLoopTicks, type ParticleEffect, type ParticleExpression, type ParticleId, type ParticleVariables } from "../../../sdk/particles.mts";
 import type { Config } from "../../project/types.mts";
 import { compileParticleExpression } from "./typescript.mts";
-import { compiledExpression, emitMolang, isCompiledExpression } from "./expression.mts";
+import { compiledExpression, emitMolang, isCompiledExpression, number } from "./expression.mts";
 import { discoverDeclarations, mergeLegacyDeclarations } from "../declarations.mts";
 import { compareVersions } from "../../project/versions.mts";
 import { projectSources } from "../source.mts";
@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 export interface ParticleDocument {
   id: string;
   document: object;
+  loopTicks?: number;
 }
 
 /** Materialize the Bedrock representation only when writing a resource pack. */
@@ -83,8 +84,8 @@ async function loadLegacyParticles(c: Config): Promise<ParticleEffect<ParticleId
   return effects;
 }
 
-export function lowerParticle(
-  effect: ParticleEffect<ParticleId, ParticleVariables>,
+export function lowerParticle<V extends ParticleVariables>(
+  effect: ParticleEffect<ParticleId, V>,
   format: "1.10.0" | "1.26.10" = "1.10.0",
 ): ParticleDocument {
   for (const [name, value] of Object.entries(effect.variables)) {
@@ -96,15 +97,58 @@ export function lowerParticle(
       throw Error("Invalid external particle variable: " + name);
   }
   const { emitter, particle, texture, material } = effect.definition;
-  const { rate, shape } = emitter,
+  const { rate, shape, loop } = emitter,
     { appearance, motion, collision, spin } = particle;
   const { uv, color } = appearance;
+  const expression = (value: ParticleExpression<V>) => {
+    if (typeof value === "function") return compileParticleExpression(value, effect.variables);
+    if (!Number.isFinite(value)) throw Error("Non-finite particle constant");
+    return number(value);
+  };
+  if (loop && (rate.kind !== "steady" || emitter.duration !== undefined))
+    throw Error("Particle loop requires a steady emitter without duration");
+  const loopTicks = loop && particleLoopTicks(loop);
+  let emission: Record<string, unknown>;
+  if (rate.kind === "steady") {
+    let spawnRate: unknown = rate.perSecond;
+    if (loop?.sleepTicks && loop.cycles > 1) {
+      // Keep one finite emitter so live particles share the same cap across pauses.
+      spawnRate = compiledExpression({
+        kind: "conditional",
+        condition: {
+          kind: "binary", operator: "<",
+          left: {
+            kind: "call", name: "mod", args: [{
+              kind: "call", name: "floor", args: [{
+                kind: "binary", operator: "+", right: number(0.01),
+                left: { kind: "binary", operator: "*", left: { kind: "emitter", field: "age" }, right: number(20) },
+              }],
+            }, number(loop.activeTicks + loop.sleepTicks)],
+          },
+          right: number(loop.activeTicks),
+        },
+        yes: expression(rate.perSecond), no: number(0),
+      });
+    }
+    emission = { "minecraft:emitter_rate_steady": { spawn_rate: spawnRate, max_particles: rate.maxParticles } };
+  } else {
+    let count: unknown = rate.count;
+    if (rate.kind === "manual") {
+      if (emitter.duration !== undefined || !Number.isInteger(rate.maxParticles) ||
+          rate.maxParticles < 1 || rate.maxParticles > 4096)
+        throw Error("Manual particle batch requires a cap of 1 to 4096 and no duration");
+      count = compiledExpression({
+        kind: "call", name: "clamp", args: [
+          { kind: "call", name: "floor", args: [expression(rate.count)] },
+          number(0), number(rate.maxParticles),
+        ],
+      });
+    }
+    emission = { "minecraft:emitter_rate_instant": { num_particles: count } };
+  }
   const components: Record<string, unknown> = {
-    [rate.kind === "instant" ? "minecraft:emitter_rate_instant" : "minecraft:emitter_rate_steady"]:
-      rate.kind === "instant"
-        ? { num_particles: rate.count }
-        : { spawn_rate: rate.perSecond, max_particles: rate.maxParticles },
-    "minecraft:emitter_lifetime_once": { active_time: emitter.duration ?? 1 },
+    ...emission,
+    "minecraft:emitter_lifetime_once": { active_time: loopTicks ? loopTicks / 20 : emitter.duration ?? 1 },
     [`minecraft:emitter_shape_${shape?.kind ?? "point"}`]: {
       offset: shape?.offset,
       direction: shape?.direction,
@@ -162,6 +206,7 @@ export function lowerParticle(
   };
   // Keep a neutral expression tree for each callback. The callback itself is never executed by the compiler.
   function lower(value: unknown): unknown {
+    if (isCompiledExpression(value)) return value;
     if (typeof value === "function")
       return compiledExpression(compileParticleExpression(value, effect.variables));
     if (Array.isArray(value)) return value.map(lower);
@@ -190,5 +235,5 @@ export function lowerParticle(
       components,
     },
   }) as object;
-  return { id: effect.id, document };
+  return { id: effect.id, document, ...(loopTicks === undefined ? {} : { loopTicks }) };
 }

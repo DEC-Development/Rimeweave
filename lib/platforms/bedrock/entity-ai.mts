@@ -94,6 +94,16 @@ export function bedrockGoal(
       name = "follow_parent";
       properties = { speed_multiplier: speed };
       break;
+    case "findMount":
+      if (target === "netease") return {};
+      name = "find_mount";
+      properties = {
+        within_radius: b.distance,
+        start_delay: b.startDelay,
+        max_failed_attempts: b.maxFailedAttempts,
+        mount_distance: 1.5,
+      };
+      break;
     case "meleeAttack":
       name = "melee_attack";
       properties = { speed_multiplier: speed, track_target: b.trackTarget ?? true };
@@ -194,12 +204,21 @@ export function createBedrockAI(
   const property = namespace + ":state";
   let next = 0;
   function add(components: Components, behaviors: EntityBehavior[], state?: string) {
+    const seat = components["minecraft:rideable"];
+    if (target === "bedrock" && seat && typeof seat === "object" && entity.rideable?.passengers) {
+      // FindMount uses the seat's rider families to select a mount.
+      const localRiders = entity.rideable.passengers.flatMap(passenger =>
+        typeof passenger === "string" ? [] : [namespace + "_" + passenger.id],
+      );
+      components["minecraft:rideable"] = { ...seat, family_types: ["player", ...localRiders] };
+    }
     const scripts=behaviors.filter(behavior=>behavior.kind==="custom");
     for (const behavior of behaviors) {
       if(behavior.kind==="custom")continue;
       if (target === "netease" && "controls" in behavior && behavior.controls?.length)
         throw Error("Explicit goal controls require newer engine support on NetEase: " + entity.id);
       const goal = bedrockGoal(behavior, entity.followRange ?? 16, target, entity.navigation);
+      if (!Object.keys(goal).length) continue;
       const when = condition(behavior);
       const blockers=scripts.filter(script=>controls(behavior).some(flag=>script.controls.includes(flag)));
       if(blockers.some(script=>script.priority>=behavior.priority))throw Error("Bedrock script goals must have higher priority than conflicting native goals: "+entity.id);

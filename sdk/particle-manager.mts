@@ -1,4 +1,4 @@
-import type { ParticleAPI, ParticleManager, ParticleEffect, ParticleId, ParticleLocation, ParticleVariableValues, ParticleVariables } from "./particles.mts";
+import { particleLoopTicks, type ParticleAPI, type ParticleManager, type ParticleEffect, type ParticleId, type ParticleLocation, type ParticleVariableValues, type ParticleVariables } from "./particles.mts";
 
 export interface ParticleLimits {
   readonly maxParticles: number;
@@ -126,7 +126,15 @@ export function createParticleManager(api: ParticleAPI, system: ParticleHost): P
     const rate = definition.emitter.rate;
     const count = rate.kind === "instant" ? rate.count : rate.maxParticles;
     const lifetime = definition.particle.lifetime;
+    const loop = definition.emitter.loop;
     const duration = definition.emitter.duration ?? (rate.kind === "instant" ? 0 : undefined);
+    if (loop || rate.kind === "manual")
+      return {
+        particles: typeof count === "number" ? Math.max(1, Math.ceil(count)) : unknown.particles,
+        lifetimeTicks: (loop ? particleLoopTicks(loop) : 20) +
+          (typeof lifetime === "number" ? Math.max(1, Math.ceil(lifetime * 20)) + 1 : unknown.lifetimeTicks),
+        priority: unknown.priority,
+      };
     if (typeof count === "number" && typeof lifetime === "number" && typeof duration === "number")
       return { particles: Math.max(1, Math.ceil(count)), lifetimeTicks: Math.max(1, Math.ceil((duration + lifetime) * 20)) };
     return unknown;

@@ -21,6 +21,7 @@ public final class ServerAdapter {
     private final String target;
     private final String id;
     private final Object resolver;
+    private final Map<Object, List<Runnable>> pendingBreaks = new IdentityHashMap<>();
     private final Map<Object, Runtime> servers = new IdentityHashMap<>();
     private record Mapping(String owner, String name, String descriptor) {}
     private final Map<Mapping,String> mappedNames = new ConcurrentHashMap<>();
@@ -105,9 +106,24 @@ public final class ServerAdapter {
                 });
                 add.invoke(bus, Class.forName("net.neoforged.neoforge.event.level.BlockEvent$BreakEvent"), (Consumer<Object>) event -> {
                     if (Boolean.TRUE.equals(call(event, "isCanceled"))) return;
-                    if (adapter.blockEvent(call(event, "getPlayer"), call(event, "getLevel"),
-                            call(event, "getPos"), call(event, "getState"), "block.break.before"))
+                    Object player = call(event, "getPlayer"), level = call(event, "getLevel");
+                    if (!adapter.serverInteraction(player, level)) return;
+                    Object pos = call(event, "getPos"), state = call(event, "getState");
+                    Object server = adapter.playerServer(player);
+                    Runtime runtime = adapter.ensureRuntime(server);
+                    if (!runtime.watches("block.break.before") && !runtime.watches("block.break.after")) return;
+                    String snapshot = adapter.blockSnapshot(player, level, pos, state);
+                    if (runtime.dispatch("block.break.before", snapshot)) {
                         call(event, "setCanceled", true);
+                    } else if (runtime.watches("block.break.after")) {
+                        // BreakEvent precedes removal. Later listeners can still cancel it.
+                        adapter.pendingBreaks.computeIfAbsent(server, key -> new ArrayList<>()).add(() -> {
+                            if (Boolean.TRUE.equals(call(event, "isCanceled"))) return;
+                            Object current = call(level, "getBlockState", pos);
+                            if (call(current, "getBlock") != call(state, "getBlock"))
+                                runtime.dispatch("block.break.after", snapshot);
+                        });
+                    }
                 });
                 String interactions="net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$";
                 add.invoke(bus,Class.forName(interactions+"RightClickItem"),(Consumer<Object>)event->{
@@ -136,6 +152,7 @@ public final class ServerAdapter {
     }
 
     private void stop(Object server) {
+        pendingBreaks.remove(server);
         Runtime runtime = servers.remove(server);
         if (runtime != null) {
             try { runtime.close(); } catch (Exception e) { throw new IllegalStateException(e); }
@@ -182,7 +199,11 @@ public final class ServerAdapter {
         }
         return runtime;
     }
-    private void onTick(Object server) { ensureRuntime(server).tick(); }
+    private void onTick(Object server) {
+        List<Runnable> checks = pendingBreaks.remove(server);
+        if (checks != null) checks.forEach(Runnable::run);
+        ensureRuntime(server).tick();
+    }
 
     private Object playerServer(Object player) {
         return call(player,map("net.minecraft.class_1297","method_5682","()Lnet/minecraft/server/MinecraftServer;","getServer"));
@@ -241,6 +262,9 @@ public final class ServerAdapter {
         if (server == null) return false;
         Runtime runtime = ensureRuntime(server);
         if (!runtime.watches(name)) return false;
+        return runtime.dispatch(name, blockSnapshot(player, level, pos, state));
+    }
+    private String blockSnapshot(Object player, Object level, Object pos, Object state) {
         Object block = call(state,map("net.minecraft.class_4970$class_4971","method_26204","()Lnet/minecraft/class_2248;","getBlock"));
         Object blockRegistry = field(type("net.minecraft.class_7923","net.minecraft.core.registries.BuiltInRegistries"),"net.minecraft.class_7923","field_41175","Lnet/minecraft/class_7922;","BLOCK",null);
         Object blockId = call(blockRegistry,map("net.minecraft.class_2378","method_10221","(Ljava/lang/Object;)Lnet/minecraft/class_2960;","getKey"),block);
@@ -249,7 +273,7 @@ public final class ServerAdapter {
         Object x = call(pos,map("net.minecraft.class_2382","method_10263","()I","getX"));
         Object y = call(pos,map("net.minecraft.class_2382","method_10264","()I","getY"));
         Object z = call(pos,map("net.minecraft.class_2382","method_10260","()I","getZ"));
-        return runtime.dispatch(name,playerSnapshot(player)+"\t"+blockId+"\t"+dimensionId+"\t"+x+"\t"+y+"\t"+z);
+        return playerSnapshot(player)+"\t"+blockId+"\t"+dimensionId+"\t"+x+"\t"+y+"\t"+z;
     }
 
     private String map(String owner, String intermediary, String descriptor, String neo) {
@@ -330,8 +354,7 @@ public final class ServerAdapter {
         }
         public boolean supportsEvent(String name) {
             return switch (name) {
-                case "system.tick", "player.join", "player.leave", "block.break.before", "block.interact.before", "item.use.before" -> true;
-                case "block.break.after" -> target.equals("fabric");
+                case "system.tick", "player.join", "player.leave", "block.break.before", "block.break.after", "block.interact.before", "item.use.before" -> true;
                 case "entity.hurt.before", "entity.hurt.after", "entity.death", "entity.load", "entity.unload" -> true;
                 case "entity.spawn" -> target.equals("neoforge");
                 default -> false;

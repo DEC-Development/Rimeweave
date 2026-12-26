@@ -1,7 +1,7 @@
 import { javaStatusOperations } from "./status.mts";
 /** Compiled with each loader's actual game dependencies, then called by the V8 host. */
 import { captureBlocksSource } from "./render-source.mts";
-export function javaGameSource(modId: string, playerMotions=false, rendering=false, fabricViews=false) { return `package rimeweave.mod_${modId};
+export function javaGameSource(modId: string, playerMotions=false, rendering=false, fabricViews=false, fogs=false) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -352,6 +352,7 @@ public final class GameAccess {
         return null;
       }
       case "player.levels.add":player.giveExperienceLevels(integer(args,"amount",0));return null;
+      case "player.fog.set":{${fogs?'FogPackets.set(player,str(args,"layer"),str(args,"fogId"));return null;':'if(str(args,"fogId")!=null)throw new IllegalArgumentException("Unknown fog: "+str(args,"fogId"));return null;'}}
       case "player.animation.play":{${playerMotions?'PlayerMotionPackets.send(player,str(args,"name"));return null;':'throw new IllegalArgumentException("No player animations registered");'}}
       case "player.animation.stop":{${playerMotions?'PlayerMotionPackets.send(player,"");return null;':'return null;'}}
       ${fabricViews && rendering ? 'case "player.choices.open":HudPackets.openChoices(player,args);return null;case "player.choices.preview":HudPackets.previewChoices(player,args);return null;case "player.choices.read":return HudPackets.readChoices(player);' : ""}

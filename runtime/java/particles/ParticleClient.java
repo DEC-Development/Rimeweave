@@ -1,6 +1,14 @@
 package dev.rimeweave.particles;
 
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +17,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.*;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -37,13 +46,15 @@ public final class ParticleClient {
 
     public record Flipbook(Expr[] step, Expr fps, Expr frames, boolean stretch, boolean loop) {}
     public record Tint(Expr[] color, Expr interpolant, double[] stops, Expr[][] colors) {}
-    public record Plan(boolean steady, Expr count, Expr rate, Expr limit, Expr duration,
+    public enum Material { OPAQUE, TRANSLUCENT, ADDITIVE }
+
+    public record Plan(boolean steady, Expr count, Expr rate, Expr limit, Expr duration, int loopTicks,
                        String shape, Expr[] dimensions, Expr[] offset, boolean surface,
                        String direction, Expr[] directionVector, Expr life, Expr speed, Expr[] initialVelocity,
                        Expr[] acceleration, Expr drag, Expr angle, Expr spin, Expr angularAcceleration, Expr angularDrag,
                        Expr[] size, String facing,
                        Expr[] uv, Expr[] uvSize, double width, double height, Flipbook flipbook, Tint tint,
-                       boolean blend, boolean lit, boolean collision, Expr collisionEnabled,
+                       Material material, boolean lit, boolean collision, Expr collisionEnabled,
                        Expr collisionRadius, Expr collisionDrag, Expr restitution, boolean expireOnContact) {}
 
     private record Registered(Plan plan,SpriteSet sprites) {}
@@ -69,12 +80,12 @@ public final class ParticleClient {
         private boolean fresh(){return !closed&&level.getGameTime()-lastUpdate<=3;}
         private Vec3 direction(Vec3 value){Vector3f transformed=basis.transformDirection(new Vector3f((float)value.x,(float)value.y,(float)value.z));return new Vec3(transformed.x,transformed.y,transformed.z);}
         private Vec3 point(Vec3 offset){return origin.add(direction(offset));}
-        @Override public void close(){if(closed)return;closed=true;if(emitter!=null){if(local)emitter.live.forEach(Visual::remove);emitter.remove();}}
+        @Override public void close(){if(closed)return;closed=true;if(emitter!=null){if(local)emitter.live.forEach(Visual::remove);emitter.remove();emitter=null;}}
     }
 
     public static Attachment attach(ParticleEffectType.Options options,ClientLevel level,Vec3 origin,Matrix4f basis,boolean local){
         Registered registered=REGISTERED.get(options.type());
-        if(registered==null||!registered.plan.steady)throw new IllegalArgumentException("Attached particle requires a registered steady emitter");
+        if(registered==null||!registered.plan.steady||registered.plan.loopTicks>0)throw new IllegalArgumentException("Attached particle requires a registered steady emitter without finite loops");
         if(local&&registered.plan.collision)throw new IllegalArgumentException("Local attachments cannot use world particle collision");
         Attachment attachment=new Attachment(level,local,origin,basis);
         attachment.emitter=new Emitter(level,origin.x,origin.y,origin.z,registered.plan,registered.sprites,options.variables(),attachment);
@@ -115,7 +126,7 @@ public final class ParticleClient {
             this.sprites = sprites;
             this.context = new Context(random, variables, null);
             this.attachment=attachment;
-            this.lifetime = ticks(value(plan.duration, context));
+            this.lifetime = plan.loopTicks > 0 ? plan.loopTicks : ticks(value(plan.duration, context));
             this.context.lifetime = lifetime / 20.0;
         }
 
@@ -124,7 +135,8 @@ public final class ParticleClient {
             else if (age >= lifetime) { remove(); return; }
             context.age = age / 20.0;
             if (plan.steady) {
-                live.removeIf(particle -> !particle.isAlive());
+                long now = level.getGameTime();
+                live.removeIf(particle -> !particle.isAlive() || now >= particle.expires);
                 remainder += Math.max(0, value(plan.rate, context)) / 20;
                 int requested = count(remainder);
                 remainder -= Math.floor(remainder);
@@ -136,6 +148,11 @@ public final class ParticleClient {
                 remove();
             }
             age=attachment==null?age+1:(age+1)%lifetime;
+        }
+
+        @Override public void remove() {
+            super.remove();
+            live.clear();
         }
 
         private void emit() {
@@ -183,6 +200,7 @@ public final class ParticleClient {
         private final Attachment attachment;
         private Vec3 localPosition,localPrevious,localVelocity;
         private final Vec3 initialDirection;
+        private final long expires;
         private double angle, previousAngle, angularVelocity;
 
         Visual(ClientLevel level, Vec3 position, Vec3 direction, Plan plan, Context context, SpriteSet sprites,Attachment attachment,Vec3 localOffset,Vec3 localDirection) {
@@ -192,6 +210,8 @@ public final class ParticleClient {
             this.attachment = attachment != null && attachment.local ? attachment : null;
             context.lifetime = Math.max(0.05, value(plan.life, context));
             this.lifetime = ticks(context.lifetime);
+            // The engine can evict a queued particle without ticking it to removal.
+            this.expires = level.getGameTime() + lifetime + 2L;
             double speed = plan.speed == null ? 0 : value(plan.speed, context) / 20;
             Vec3 localSpeed = plan.initialVelocity == null
                     ? localDirection.scale(speed)
@@ -220,7 +240,11 @@ public final class ParticleClient {
         }
 
         @Override public ParticleRenderType getRenderType() {
-            return plan.blend ? ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT : ParticleRenderType.PARTICLE_SHEET_OPAQUE;
+            return switch (plan.material) {
+                case ADDITIVE -> ParticleRenderType.CUSTOM;
+                case TRANSLUCENT -> ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+                case OPAQUE -> ParticleRenderType.PARTICLE_SHEET_OPAQUE;
+            };
         }
 
         @Override public void tick() {
@@ -258,6 +282,39 @@ public final class ParticleClient {
         }
 
         @Override public void render(VertexConsumer vertices, Camera camera, float partialTick) {
+            if (plan.material != Material.ADDITIVE) {
+                renderQuad(vertices, camera, partialTick);
+                return;
+            }
+            // CUSTOM starts with depth writes on and blending off. Its batch can also
+            // hold other particles, so flush our quad independently of that batch.
+            Tesselator tessellator = RenderSystem.renderThreadTesselator();
+            int texture = RenderSystem.getShaderTexture(0);
+            try {
+                BufferBuilder buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.PARTICLE);
+                renderQuad(buffer, camera, partialTick);
+                MeshData mesh = buffer.buildOrThrow();
+                RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_PARTICLES);
+                RenderSystem.enableBlend();
+                if (Minecraft.useShaderTransparency()) {
+                    // Fabulous composites a separate particle target using alpha.
+                    RenderSystem.defaultBlendFunc();
+                } else {
+                    RenderSystem.depthMask(false);
+                    RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE,
+                            GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
+                }
+                BufferUploader.drawWithShader(mesh);
+            } finally {
+                tessellator.clear();
+                RenderSystem.setShaderTexture(0, texture);
+                RenderSystem.depthMask(true);
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.disableBlend();
+            }
+        }
+
+        private void renderQuad(VertexConsumer vertices, Camera camera, float partialTick) {
             context.frame = partialTick;
             context.age = Math.min(context.lifetime, (age + partialTick) / 20.0);
             float halfWidth = (float)Math.max(0, value(plan.size[0], context));

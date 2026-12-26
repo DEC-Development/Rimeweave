@@ -7,6 +7,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 public class NeoSmoke {
+    public static class Trellis extends BlockFixture {
+        @Override public String getBlock() { return "mock:trellis"; }
+    }
     public static class Profile {
         public String getName() { return "Alex"; }
         public java.util.UUID getId() { return java.util.UUID.fromString("00000000-0000-0000-0000-000000000002"); }
@@ -17,6 +20,7 @@ public class NeoSmoke {
         public Server getServer() {return server;}
         public String message = "";
         public String command = "";
+        public int removals;
         public Profile getGameProfile() { return new Profile(); }
         public void sendSystemMessage(Component text) { message = text.text; }
         public Player createCommandSourceStack() { return this; }
@@ -27,7 +31,7 @@ public class NeoSmoke {
         public Player getPlayer(java.util.UUID id) { return id.equals(player.getGameProfile().getId()) ? player : null; }
     }
     public static class Commands {
-        public void performPrefixedCommand(Player player, String command) { player.command = command; }
+        public void performPrefixedCommand(Player player, String command) { player.command = command; if(command.equals("say trellis removed"))player.removals++; }
     }
     public static class Server {
         final Manager manager = new Manager();
@@ -80,6 +84,23 @@ public class NeoSmoke {
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
         if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");
+        var trellis = new Trellis();
+        var unchanged = new BlockEvent.BreakEvent(server.manager.player,server.level,trellis,trellis);
+        NeoForge.EVENT_BUS.post(unchanged);
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        var canceled = new BlockEvent.BreakEvent(server.manager.player,server.level,trellis,trellis);
+        NeoForge.EVENT_BUS.post(canceled);
+        canceled.setCanceled(true);
+        server.level.replacement = block;
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        server.level.replacement = null;
+        var success = new BlockEvent.BreakEvent(server.manager.player,server.level,trellis,trellis);
+        NeoForge.EVENT_BUS.post(success);
+        if(success.isCanceled() || server.manager.player.removals != 0)throw new AssertionError("premature afterBreak");
+        server.level.replacement = block;
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        if(server.manager.player.removals != 1)throw new AssertionError("afterBreak must fire exactly once");
         NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(server.manager.player));
         if(!server.manager.player.command.equals("say left 00000000-0000-0000-0000-000000000002"))throw new AssertionError("leave event");
         NeoForge.EVENT_BUS.post(new ServerStoppedEvent(server));

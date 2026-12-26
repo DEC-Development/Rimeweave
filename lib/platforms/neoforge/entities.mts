@@ -1,3 +1,5 @@
+import { javaFogSources } from "../java/fog-source.mts";
+import type { Fog } from "../../../sdk/worldgen.mts";
 import { javaPlayerMotionSources } from "../java/player-motion.mts";
 import { java1211 } from "../java/versions/1.21.1.mts";
 import { forgeSource } from "../forge/sources.mts";
@@ -49,10 +51,12 @@ export function applyNeoForgeEntities(
   hud=false,
   loader:"neoforge"|"forge"="neoforge",
   worldgen?: string,
+  fogs: readonly Fog[] = [],
 ): void {
   const forge=loader==="forge";
   if (!forge&&!runtime && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return;
-  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering):undefined;
+  const fog = javaFogSources(c.id,fogs,loader);
+  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,false,!!fog):undefined;
   const gameEvents=runtime?javaGameEventsSource(c.id,"neoforge"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const e of entities) {
@@ -94,6 +98,7 @@ export function applyNeoForgeEntities(
         events: javaEntityEventsSource(c.id),
         imports: javaEntityImports,
         gameSource,
+        fog,
         worldgen,
         blockData:javaBlockDataSource(c.id),
         gameEvents,
@@ -139,6 +144,10 @@ export function applyNeoForgeEntities(
       join(dir, "gradle.properties"),
       "org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=false\n",
     );
+    if (fog) {
+      writeFileSync(join(src,"FogPackets.java"),fog.packets);
+      writeFileSync(join(src,"FogClient.java"),fog.client);
+    }
     if(playerMotion){
       writeFileSync(join(src,"PlayerMotionPackets.java"),playerMotion.packet);
       writeFileSync(join(src,"PlayerMotionClient.java"),playerMotion.client);
@@ -179,7 +188,7 @@ export function applyNeoForgeEntities(
     }
     writeFileSync(
       join(src, "Entry.java"),
-      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${playerMotion?"PlayerMotionPackets.register(bus);":""}${containerSources?"ContainerMenus.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${worldgen ? "ContentWorldgen.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?(forge?"HudClient.register(bus);":"HudClient.register();"):""}${playerMotion?"PlayerMotionClient.register();":""}${containerSources?"ContainerClient.register(bus);":""}${armorClient && !forge ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
+      `package ${pkg};\nimport net.neoforged.bus.api.IEventBus;import net.neoforged.fml.common.Mod;import net.neoforged.fml.loading.FMLEnvironment;import net.neoforged.api.distmarker.Dist;\n@Mod("${c.id}") public final class Entry {public Entry(IEventBus bus){${hudSources?"HudPackets.register(bus);":""}${fog?"FogPackets.register(bus);":""}${playerMotion?"PlayerMotionPackets.register(bus);":""}${containerSources?"ContainerMenus.register(bus);":""}${contentSources ? "ContentInit.register(bus);" : ""}${worldgen ? "ContentWorldgen.register(bus);" : ""}${entities.length ? "Entities.register(bus);" : ""}${particles.length ? "ParticleEffects.register(bus);" : ""}if(FMLEnvironment.dist==Dist.CLIENT) {${hudSources?(forge?"HudClient.register(bus);":"HudClient.register();"):""}${fog?"FogClient.register();":""}${playerMotion?"PlayerMotionClient.register();":""}${containerSources?"ContainerClient.register(bus);":""}${armorClient && !forge ? "ContentArmorClient.register(bus);" : ""}${projectileClient?"ProjectileClient.register(bus);":""}${entities.length ? "ClientEntities.register(bus);" : ""}${particles.length ? "ClientParticles.register(bus);" : ""}}${runtime ? `try{Class.forName("${pkg}.Bootstrap").getMethod("register",String.class,String.class).invoke(null,"neoforge","${c.id}");}catch(ReflectiveOperationException e){throw new IllegalStateException(e);}` : ""}}}\n`,
     );
     writeFileSync(
       join(src, "Entities.java"),

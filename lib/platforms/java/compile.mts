@@ -30,12 +30,13 @@ export async function compileJava(
   });
   const worldgen = plan.worldgen && compileJavaWorldgen(c, target, plan.worldgen, worldgenFiles);
   const runtime = c.mode === "runtime";
+  const fogs = runtime ? plan.fogs ?? [] : [];
   const particles = loadJavaParticles(c, plan.particles);
   const needsBridge = !!(plan.huds.length || plan.screens.length || content.itemUses?.length);
   const generateFabric = target === "fabric" &&
     (runtime || entities.length || particles.length || hasContent(content) || needsBridge || worldgen);
   const generated = generateFabric
-    ? fabricEntities(c, entities, particles, content, needsBridge, worldgen)
+    ? fabricEntities(c, entities, particles, content, needsBridge, worldgen, fogs)
     : undefined;
   const files = runtime
     ? {
@@ -47,7 +48,7 @@ export async function compileJava(
     if (generateFabric)
       applyFabricEntities(c, entities, files, generated, particles, content, needsBridge, worldgen);
   } else {
-    applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target, worldgen);
+    applyNeoForgeEntities(c, entities, files, runtime, particles, content, needsBridge, target, worldgen, fogs);
   }
   // Minecraft 1.21.1 checks this tag in LivingEntity.canBreatheUnderwater.
   const aquatic = entities

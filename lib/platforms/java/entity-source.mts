@@ -242,7 +242,7 @@ export function javaEntitySource(
   if(passengers?.some(id=>!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)))throw Error("Invalid passenger: "+e.id);
   const allowed=passengers?'java.util.List.of('+passengers.map(id=>JSON.stringify(id)).join(",")+').contains(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(passenger.getType()).toString())':'passenger instanceof Player';
   const riding=e.rideable?`
-    @Override protected boolean canAddPassenger(Entity passenger){return ${allowed}&&getPassengers().isEmpty();}
+    @Override public boolean canAddPassenger(Entity passenger){return ${allowed}&&getPassengers().isEmpty();}
     @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){return new net.minecraft.world.phys.Vec3(${seat[0]}*scale,${seat[1]}*scale,${seat[2]}*scale);}
     ${e.rideable.control!==false?`@Override public LivingEntity getControllingPassenger(){return getFirstPassenger() instanceof Player player?player:null;}
     @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
@@ -252,6 +252,7 @@ export function javaEntitySource(
     e.client?.hitboxes && "rimeweave.mod_"+namespace+".GameAccess.Animated",
     viewer.fields && "rimeweave.mod_"+namespace+".GameAccess.ViewerVisuals",
     hasRanged && "net.minecraft.world.entity.monster.RangedAttackMob",
+    e.rideable && eventsClass + ".Rideable",
   ].filter(Boolean);
   return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${interfaces.length ? "implements "+interfaces.join(", "):""}{
   ${viewer.fields}
@@ -305,6 +306,7 @@ export function javaEntityEventsSource(namespace: string) {
 import java.util.*;
 import net.minecraft.world.entity.Entity;
 public final class EntityEvents {
+  public interface Rideable { boolean canAddPassenger(Entity passenger); }
   private static final Map<Object,Map<String,List<String>>> WATCHES=new WeakHashMap<>();
   public static void watch(Object server,String type,boolean enabled){synchronized(WATCHES){
     if(enabled)WATCHES.computeIfAbsent(server,key->new HashMap<>()).computeIfAbsent(type,key->new ArrayList<>());

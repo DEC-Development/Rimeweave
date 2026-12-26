@@ -66,6 +66,12 @@ export type EntityBehavior =
   | (ActionGoal & Speed & { kind: "panic" })
   | (ActionGoal & Speed & { kind: "breed" })
   | (ActionGoal & Speed & { kind: "followParent" })
+  | (ActionGoal & {
+      kind: "findMount";
+      distance: number;
+      startDelay: number;
+      maxFailedAttempts: number;
+    })
   | (ActionGoal & Speed & { kind: "meleeAttack"; trackTarget?: boolean })
   | (ActionGoal &
       Speed & {
@@ -140,6 +146,7 @@ export const ai = {
   },
   breed: optional("breed"),
   followParent: optional("followParent"),
+  findMount: required("findMount"),
   wander: optional("wander"),
   lookAtPlayer: optional("lookAtPlayer"),
   randomLook: optional("randomLook"),

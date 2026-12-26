@@ -106,7 +106,7 @@ export function loadJavaParticles(
   if (existsSync(directory)) visit(directory);
   for (const definition of definitions) {
     try {
-      const asset = compileParticle(root, definition.document);
+      const asset = compileParticle(root, definition.document, definition.loopTicks);
       if (identifiers.has(asset.id)) throw Error("Duplicate particle identifier " + asset.id);
       identifiers.add(asset.id);
       result.push(asset);
@@ -119,7 +119,7 @@ export function loadJavaParticles(
   return result.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-function compileParticle(root: string, data: unknown): ParticleAsset {
+function compileParticle(root: string, data: unknown, loopTicks = 0): ParticleAsset {
   const effect = record(record(data, "document").particle_effect, "particle_effect");
   keys(effect, ["description", "components"], "particle effect field");
   const description = record(effect.description, "description"),
@@ -283,6 +283,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     expr(steady.spawn_rate ?? 10),
     expr(steady.max_particles ?? 50),
     expr(duration),
+    loopTicks,
     JSON.stringify(shape),
     vector(dims, 3),
     vector(geometry.offset ?? [0, 0, 0], 3),
@@ -306,7 +307,7 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     `${height}d`,
     flipbookPlan,
     tint,
-    material === "particles_blend" || material === "particles_add",
+    material === "particles_add" ? "Material.ADDITIVE" : material === "particles_blend" ? "Material.TRANSLUCENT" : "Material.OPAQUE",
     Object.hasOwn(components, "minecraft:particle_appearance_lighting"),
     Object.hasOwn(components, "minecraft:particle_motion_collision"),
     expr(collision.enabled ?? 1),
@@ -315,5 +316,5 @@ function compileParticle(root: string, data: unknown): ParticleAsset {
     expr(collision.coefficient_of_restitution ?? 0),
     collision.expire_on_contact === true,
   ].join(",")})`;
-  return { id, namespace, path, plan, texture, steady:isSteady, collision:Object.hasOwn(components,"minecraft:particle_motion_collision") };
+  return { id, namespace, path, plan, texture, steady:isSteady && loopTicks === 0, collision:Object.hasOwn(components,"minecraft:particle_motion_collision") };
 }

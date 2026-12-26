@@ -5,12 +5,15 @@ import { resolve } from "node:path";
 import { loadJavaParticles } from "../lib/compiler/particles/assets.mts";
 import {
   loadParticleDefinitions,
+  lowerParticle,
   serializeBedrockParticle,
 } from "../lib/compiler/particles/registry.mts";
 import { molang } from "../lib/compiler/particles/molang.mts";
 import { compileParticleExpression } from "../lib/compiler/particles/typescript.mts";
 import { emitMolang, emitJava } from "../lib/compiler/particles/expression.mts";
-import { resolveParticle } from "../sdk/particles.mts";
+import { defineParticle, resolveParticle } from "../sdk/particles.mts";
+import { createParticleManager } from "../sdk/particle-manager.mts";
+import { attachedParticle } from "../lib/compiler/particles/attachments.mts";
 import {
   javaParticleResources,
   javaParticleSources,
@@ -126,4 +129,58 @@ test("TypeScript particle expressions emit Molang and external values retain def
     () => resolveParticle({ id: "demo:snow", variables: { scale: 1 } }, { invalid: 2 }),
     /Unknown particle variable/,
   );
+});
+
+
+test("manual particle batches and finite steady cycles compile with bounded lifetimes", () => {
+  const texture = "textures/particle/snow" as const;
+  const particle = { lifetime: 1, appearance: { size: [0.1, 0.1] as const } };
+  const manual = defineParticle("demo:manual", { amount: 4 }, {
+    texture, particle, material: "additive",
+    emitter: { rate: { kind: "manual", count: ({ vars }) => vars.amount, maxParticles: 50 } },
+  });
+  const loop = defineParticle("demo:loop", {}, {
+    texture, particle,
+    emitter: { rate: { kind: "steady", perSecond: 10, maxParticles: 50 },
+      loop: { activeTicks: 11, sleepTicks: 4, cycles: 3 } },
+  });
+  const manualDocument = lowerParticle(manual, "1.26.10");
+  const manualBedrock = JSON.parse(serializeBedrockParticle(manualDocument)).particle_effect;
+  assert.equal(manualBedrock.description.basic_render_parameters.material, "particles_add");
+  assert.deepEqual(manualBedrock.components["minecraft:emitter_rate_instant"].num_particles,
+    { expression: "math.clamp(math.floor((variable.amount ?? 4)),0,50)", version: 0 });
+  assert.equal(manualBedrock.components["minecraft:emitter_rate_manual"], undefined);
+  const loopDocument = lowerParticle(loop);
+  const loopBedrock = JSON.parse(serializeBedrockParticle(loopDocument)).particle_effect.components;
+  assert.equal(loopBedrock["minecraft:emitter_lifetime_once"].active_time, 41 / 20);
+  assert.equal(loopBedrock["minecraft:emitter_lifetime_looping"], undefined);
+  assert.match(loopBedrock["minecraft:emitter_rate_steady"].spawn_rate, /math\.mod\(math\.floor.*15\) < 11.*\? 10 : 0/);
+  const project = config(resolve("examples/particles"));
+  const assets = loadJavaParticles(project, [manualDocument, loopDocument]);
+  assert.match(assets.find(asset => asset.id === manual.id)!.plan, /Material\.ADDITIVE/);
+  const javaLoop = assets.find(asset => asset.id === loop.id)!;
+  assert.equal(javaLoop.steady, false);
+  assert.match(javaLoop.plan, /p\.emitter\.age.*%\(15d\).*<\(11d\).*p->\(2\.05d\),41/);
+  assert.throws(() => attachedParticle(project, [loopDocument], { particle: loop.id, locator: "tip" }), /world spawn/);
+  assert.throws(() => lowerParticle({ ...loop, definition: { ...loop.definition,
+    emitter: { ...loop.definition.emitter, loop: { activeTicks: 11, cycles: Infinity } },
+  } }), /finish within/);
+  assert.throws(() => lowerParticle({ ...manual, definition: { ...manual.definition,
+    emitter: { ...manual.definition.emitter, duration: 1 },
+  } }), /no duration/);
+
+  let advance = () => {};
+  const manager = createParticleManager({ spawn() {} }, {
+    runInterval(callback) { advance = callback; return 1; }, clearRun() {},
+  });
+  manager.setLimits({ maxParticles: 100, maxEmittersPerTick: 2 });
+  const position = { dimension: "overworld", x: 0, y: 0, z: 0 } as const;
+  manager.spawn(manual, position, { amount: 100 });
+  manager.spawn(loop, position);
+  assert.equal(manager.stats.reserved, 100);
+  for (let tick = 0; tick < 41; tick++) advance();
+  assert.equal(manager.stats.reserved, 50);
+  for (let tick = 41; tick < 62; tick++) advance();
+  assert.equal(manager.stats.reserved, 0);
+  manager.dispose();
 });

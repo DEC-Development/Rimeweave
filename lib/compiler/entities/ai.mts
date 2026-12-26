@@ -32,6 +32,7 @@ const nativeControls: Record<EntityBehavior["kind"], readonly BehaviorControl[]>
   tempt: ["move", "look"],
   breed: ["move", "look"],
   followParent: ["move"],
+  findMount: ["move"],
   meleeAttack: ["move", "look"],
   rangedAttack: ["move", "look"],
   moveTowardsTarget: ["move"],
@@ -129,6 +130,11 @@ export function validateBehaviorParameters(id: string, behavior: EntityBehavior)
     if (behavior.kind === "avoid" && !(behavior.distance > 0))
       throw Error("Avoid requires distance for " + id);
   }
+  if (behavior.kind === "findMount" && (
+    !Number.isFinite(behavior.distance) || behavior.distance <= 0 ||
+    !Number.isSafeInteger(behavior.startDelay) || behavior.startDelay < 0 || behavior.startDelay > 2147483647 ||
+    !Number.isSafeInteger(behavior.maxFailedAttempts) || behavior.maxFailedAttempts < 1 || behavior.maxFailedAttempts > 2147483647
+  )) throw Error("Invalid find mount behavior for " + id);
   if (behavior.kind === "tempt") validateFoods(behavior.items, id);
   if (behavior.kind === "leapAtTarget" && behavior.height !== undefined && (!Number.isFinite(behavior.height) || behavior.height <= 0 || behavior.height > 4)) throw Error("Invalid leap height: " + id);
   if(behavior.kind==="summon"){

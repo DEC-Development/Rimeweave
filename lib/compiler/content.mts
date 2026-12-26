@@ -209,8 +209,6 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
       throw Error("Invalid block light: " + block.id);
     if (block.dropsSelf !== undefined && typeof block.dropsSelf !== "boolean")
       throw Error("Invalid block drops: " + block.id);
-    if (block.events?.afterBreak && (c.targets.includes("neoforge")||c.targets.includes("forge")))
-      throw Error("afterBreak is unavailable on NeoForge: " + block.id);
   }
   for (const item of definitions.items) {
     const tool=toolProfile(item), durability=maxDurability(item);

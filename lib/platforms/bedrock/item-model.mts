@@ -2,9 +2,9 @@ import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { ArmorSlot } from "../../../sdk/item.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-import { heldGeometry, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
+import { wornAnimation, heldGeometry, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 import { chargeTicks, rangedAppearance } from "../../compiler/items/projectiles.mts";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const armorGeometry: Record<ArmorSlot, string> = {
@@ -127,19 +127,22 @@ export function itemAttachable(c: Config, item: ItemPlan, rp: string, files: Fil
   const armor = gear && gear.slot !== "offhand" ? gear : undefined;
   if (armor) {
     let geometryId = "geometry.humanoid.armor." + armorGeometry[armor.slot];
-    let poseAnimation: string | undefined;
+    let wornAnimationId: string | undefined;
     if (armor.geometry) {
       const geometry = loadItemGeometry(c, { geometry: armor.geometry });
-      const posePath = join(c.root, "assets", armor.geometry.replace(/\.geo\.json$/, ".pose"));
-      if (existsSync(posePath)) {
-        const bones = JSON.parse(readFileSync(posePath, "utf8"));
-        if (!bones || typeof bones !== "object" || Array.isArray(bones) ||
-            Object.keys(bones).some(name => !geometry.bones.some(bone => bone.name === name)))
-          throw Error("Invalid wearable pose: " + armor.geometry);
-        poseAnimation = `animation.rimeweave.${c.id}.${item.id}.worn_pose`;
+      const modelPath = join(c.root, "assets", armor.geometry.slice(0, -".geo.json".length));
+      const motion = wornAnimation(modelPath, geometry.bones.map((bone) => bone.name));
+      const animation = motion?.tracks ? {
+        loop: true, animation_length: motion.duration,
+        bones: Object.fromEntries([...motion.tracks].map(([name, frames]) => [name, {
+          rotation: Object.fromEntries(frames.map(([time, post]) => [time, { post, lerp_mode: "catmullrom" }])),
+        }])),
+      } : motion && { loop: true, bones: motion.pose };
+      if (animation) {
+        wornAnimationId = `animation.rimeweave.${c.id}.${item.id}.worn_pose`;
         files[`${rp}/animations/rimeweave/${item.id}.worn_pose.json`] = JSON.stringify({
           format_version: "1.8.0",
-          animations: { [poseAnimation]: { loop: true, bones } },
+          animations: { [wornAnimationId]: animation },
         });
       }
       geometryId = "geometry.rimeweave." + c.id + "." + item.id + ".worn";
@@ -166,10 +169,10 @@ export function itemAttachable(c: Config, item: ItemPlan, rp: string, files: Fil
               enchanted: "textures/misc/enchanted_item_glint",
             },
             geometry: { default: geometryId },
-            ...(poseAnimation ? { animations: { worn_pose: poseAnimation } } : {}),
+            ...(wornAnimationId ? { animations: { worn_pose: wornAnimationId } } : {}),
             scripts: {
               parent_setup: "variable." + armorLayer[armor.slot] + "_layer_visible = 0.0;",
-              ...(poseAnimation ? { animate: ["worn_pose"] } : {}),
+              ...(wornAnimationId ? { animate: ["worn_pose"] } : {}),
             },
             render_controllers: ["controller.render.armor"],
           },

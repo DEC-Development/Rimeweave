@@ -57,10 +57,17 @@ events.block.interact.before.subscribe(event=>{
   event.cancel();
 });
 events.block.break.before.subscribe(event => {
+  if(event.block.typeId === "mock:trellis")return;
   if(event.block.typeId !== "minecraft:stone" || event.block.dimensionId !== "overworld" || event.block.x !== 3 || event.block.y !== 64 || event.block.z !== -5) throw Error("block snapshot: " + JSON.stringify(event));
   event.cancel();
 });
-if(events.block.break.after.supported) events.block.break.after.subscribe(() => world.getPlayers()[0].runCommand("say broken"));
+events.block.break.after.subscribe(({block}) => {
+  if(block.typeId === "minecraft:stone")world.getPlayers()[0].runCommand("say broken");
+});
+__content.block({id:"trellis",texture:"textures/block/trellis",events:{afterBreak({block, player}) {
+  if(block.x !== 3 || block.y !== 64 || block.z !== -5 || player.name !== "Alex") throw Error("break snapshot");
+  world.getPlayers()[0].runCommand("say trellis removed");
+}}});
 __content.block({id:"frost",texture:"textures/block/frost",events:{onPlace({block,previousTypeId}){
   if (block.typeId !== "mock:frost" || previousTypeId !== "minecraft:air")throw Error("content block snapshot");
   world.getPlayers()[0].runCommand("say frost placed");
@@ -72,7 +79,7 @@ __content.item({id:"wand",texture:"textures/item/wand",events:{onUse({item,playe
 const durabilityHistory=[];
 let beforeMineCalls=0;
 __content.item({id:"pick",texture:"textures/item/pick",tool:{kind:"pickaxe"},events:{
-  beforeMine(event){if(event.item.durability?.remaining!==10)throw Error("mining item snapshot");beforeMineCalls++;event.cancel();},
+  beforeMine(event){if(event.block.typeId==="mock:trellis")return;if(event.item.durability?.remaining!==10)throw Error("mining item snapshot");beforeMineCalls++;event.cancel();},
   onDurabilityChange(event){durabilityHistory.push(event.cause+":"+event.remaining);},
   onRepair(event){durabilityHistory.push("repaired:"+event.remaining);}
 }});

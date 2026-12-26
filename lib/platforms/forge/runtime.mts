@@ -26,6 +26,7 @@ import rimeweave.mod_${c.id}.*;
 public final class ForgeServerAdapter {
   private static final Gson JSON = new Gson();
   private final Map<MinecraftServer,Runtime> runtimes = new IdentityHashMap<>();
+  private final Map<MinecraftServer,List<Runnable>> pendingBreaks = new IdentityHashMap<>();
   private final Set<MinecraftServer> stopping = Collections.newSetFromMap(new IdentityHashMap<>());
   private final String id;
   private ForgeServerAdapter(String id){this.id=id;}
@@ -40,20 +41,41 @@ public final class ForgeServerAdapter {
   }
   private boolean event(ServerPlayer player,String name,Map<String,Object> fields){
     if(stopping.contains(player.server))return false;
+    return get(player.server).dispatch(name, snapshot(player, fields));
+  }
+  private String snapshot(ServerPlayer player,Map<String,Object> fields){
     Map<String,Object> data=new HashMap<>(fields);
     data.put("player",Map.of("id",player.getStringUUID(),"name",player.getGameProfile().getName()));
-    return get(player.server).dispatch(name,JSON.toJson(data));
+    return JSON.toJson(data);
   }
   private void listen(){
     var bus=MinecraftForge.EVENT_BUS;
-    bus.addListener((TickEvent.ServerTickEvent.Post e)->{if(!stopping.contains(e.getServer()))get(e.getServer()).tick();});
+    bus.addListener((TickEvent.ServerTickEvent.Post e)->{
+      var server=e.getServer();
+      if(stopping.contains(server))return;
+      var checks=pendingBreaks.remove(server);
+      if(checks!=null)checks.forEach(Runnable::run);
+      get(server).tick();
+    });
     // Dispose entity controllers while their native entities are still loaded.
-    bus.addListener((ServerStoppingEvent e)->{stopping.add(e.getServer());var runtime=runtimes.remove(e.getServer());if(runtime!=null)try{runtime.close();}catch(Exception error){throw new IllegalStateException(error);}});
+    bus.addListener((ServerStoppingEvent e)->{stopping.add(e.getServer());pendingBreaks.remove(e.getServer());var runtime=runtimes.remove(e.getServer());if(runtime!=null)try{runtime.close();}catch(Exception error){throw new IllegalStateException(error);}});
     bus.addListener((ServerStoppedEvent e)->stopping.remove(e.getServer()));
     bus.addListener((PlayerEvent.PlayerLoggedInEvent e)->{if(e.getEntity() instanceof ServerPlayer p)event(p,"player.join",Map.of());});
     bus.addListener((PlayerEvent.PlayerLoggedOutEvent e)->{if(e.getEntity() instanceof ServerPlayer p)event(p,"player.leave",Map.of());});
     bus.addListener((BlockEvent.BreakEvent e)->{
-      if(!e.isCanceled()&&e.getPlayer() instanceof ServerPlayer p&&event(p,"block.break.before",Map.of("block",block(p,e.getPos(),e.getState()))))e.setCanceled(true);
+      if(e.isCanceled() || !(e.getPlayer() instanceof ServerPlayer p) || stopping.contains(p.server))return;
+      var runtime=get(p.server);
+      if(!runtime.watches("block.break.before") && !runtime.watches("block.break.after"))return;
+      var pos=e.getPos().immutable();
+      var state=e.getState();
+      String data=snapshot(p,Map.of("block",block(p,pos,state)));
+      if(runtime.dispatch("block.break.before",data))e.setCanceled(true);
+      else if(runtime.watches("block.break.after")){
+        pendingBreaks.computeIfAbsent(p.server,key->new ArrayList<>()).add(()->{
+          if(!e.isCanceled() && !e.getLevel().getBlockState(pos).is(state.getBlock()))
+            runtime.dispatch("block.break.after",data);
+        });
+      }
     });
     bus.addListener((PlayerInteractEvent.RightClickBlock e)->{
       if(!e.isCanceled()&&e.getEntity() instanceof ServerPlayer p&&event(p,"block.interact.before",Map.of("block",block(p,e.getPos(),e.getLevel().getBlockState(e.getPos()))))){e.setCancellationResult(InteractionResult.FAIL);e.setCanceled(true);}
@@ -84,7 +106,7 @@ public final class ForgeServerAdapter {
     public List<? extends Runtime.Player> players(){return server.getPlayerList().getPlayers().stream().map(Player::new).toList();}
     public void sendMessage(String text){for(var player:players())player.sendMessage(text);}
     public String game(String op,String args){return GameAccess.invoke(server,op,args);}
-    public boolean supportsEvent(String name){return Set.of("system.tick","player.join","player.leave","block.break.before","block.interact.before","item.use.before","entity.hurt.before","entity.hurt.after","entity.death","entity.load","entity.unload","entity.spawn").contains(name);}
+    public boolean supportsEvent(String name){return Set.of("system.tick","player.join","player.leave","block.break.before","block.break.after","block.interact.before","item.use.before","entity.hurt.before","entity.hurt.after","entity.death","entity.load","entity.unload","entity.spawn").contains(name);}
     public Map<String,String> spawnEntity(String type,Map<String,Object> location){
       JsonObject args=new JsonObject();args.addProperty("dimension",String.valueOf(location.get("dimension")));args.addProperty("typeId",type);args.add("position",JSON.toJsonTree(location));
       var value=JsonParser.parseString(game("dimension.spawn",args.toString())).getAsJsonObject();return Map.of("id",value.get("id").getAsString(),"typeId",type);

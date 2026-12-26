@@ -52,6 +52,22 @@ export type ParticleShape<V extends ParticleVariables> = (
   | { kind: "box"; halfDimensions: Vector3<V>; surface?: boolean }
 ) & { offset?: Vector3<V>; direction?: Direction<V> };
 
+export interface ParticleLoop {
+  readonly activeTicks: number;
+  readonly sleepTicks?: number;
+  readonly cycles: number;
+}
+
+/** @internal Full elapsed ticks through the end of the last active window. */
+export function particleLoopTicks({ activeTicks, sleepTicks = 0, cycles }: ParticleLoop): number {
+  const total = activeTicks * cycles + sleepTicks * (cycles - 1);
+  if (!Number.isSafeInteger(activeTicks) || activeTicks < 1 ||
+      !Number.isSafeInteger(sleepTicks) || sleepTicks < 0 ||
+      !Number.isSafeInteger(cycles) || cycles < 1 || total > 12000)
+    throw Error("Particle loop must use whole ticks and finish within 12000 ticks");
+  return total;
+}
+
 export interface ParticleDefinition<V extends ParticleVariables> {
   readonly wiki?: import("./wiki.mts").WikiNotes;
   /** Optional conservative cost for effects whose expressions cannot be bounded statically. */
@@ -61,8 +77,12 @@ export interface ParticleDefinition<V extends ParticleVariables> {
   readonly emitter: {
     readonly rate:
       | { kind: "instant"; count: ParticleExpression<V> }
+      /** One explicit spawn emits a batch. Count is rounded down and clamped to the declared cap. */
+      | { kind: "manual"; count: ParticleExpression<V>; maxParticles: number }
       | { kind: "steady"; perSecond: ParticleExpression<V>; maxParticles: ParticleExpression<V> };
     readonly duration?: ParticleExpression<V>;
+    /** Finite steady emission windows, with optional pauses and continuous emitter age. Replaces duration. */
+    readonly loop?: ParticleLoop;
     readonly shape?: ParticleShape<V>;
   };
   readonly particle: {

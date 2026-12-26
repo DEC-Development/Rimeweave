@@ -5,7 +5,8 @@ public class Level {
  public static final ResourceKey OVERWORLD=new ResourceKey(),NETHER=new ResourceKey(),END=new ResourceKey();
  public static String lastId;
  public final boolean isClientSide=false;
- public Object getBlockState(Object pos){return pos;}
+ public Object replacement;
+ public Object getBlockState(Object pos){return replacement == null ? pos : replacement;}
  public final Object server;
  private final java.util.Map<java.util.UUID,Entity> entities=new java.util.LinkedHashMap<>();
  public Level(Object server){this.server=server;}

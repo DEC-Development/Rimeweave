@@ -25,6 +25,9 @@ export function resources(c: Config, target: Target, files: Files) {
         visit(src, path + (blockModels ? "blocks" : entry.name) + "/");
         continue;
       }
+      // Wearable motion is compiled into an animation, not a model resource.
+      if ((target === "bedrock" || target === "levilamina") && path.includes("/models/") &&
+          entry.name.endsWith(".motion.json") && existsSync(src.slice(0, -".motion.json".length) + ".geo.json")) continue;
       const dest = path + entry.name;
       if (!entry.isFile()) throw Error("Unsupported resource " + src);
       if (used.has(dest.toLowerCase())) {
