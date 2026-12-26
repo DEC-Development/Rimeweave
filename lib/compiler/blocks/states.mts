@@ -65,6 +65,7 @@ export function blockCombinations(block: BlockPlan) {
   return combinations.map((state) => {
     const properties = {
       texture: block.texture,
+      materials: { ...(block.materials === "variants" ? {} : block.materials) },
       model: block.model as import("../../../sdk/block.mts").BlockModel | false | undefined,
       light: block.light,
       collision: block.collision,
@@ -72,7 +73,8 @@ export function blockCombinations(block: BlockPlan) {
       redstone: block.redstone,
     };
     for (const variant of block.variants ?? [])
-      if (Object.entries(variant.when).every(([key, value]) => state[key] === value))
+      if (Object.entries(variant.when).every(([key, value]) => state[key] === value)) {
+        Object.assign(properties.materials, variant.materials);
         for (const key of [
           "texture",
           "model",
@@ -83,6 +85,7 @@ export function blockCombinations(block: BlockPlan) {
         ] as const) {
           if (variant[key] !== undefined) Object.assign(properties, { [key]: variant[key] });
         }
+      }
     return { state, ...properties };
   });
 }

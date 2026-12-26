@@ -72,6 +72,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       JSON.stringify({
         id: c.id,
         toolchain: java1211,
+        entityBuilder: "fabric-no-dfu-id",
         entities,
         ...(entities.length ? {textures:entities.map(entity=>javaEntityTexture(c,entity))} : {}),
         sources: entities.map((entity, index) => javaEntitySource(entity, "Entity" + index, c.id)),
@@ -202,7 +203,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         `package ${pkg};\n${javaEntityImports}\n${javaEntitySource(e, clazz, c.id)}\n`,
       );
       registrations.push(
-        `public static final EntityType<${clazz}> ${constant} = Registry.register(BuiltInRegistries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("${c.id}","${e.id}"),EntityType.Builder.of(${clazz}::new,MobCategory.${spawnCategory(e)}).sized(${e.size.width}f,${e.size.height}f).build("${c.id}:${e.id}"));`,
+        `public static final EntityType<${clazz}> ${constant} = Registry.register(BuiltInRegistries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("${c.id}","${e.id}"),EntityType.Builder.of(${clazz}::new,MobCategory.${spawnCategory(e)}).sized(${e.size.width}f,${e.size.height}f).build());`,
       );
       attributes.push(
         `FabricDefaultAttributeRegistry.register(${constant},${clazz}.attributes());`,

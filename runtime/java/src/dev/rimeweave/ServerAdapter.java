@@ -336,7 +336,10 @@ public final class ServerAdapter {
             Object list = call(playerManager(), map("net.minecraft.class_3324", "method_14571",
                 "()Ljava/util/List;", "getPlayers"));
             List<Runtime.Player> result = new ArrayList<>();
-            for (Object player : (List<?>) list) result.add(new GamePlayer(player));
+            // PlayerList retains removed players until respawn; their level handles are already gone.
+            String removed = map("net.minecraft.class_1297", "method_31481", "()Z", "isRemoved");
+            for (Object player : (List<?>) list)
+                if (!Boolean.TRUE.equals(call(player, removed))) result.add(new GamePlayer(player));
             return result;
         }
         public boolean supportsEvent(String name) {

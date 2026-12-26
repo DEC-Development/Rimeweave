@@ -103,7 +103,7 @@ public final class ForgeServerAdapter {
     throw new IllegalStateException("Entity no longer loaded: "+id);
   }
   private record Host(MinecraftServer server) implements Runtime.Host{
-    public List<? extends Runtime.Player> players(){return server.getPlayerList().getPlayers().stream().map(Player::new).toList();}
+    public List<? extends Runtime.Player> players(){return server.getPlayerList().getPlayers().stream().filter(p->!p.isRemoved()).map(Player::new).toList();}
     public void sendMessage(String text){for(var player:players())player.sendMessage(text);}
     public String game(String op,String args){return GameAccess.invoke(server,op,args);}
     public boolean supportsEvent(String name){return Set.of("system.tick","player.join","player.leave","block.break.before","block.break.after","block.place.after","block.interact.before","item.use.before","entity.hurt.before","entity.hurt.after","entity.death","entity.load","entity.unload","entity.spawn").contains(name);}

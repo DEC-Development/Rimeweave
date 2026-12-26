@@ -185,6 +185,10 @@ export interface ProjectileDefinition extends ProjectileCallbacks {
   readonly wiki?: import("./wiki.mts").WikiNotes;
   readonly id: string;
   readonly texture: `textures/${string}`;
+  /** Cuboid geometry rendered in flight on Fabric and NeoForge. */
+  readonly javaModel?: Pick<ItemModelDefinition, "geometry"> & { readonly scale: number };
+  /** Registered particle effect emitted at the projectile on each Java client tick. */
+  readonly javaTrailParticle?: `${string}:${string}`;
   readonly damage: number;
   /** Full-power launch speed in blocks per tick. */
   readonly speed?: number;

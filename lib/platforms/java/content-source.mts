@@ -327,13 +327,39 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
     const id = c.id + ":" + block.id;
     const combinations=blockCombinations(block);
     const models=new Map<string,string>();
-    function model(value:{texture:`textures/${string}`;model?:import("../../../sdk/block.mts").BlockModel|false}){
-      const key=JSON.stringify([value.texture,value.model||null]);
+    function model(value: typeof combinations[number]){
+      const key=JSON.stringify([value.texture,value.model||null,value.model && value.materials]);
       let name=models.get(key);
       if(name)return name;
       name=models.size?block.id+"_rw_variant_"+models.size:block.id;
       models.set(key,name);
-      json(base+"models/block/"+name+".json",block.plant ? { parent: "minecraft:block/" + block.plant, textures: { [block.plant]: texture(value.texture) } } : value.model?{parent:"minecraft:block/block",textures:{layer0:texture(value.texture),particle:texture(value.texture)},elements:javaItemElements(loadItemGeometry(c,value.model),[8,0,8])}:{parent:"minecraft:block/cube_all",textures:{all:texture(value.texture)}});
+      const layer0 = texture(value.texture);
+      if (block.plant) {
+        json(base+"models/block/"+name+".json", {parent:"minecraft:block/"+block.plant,textures:{[block.plant]:layer0}});
+      } else if (value.model) {
+        const textures: Record<string,string> = { layer0, particle: layer0 };
+        const layers = new Map([[layer0,"layer0"]]);
+        const elements = javaItemElements(loadItemGeometry(c,value.model), [8,0,8], face => {
+          const materials = value.materials;
+          let entry = materials[face] ?? materials["*"];
+          const seen = new Set<string>();
+          while (typeof entry === "string") {
+            if (seen.has(entry)) throw Error("Cyclic material alias on " + id + ": " + entry);
+            seen.add(entry);
+            entry = materials[entry];
+          }
+          const sprite = entry?.texture ? texture(entry.texture) : layer0;
+          let key = layers.get(sprite);
+          if (!key) {
+            key = "layer" + layers.size;
+            textures[key] = sprite;
+            if (layers.size === 1) textures.particle = sprite;
+            layers.set(sprite,key);
+          }
+          return "#" + key;
+        });
+        json(base+"models/block/"+name+".json", {parent:"minecraft:block/block",textures,elements});
+      } else json(base+"models/block/"+name+".json", {parent:"minecraft:block/cube_all",textures:{all:layer0}});
       return name;
     }
     const initialModel=model(combinations[0]);
@@ -354,7 +380,13 @@ export function javaContentResources(c: Config, content: ContentDefinitions, fil
         ],
       });
   }
-  for (const projectile of content.projectiles??[]) json(base+"models/item/rw_projectile_"+projectile.id+".json",{parent:"minecraft:item/generated",textures:{layer0:texture(projectile.texture)}});
+  for (const projectile of content.projectiles ?? []) {
+    const layer0 = texture(projectile.texture);
+    const model = projectile.javaModel;
+    json(base + "models/item/rw_projectile_" + projectile.id + ".json", model
+      ? { textures: { layer0, particle: layer0 }, elements: javaItemElements(loadItemGeometry(c, model)) }
+      : { parent: "minecraft:item/generated", textures: { layer0 } });
+  }
   const armorTags = new Map<string, string[]>();
   const toolTags=new Map<string,string[]>();
   const armorTagNames = {

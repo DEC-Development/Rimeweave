@@ -119,6 +119,12 @@ const handle = system.runInterval(() => {
       player.runCommand("say ok"); system.clearRun(handle); }
   }
 }, 1);
+let playerTick=0;
+const checkRespawn=system.runInterval(()=>{
+  playerTick++;
+  if(playerTick===4 && world.getPlayers().some(p=>p.name==="Alex"))throw Error("removed player still enumerated");
+  if(playerTick===5){world.getPlayers()[0]?.sendMessage("returned");system.clearRun(checkRespawn);}
+},1);
 let equipmentTick=0;
 const stopEquipment=system.runInterval(()=>{
   if(++equipmentTick===3) {

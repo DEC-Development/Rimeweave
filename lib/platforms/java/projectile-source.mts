@@ -34,7 +34,7 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
       field = "PROJECTILE_" + index,
       id = c.id + ":" + p.id,
       sprite = "SPRITE_" + index;
-    const createType = `EntityType.Builder.<${cls}>of(${cls}::new,MobCategory.MISC).sized(0.25f,0.25f).clientTrackingRange(8).updateInterval(2).build("${id}")`;
+    const createType = `EntityType.Builder.<${cls}>of(${cls}::new,MobCategory.MISC).sized(0.25f,0.25f).clientTrackingRange(8).updateInterval(2).build(${neo ? JSON.stringify(id) : ""})`;
     fields.push(
       neo
         ? `static final Supplier<EntityType<${cls}>> ${field}=PROJECTILE_TYPES.register("${p.id}",()->${createType});`
@@ -79,6 +79,13 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
       : p.damageGrowth
       ? `DAMAGE_STAGES[Math.min(DAMAGE_STAGES.length-1,tickCount/${p.damageGrowth.intervalTicks ?? 1})]`
       : String(p.damage) + "f";
+    const trail = p.javaTrailParticle;
+    if (trail && !/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(trail))
+      throw Error("Invalid projectile trail particle: " + id);
+    const emitTrail = trail ? `
+        if(level().isClientSide&&!isRemoved()&&BuiltInRegistries.PARTICLE_TYPE.get(ResourceLocation.parse("${trail}")) instanceof ParticleEffectType effect){
+          level().addParticle(new ParticleEffectType.Options(effect,Map.of()),getX(),getY(),getZ(),0,0,0);
+        }` : "";
     classes.push(`static final class ${cls} extends ThrowableItemProjectile {
       ${p.damageGrowth ? `private static final int[] DAMAGE_STAGES={${damageStages.join(",")}};` : ""}
       ${cls}(EntityType<? extends ${cls}> type,Level level){super(type,level);}

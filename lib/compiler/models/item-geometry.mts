@@ -7,7 +7,7 @@ import type { ItemModelDefinition, ArmorSlot } from "../../../sdk/item.mts";
 type Vec3 = [number, number, number];
 type Vec2 = [number, number];
 type Face = "north" | "south" | "east" | "west" | "up" | "down";
-type FaceUV = { uv: Vec2; uv_size?: Vec2 };
+type FaceUV = { material_instance?: string; uv: Vec2; uv_size?: Vec2 };
 interface Cube {
   origin: Vec3;
   size: Vec3;
@@ -71,7 +71,7 @@ export function loadItemGeometry(c: Config, model: ItemModelDefinition): Geometr
       if (transform !== undefined && !vector(transform, 3))
         throw Error("Invalid item model bone transform");
     for (const cube of bone.cubes ?? []) {
-      if (!vector(cube.origin, 3) || !vector(cube.size, 3) || cube.size.some((n) => n <= 0))
+      if (!vector(cube.origin, 3) || !vector(cube.size, 3) || cube.size.some((n) => n < 0) || cube.size.filter(n => n > 0).length < 2)
         throw Error("Invalid item model cube");
       if (!Array.isArray(cube.uv) && (!cube.uv || typeof cube.uv !== "object"))
         throw Error("Item model cube requires UV coordinates");
@@ -121,7 +121,7 @@ export function neteaseBlockGeometry(geometry: Geometry, identifier: string, tex
 const faces: Face[] = ["north", "south", "east", "west", "up", "down"];
 
 /** Converts static Bedrock cuboids into Java's baked item model elements. */
-export function javaItemElements(geometry: Geometry, offset: readonly [number,number,number] = [8,8,8]) {
+export function javaItemElements(geometry: Geometry, offset: readonly [number,number,number] = [8,8,8], material?: (name: string) => string) {
   const { texture_width: w, texture_height: h } = geometry.description;
   const elements: object[] = [];
   for (const bone of geometry.bones) {
@@ -144,8 +144,9 @@ export function javaItemElements(geometry: Geometry, offset: readonly [number,nu
         if (!vector(info.uv, 2) || !vector(size, 2)) throw Error("Invalid item model UV");
         const [u, v] = info.uv,
           [du, dv] = size;
+        if (material && (!du || !dv)) continue;
         renderedFaces[face] = {
-          texture: "#layer0",
+          texture: material ? material(info.material_instance ?? face) : "#layer0",
           uv: [(16 * u) / w, (16 * v) / h, (16 * (u + du)) / w, (16 * (v + dv)) / h],
         };
       }

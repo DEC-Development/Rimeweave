@@ -11,6 +11,8 @@ public class AdapterSmoke {
         public java.util.UUID getId() { return java.util.UUID.fromString("00000000-0000-0000-0000-000000000002"); }
     }
     public static class Player {
+        boolean removed;
+        public boolean method_31481(){return removed;}
         public Server server;
         public boolean method_7325(){return false;}
         public ItemFixture method_5998(Object hand){return new ItemFixture();}
@@ -74,6 +76,11 @@ public class AdapterSmoke {
         ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
         if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");
+        server.manager.player.removed=true;
+        ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
+        server.manager.player.removed=false;
+        ServerTickEvents.END_SERVER_TICK.listener.onEndTick(server);
+        if (!server.manager.player.message.equals("returned")) throw new AssertionError("respawn missing");
         ServerPlayConnectionEvents.DISCONNECT.listener.onDisconnect(handler,server);
         if(!server.manager.player.command.equals("say left 00000000-0000-0000-0000-000000000002"))throw new AssertionError("leave event");
         ServerLifecycleEvents.SERVER_STOPPED.listener.onServerStopped(server);

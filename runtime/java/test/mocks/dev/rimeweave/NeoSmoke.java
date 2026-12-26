@@ -15,6 +15,8 @@ public class NeoSmoke {
         public java.util.UUID getId() { return java.util.UUID.fromString("00000000-0000-0000-0000-000000000002"); }
     }
     public static class Player {
+        boolean removed;
+        public boolean isRemoved(){return removed;}
         public Server server;
         public boolean isSpectator(){return false;}
         public Server getServer() {return server;}
@@ -84,6 +86,11 @@ public class NeoSmoke {
         NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
         if (!server.manager.player.message.equals("Alex:2")) throw new AssertionError("clearRun failed");
         if (!server.manager.player.command.equals("say entity event")) throw new AssertionError("event binding failed");
+        server.manager.player.removed=true;
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        server.manager.player.removed=false;
+        NeoForge.EVENT_BUS.post(new ServerTickEvent.Post(server));
+        if (!server.manager.player.message.equals("returned")) throw new AssertionError("respawn missing");
         var trellis = new Trellis();
         var unchanged = new BlockEvent.BreakEvent(server.manager.player,server.level,trellis,trellis);
         NeoForge.EVENT_BUS.post(unchanged);
