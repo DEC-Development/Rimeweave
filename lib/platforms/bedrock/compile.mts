@@ -21,7 +21,7 @@ import { bedrockPlayerAnimations } from "./player-animation.mts";
 import { bedrockRuntime } from "./runtime.mts";
 import { bedrockScreens } from "./screen.mts";
 import { bedrockVersion } from "./version.mts";
-import { bedrockWorldgen } from "./worldgen.mts";
+import { bakeTemplates, bedrockWorldgen } from "./worldgen.mts";
 import { compileVanillaWorldgen } from "./vanilla-worldgen.mts";
 
 async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boolean) {
@@ -39,6 +39,11 @@ async function compileAddon(c: Config, plan: PreparedContent, scheduleRules: boo
   bedrockEntities(c, entities, files, "bedrock", particles);
   bedrockContent(c, content, files);
   if (content.dimensions?.length) await bedrockWorldgen(c, content.dimensions, files);
+  for (const { dimension, templates } of content.landmarks ?? []) {
+    for (const [name, data] of Object.entries(bakeTemplates(c.root, [{ variants: templates }]))) {
+      files[`${c.id}_BP/structures/${c.id}/${dimension}/${name}.mcstructure`] = data;
+    }
+  }
   if (plan.worldgen) compileVanillaWorldgen(c, plan.worldgen, files);
   if (!runtime && (content.effects?.length || content.enchantments?.length)) {
     const bundle = await bedrockRuntime(c, [], content, true);

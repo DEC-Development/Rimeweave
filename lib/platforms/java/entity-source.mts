@@ -262,6 +262,20 @@ export function javaEntitySource(
   private void rimeweaveGoal(int priority,Goal goal,boolean targeting){if(rimeweaveOwnedGoals==null)rimeweaveOwnedGoals=new ArrayList<>();rimeweaveOwnedGoals.add(goal);(targeting?targetSelector:goalSelector).addGoal(priority,goal);}
   public ${clazz}(EntityType<? extends ${parent}> type,Level level){super(type,level);${spawnAttributes(e)}${life.init}${moveControl}${e.gravity === false || navigation==="fly" ? "setNoGravity(true);" : ""}${initial ? `rimeweaveSetState(${start});` : ""}}
   ${life.fields}
+  ${Math.max(e.health, e.spawnRanges?.health?.[1] ?? 0) > 1024 ? `
+  // 1.21.1 caps generic.max_health at 1024. Keep the native saved base and
+  // modifier order, but lift that ceiling only for this entity's health.
+  @Override public double getAttributeValue(net.minecraft.core.Holder<Attribute> key){
+    if(key!=Attributes.MAX_HEALTH || getAttributeBaseValue(key)<=1024)return super.getAttributeValue(key);
+    var health=getAttribute(key);
+    double base=health.getBaseValue();
+    var modifiers=health.getModifiers();
+    for(var m:modifiers)if(m.operation()==AttributeModifier.Operation.ADD_VALUE)base+=m.amount();
+    double total=base;
+    for(var m:modifiers)if(m.operation()==AttributeModifier.Operation.ADD_MULTIPLIED_BASE)total+=base*m.amount();
+    for(var m:modifiers)if(m.operation()==AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL)total*=1+m.amount();
+    return Math.max(1,total);
+  }` : ""}
   ${spawnRules(e)}
   public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${e.knockbackResistance !== undefined ? `.add(Attributes.KNOCKBACK_RESISTANCE,${e.knockbackResistance})` : ""}${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
   ${navigationCode}

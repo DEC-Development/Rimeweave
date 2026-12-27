@@ -48,6 +48,8 @@ export type Processor = { readonly id: string; readonly groups: readonly (readon
 
 /** 按结构指定独立盐值、区块间距与最小分隔。 */
 export type StructureSet = {
+  /** Use the original placement only on a backend without the alternative dimension. */
+  readonly fallbackFor?: import("../worldgen.mts").WorldDefinition;
   readonly id: string; readonly salt: number; readonly separation: number; readonly spacing: number;
 };
 

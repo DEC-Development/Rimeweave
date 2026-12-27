@@ -1,6 +1,8 @@
 import type { Target } from "../../sdk/index.mts";
 import type { MinecraftVersions } from "./versions.mts";
 export interface Config {
+  /** Required project IDs mapped to minimum x.y.z versions. */
+  dependencies?: Record<string, string>;
   minecraft?: MinecraftVersions;
   /** Concrete game release resolved for this compilation task. */
   resolvedMinecraft?: string;

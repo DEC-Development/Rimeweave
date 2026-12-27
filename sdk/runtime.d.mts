@@ -104,7 +104,7 @@ export interface Player extends Entity, PlayerAccess {
 export declare const world: {
   /** Resolve a registered type for comparisons with a live snapshot. */
   typeId(type: import("./resource.mts").ResourceType): string;
-  matchesType(actual: string | import("./resource.mts").ResourceSnapshot | undefined, expected: import("./resource.mts").ResourceType): boolean;
+  matchesType(actual: string | import("./resource.mts").ResourceSnapshot | undefined, expected: import("./resource.mts").ResourceType | import("./worldgen.mts").WorldDefinition): boolean;
   matchesTypePrefix(actual: import("./resource.mts").ResourceSnapshot | undefined, prefix: string): boolean;
   isLocalType(typeId: string): boolean;
   readonly data: DataStore;

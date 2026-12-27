@@ -15,7 +15,10 @@ const str = (value: string): Tag => ({ type: 8, value });
 const obj = (value: Compound): Tag => ({ type: 10, value });
 const list = (element: number, value: Tag[]): Tag => ({ type: 9, element, value });
 
-function readBedrock(data: Buffer): Compound {
+export { type Compound, type Tag, int, str, obj, list, compound, entries, numbers, text };
+
+// Landmark slicing consumes the two large index lists directly as little-endian ints.
+export function readBedrock(data: Buffer, blockIndices?: Buffer[]): Compound {
   let offset = 0;
   const take = (length: number) => {
     if (length < 0 || length > data.length - offset) throw Error("Truncated Bedrock NBT");
@@ -35,7 +38,7 @@ function readBedrock(data: Buffer): Compound {
     if (length < 0 || length > (data.length - offset) / width) throw Error("Invalid Bedrock NBT array length");
     return Array.from({ length }, next);
   };
-  function read(type: number): Tag {
+  function read(type: number, parent?: string): Tag {
     switch (type) {
       case 1: return { type, value: data.readInt8(take(1)) };
       case 2: return { type, value: data.readInt16LE(take(2)) };
@@ -45,7 +48,9 @@ function readBedrock(data: Buffer): Compound {
       case 6: return { type, value: data.readDoubleLE(take(8)) };
       case 7: {
         const length = int32(), start = take(length);
-        return { type, value: data.subarray(start, start + length) };
+        const bytes = data.subarray(start, start + length);
+        // Retained block entities must not keep the entire source structure alive.
+        return { type, value: blockIndices ? Buffer.from(bytes) : bytes };
       }
       case 8: return str(string());
       case 9: {
@@ -54,7 +59,21 @@ function readBedrock(data: Buffer): Compound {
       }
       case 10: {
         const result: Compound = Object.create(null);
-        for (let kind = byte(); kind !== 0; kind = byte()) result[string()] = read(kind);
+        for (let kind = byte(); kind !== 0; kind = byte()) {
+          const key = string();
+          if (blockIndices && kind === 9 && key === "block_indices") {
+            const element = byte(), count = int32();
+            if ((element !== 9 && element !== 11) || count < 1 || count > 2) throw Error("Invalid structure block layers");
+            for (let i = 0; i < count; i++) {
+              const indexType = element === 9 ? byte() : 3;
+              const length = int32() * 4;
+              // Entity-only structures encode empty lists with TAG_End.
+              if (indexType !== 3 && (length || indexType !== 0)) throw Error("Expected Bedrock block indices");
+              const start = take(length);
+              blockIndices.push(data.subarray(start, start + length));
+            }
+          } else result[key] = read(kind);
+        }
         return obj(result);
       }
       case 11: return { type, value: array(4, int32) };
@@ -67,7 +86,7 @@ function readBedrock(data: Buffer): Compound {
   return compound(read(10));
 }
 
-function writeJava(root: Compound): Buffer {
+function writeNbt(root: Compound, little: boolean): Buffer {
   let data = Buffer.alloc(4096), offset = 0;
   function reserve(length: number) {
     if (offset + length > data.length) {
@@ -80,9 +99,15 @@ function writeJava(root: Compound): Buffer {
     return start;
   }
   function byte(value: number) { const at = reserve(1); data[at] = value; }
-  function int32(value: number) { const at = reserve(4); data.writeInt32BE(value, at); }
-  function long(value: bigint) { const at = reserve(8); data.writeBigInt64BE(value, at); }
+  function int32(value: number) { const at = reserve(4); data[little ? "writeInt32LE" : "writeInt32BE"](value, at); }
+  function long(value: bigint) { const at = reserve(8); data[little ? "writeBigInt64LE" : "writeBigInt64BE"](value, at); }
   function string(value: string) {
+    if (little) {
+      const length = Buffer.byteLength(value), start = reserve(2 + length);
+      data.writeUInt16LE(length, start);
+      data.write(value, start + 2, length, "utf8");
+      return;
+    }
     // Java's DataOutput.writeUTF uses modified UTF-8 over UTF-16 code units.
     const start = reserve(2);
     for (let i = 0; i < value.length; i++) {
@@ -96,11 +121,11 @@ function writeJava(root: Compound): Buffer {
   function write(tag: Tag) {
     switch (tag.type) {
       case 1: byte(tag.value); break;
-      case 2: { const at = reserve(2); data.writeInt16BE(tag.value, at); break; }
+      case 2: { const at = reserve(2); data[little ? "writeInt16LE" : "writeInt16BE"](tag.value, at); break; }
       case 3: int32(tag.value); break;
       case 4: long(tag.value); break;
-      case 5: { const at = reserve(4); data.writeFloatBE(tag.value, at); break; }
-      case 6: { const at = reserve(8); data.writeDoubleBE(tag.value, at); break; }
+      case 5: { const at = reserve(4); data[little ? "writeFloatLE" : "writeFloatBE"](tag.value, at); break; }
+      case 6: { const at = reserve(8); data[little ? "writeDoubleLE" : "writeDoubleBE"](tag.value, at); break; }
       case 7: { int32(tag.value.length); const at = reserve(tag.value.length); tag.value.copy(data, at); break; }
       case 8: string(tag.value); break;
       case 9: byte(tag.element); int32(tag.value.length); tag.value.forEach(write); break;
@@ -115,7 +140,15 @@ function writeJava(root: Compound): Buffer {
   byte(10);
   string("");
   write(obj(root));
-  return gzipSync(data.subarray(0, offset));
+  return data.subarray(0, offset);
+}
+
+export function writeBedrock(root: Compound): Buffer {
+  return Buffer.from(writeNbt(root, true));
+}
+
+function writeJava(root: Compound): Buffer {
+  return gzipSync(writeNbt(root, false));
 }
 
 function compound(tag?: Tag): Compound {
@@ -145,6 +178,7 @@ const vanillaNames: Record<string, string> = {
   wooden_pressure_plate: "oak_pressure_plate", standing_sign: "oak_sign", wall_sign: "oak_wall_sign",
   stonebrick: "stone_bricks", stone_stairs: "cobblestone_stairs", stone_block_slab: "smooth_stone_slab",
   double_stone_block_slab: "smooth_stone_slab", wooden_slab: "oak_slab", double_wooden_slab: "oak_slab",
+  trip_wire: "tripwire", red_nether_brick: "red_nether_bricks",
   mob_spawner: "spawner", web: "cobweb", yellow_flower: "dandelion",
   deadbush: "dead_bush", reeds: "sugar_cane", waterlily: "lily_pad", noteblock: "note_block",
   undyed_shulker_box: "shulker_box", bed: "red_bed", grass_path: "dirt_path",
@@ -264,7 +298,7 @@ function paletteEntry(entry: Compound, waterlogged: boolean, entity?: Compound):
       case "repeater_delay": properties.delay = String(Number(value) + 1); break;
       case "rail_direction": if (railShapes[Number(value)]) properties.shape = railShapes[Number(value)]; break;
       case "rail_data_bit": case "button_pressed_bit": properties.powered = boolean(value); break;
-      case "attached_bit": case "triggered_bit": properties[key.slice(0, -4)] = boolean(value); break;
+      case "disarmed_bit": case "attached_bit": case "triggered_bit": properties[key.slice(0, -4)] = boolean(value); break;
       case "lever_direction": {
         const [mount, axis] = value.split("_", 2);
         properties.face = mount === "up" ? "floor" : mount === "down" ? "ceiling" : "wall";
@@ -554,16 +588,16 @@ function itemFrame(pos: number[], source: Compound, data: Compound): Tag {
 
 /** Convert little-endian Bedrock .mcstructure to a Java 1.21.1 gzip structure template. */
 export function convertMcstructure(input: Buffer, namespace: string): Buffer {
-  const root = readBedrock(input[0] === 0x1f && input[1] === 0x8b ? gunzipSync(input) : input);
+  const layers: Buffer[] = [];
+  const root = readBedrock(input[0] === 0x1f && input[1] === 0x8b ? gunzipSync(input) : input, layers);
   const size = numbers(root.size);
   if (size.length !== 3 || size.some(n => !Number.isSafeInteger(n) || n < 1)) throw Error("Invalid structure size");
   const [, height, width] = size;
   const structure = compound(root.structure);
-  const layers = entries(structure.block_indices).map(numbers);
   const volume = size[0] * height * width;
   const structurePalette = compound(structure.palette);
   const noBlocks = layers.length > 0 && layers.every(layer => layer.length === 0) && !structurePalette.default;
-  if (!noBlocks && (!layers.length || layers.some(layer => layer.length !== volume))) throw Error("Invalid structure block indices");
+  if (!noBlocks && (!layers.length || layers.some(layer => layer.length !== volume * 4))) throw Error("Invalid structure block indices");
   const sourcePalette = noBlocks ? {} : compound(structurePalette.default);
   const rawPalette = noBlocks ? [] : entries(sourcePalette.block_palette).map(compound);
   const positionData = sourcePalette.block_position_data ? compound(sourcePalette.block_position_data) : {};
@@ -573,14 +607,22 @@ export function convertMcstructure(input: Buffer, namespace: string): Buffer {
     return entity && compound(entity);
   };
   const palette: Tag[] = [], blocks: Tag[] = [], entities: Tag[] = [], states = new Map<string, number>();
+  const byIndex = new Map<number, number>();
   for (let i = 0; !noBlocks && i < volume; i++) {
-    const primary = layers[0][i], secondary = layers[1]?.[i] ?? -1;
+    const primary = layers[0].readInt32LE(i * 4), secondary = layers[1]?.readInt32LE(i * 4) ?? -1;
     if (primary === -1 && secondary === -1) continue;
     const source = rawPalette[primary === -1 ? secondary : primary];
     if (!source || (secondary !== -1 && !rawPalette[secondary])) throw Error("Invalid structure palette index at " + i);
     const water = secondary !== -1 && ["minecraft:water", "minecraft:flowing_water"].includes(text(rawPalette[secondary].name));
     const pos = [Math.floor(i / (height * width)), Math.floor(i / width) % height, i % width];
     const entity = entityAt(i);
+    // Plain blocks repeat across large landmarks. States derived from block entities are per position.
+    const sourceIndex = (primary === -1 ? secondary : primary) * 2 + Number(water && primary !== -1);
+    const existing = !entity ? byIndex.get(sourceIndex) : undefined;
+    if (existing !== undefined) {
+      blocks.push(obj({ pos: list(3, pos.map(int)), state: int(existing) }));
+      continue;
+    }
     const frame = source.name.value === "minecraft:frame" || source.name.value === "minecraft:glow_frame";
     const state: Compound = frame ? { Name: str(water ? "minecraft:water" : "minecraft:air") }
       : paletteEntry(primary !== -1 && water && text(source.name) === "minecraft:air" ? rawPalette[secondary] : source, water && primary !== -1, entity);
@@ -612,6 +654,7 @@ export function convertMcstructure(input: Buffer, namespace: string): Buffer {
       palette.push(obj(state));
       states.set(key, index);
     }
+    if (!entity && !frame && name !== "minecraft:chest" && name !== "minecraft:trapped_chest") byIndex.set(sourceIndex, index);
     const block: Compound = { pos: list(3, pos.map(int)), state: int(index) };
     if (frame) entities.push(itemFrame(pos, source, entity ?? {}));
     else if (entity) {

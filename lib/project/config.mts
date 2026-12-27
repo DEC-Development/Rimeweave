@@ -8,20 +8,31 @@ import type { Target } from "../../sdk/index.mts";
 export const targets: Target[] = ["fabric", "neoforge", "forge", "bedrock", "netease", "levilamina"];
 export const isJavaTarget = (target:Target):target is "fabric"|"neoforge"|"forge" => target==="fabric"||target==="neoforge"||target==="forge";
 const isTarget = (value:unknown):value is Target => targets.some(target=>target===value);
+const validId = (id: unknown) => typeof id === "string" && /^[a-z][a-z0-9_]{1,63}$/.test(id);
+const validVersion = (version: unknown) =>
+  typeof version === "string" &&
+  /^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(version) &&
+  version.split(".").every(n => +n <= 65535);
+
 export function config(root: string, requested?: string): Config {
   const c = JSON.parse(
     readFileSync(resolve(root, "rimeweave.json"), "utf8").replace(/^\uFEFF/, ""),
   );
-  if (typeof c.id !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(c.id))
+  if (!validId(c.id))
     throw Error("Invalid id (2–64 lowercase letters, digits, underscores)");
   if (typeof c.name !== "string" || !c.name.trim() || /[\x00-\x1f\x7f]/.test(c.name))
     throw Error("Invalid name");
-  if (
-    typeof c.version !== "string" ||
-    !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(c.version) ||
-    c.version.split(".").some((n: string) => +n > 65535)
-  )
+  if (!validVersion(c.version))
     throw Error("Expected version x.y.z (0–65535)");
+  if (c.dependencies !== undefined) {
+    if (!c.dependencies || typeof c.dependencies !== "object" || Array.isArray(c.dependencies))
+      throw Error("dependencies must map project IDs to minimum versions");
+    for (const [id, version] of Object.entries(c.dependencies)) {
+      if (!validId(id)) throw Error("Invalid dependency id: " + id);
+      if (id === c.id) throw Error("Project cannot depend on itself: " + id);
+      if (!validVersion(version)) throw Error("Expected dependencies." + id + " version x.y.z (0–65535)");
+    }
+  }
   if (
     !Array.isArray(c.targets) ||
     !c.targets.length ||

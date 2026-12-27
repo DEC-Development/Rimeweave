@@ -1,9 +1,10 @@
-import type { WorldDefinition } from "../../sdk/worldgen.mts";
+import type { Template, WorldDefinition } from "../../sdk/worldgen.mts";
 import { footprint, seedKey } from "../../sdk/worldgen/terrain.mts";
 export function dimensionNumber(namespace: string, w: WorldDefinition) {
   return w.terrain.neteaseId ?? 22 + ((seedKey(namespace + ":" + w.id) >>> 0) % 2147483626);
 }
-export function validateWorlds(namespace: string, worlds: readonly WorldDefinition[]) {
+export function validateWorlds(namespace: string, worlds: readonly WorldDefinition[],
+  libraries: readonly ReturnType<typeof import("../../sdk/worldgen.mts").defineLandmarks>[] = []) {
   const ids = new Set<string>(),
     numbers = new Set<number>(),
     commands = new Set<string>(),
@@ -13,10 +14,39 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
   };
   const name = (id: string) =>
     check(typeof id === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(id), "identifier " + id);
-  const resource = (id: string) =>
+  const resource = (id: unknown) =>
     check(typeof id === "string" && /^[a-z0-9_]+:[a-z0-9_]+$/.test(id), "resource " + id);
   const range = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max;
   const int = (n: number, min: number, max: number) => Number.isInteger(n) && range(n, min, max);
+  function validateTemplate(v: Template, native: boolean) {
+    for (const part of v.assets ?? []) {
+      check(/^[a-z0-9_]+(?:\/[a-z0-9_]+)*$/.test(part.path) && part.at.length === 3 && part.size.length === 3 &&
+        part.size.every((n, i) => int(n, 1, i === 1 ? 256 : 64) &&
+          int(part.at[i], i === 1 ? 1 - n : -256, 256 - n)), "asset bounds " + part.path);
+    }
+    for (const b of v.boxes) {
+      resource(b.block);
+      check(
+        b.from.length === 3 &&
+          b.to.length === 3 &&
+          b.from.every(
+            (a, i) => int(a, i === 1 ? 0 : native ? -256 : -63, b.to[i]) && int(b.to[i], a, native ? 255 : i === 1 ? 127 : 63),
+          ),
+        "bounds " + v.name,
+      );
+    }
+  }
+  const published = new Set<string>();
+  for (const { dimension, templates } of libraries) {
+    name(dimension);
+    for (const v of templates) {
+      name(v.name);
+      const key = dimension + "/" + v.name;
+      check(v.assets?.length && !v.external && !published.has(key), "published landmark " + key);
+      published.add(key);
+      validateTemplate(v, true);
+    }
+  }
   for (const w of worlds) {
     name(w.id);
     check(!ids.has(w.id), "duplicate dimension " + w.id);
@@ -37,6 +67,8 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
     check(int(t.radius, 1, 12) && int(t.writesPerTick, 1, 128), "budget " + w.id);
     if (t.seed !== undefined)
       check(typeof t.seed === "string" && /^[ -~]{1,80}$/.test(t.seed), "seed");
+    if (t.floor !== undefined) resource(t.floor);
+    if (t.caverns !== undefined) check(range(t.caverns, 0, 0.4) && t.caves > 0, "caverns");
     resource(t.rock);
     resource(t.liquid);
     resource(t.defaultBiome);
@@ -56,6 +88,19 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
         "climate " + b.id,
       );
     }
+    const centers = new Map<string, { x: number; z: number }>();
+    if (t.regions) {
+      const { size, centers: points, searchRadius = 0 } = t.regions;
+      check(int(size, 16, 4096) && size % 16 === 0 && points.length, "region size " + w.id);
+      check(int(searchRadius, 0, size / 2) && searchRadius % 16 === 0, "region search radius " + w.id);
+      for (const pt of points) {
+        check(biomes.has(pt.biome) && !centers.has(pt.biome) && [pt.x, pt.z].every(v =>
+          int(v, -size / 2, size / 2 - 1) && (v & 15) === 8) && range(pt.uplift, -64, 64), "region " + pt.biome);
+        centers.set(pt.biome, pt);
+      }
+    }
+    const pads: { x: number; z: number; r: number }[] = w.portal ? [{ x: 8, z: 8, r: 14 }] : [];
+    let randomSites = false;
     for (const f of w.features) {
       resource(f.block);
       check(
@@ -80,6 +125,23 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
         "structure " + s.id,
       );
       if (s.kind === "landmark") {
+        if (s.depth !== undefined) check(int(s.depth, 0, t.sea), "depth " + s.id);
+        if (s.maxSurfaceY !== undefined)
+          check(s.region && int(s.maxSurfaceY, t.sea + 4, 180), "maximum foundation height " + s.id);
+        if (s.waterDepth !== undefined)
+          check(int(s.waterDepth, 1, t.sea - 4) && !s.startingSite && s.maxSurfaceY === undefined &&
+            s.waterDepth + (s.depth ?? 0) < t.sea, "water depth " + s.id);
+        if (s.region !== undefined) {
+          const center = centers.get(s.region);
+          if (!center || randomSites || s.startingSite || s.biomes.length || s.chance !== 1)
+            throw Error("Invalid regional landmark: " + s.id);
+          const r = Math.max(...s.variants.map(footprint)) + s.blend + (t.regions?.searchRadius ?? 0);
+          check(2 * r < s.spacing, "regional landmark outside cell " + s.id);
+          const gap = (a: number, b: number) => Math.min(Math.abs(a - b), s.spacing - Math.abs(a - b));
+          for (const p of pads)
+            check(Math.max(gap(p.x, center.x), gap(p.z, center.z)) > r + p.r, "overlapping landmark " + s.id);
+          pads.push({ ...center, r });
+        } else randomSites = true;
         if (s.startingSite) {
           const edge = Math.ceil((Math.max(...s.variants.map(footprint)) + s.blend + 1) / 16);
           check(
@@ -98,23 +160,23 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
       }
       for (const v of s.variants) {
         name(v.name);
-        const geometry = JSON.stringify([s.kind, v.boxes]);
+        const geometry = JSON.stringify([s.kind, v.boxes, v.assets, v.external]);
         check(
-          v.boxes.length && (!templates.has(v.name) || templates.get(v.name) === geometry),
+          (v.external || v.boxes.length || v.assets?.length) && (!templates.has(v.name) || templates.get(v.name) === geometry),
           "empty or conflicting template " + v.name,
         );
         templates.set(v.name, geometry);
-        for (const b of v.boxes) {
-          resource(b.block);
-          check(
-            b.from.length === 3 &&
-              b.to.length === 3 &&
-              b.from.every(
-                (a, i) => int(a, i === 1 ? 0 : -63, b.to[i]) && int(b.to[i], a, i === 1 ? 127 : 63),
-              ),
-            "bounds " + v.name,
-          );
+        const native = !!v.external || !!v.assets?.length;
+        if (native) {
+          if (s.kind !== "landmark" || !s.region) throw Error("Native templates require a regional landmark: " + v.name);
+          if (v.external) {
+            resource(v.external.provider);
+            check(s.variants.length === 1 && !v.assets && !v.boxes.length, "mixed external template " + v.name);
+          }
+          const top = Math.max(v.external?.to[1] ?? 0, ...(v.assets ?? []).map(a => a.at[1] + a.size[1] - 1), ...v.boxes.map(b => b.to[1]));
+          check((s.maxSurfaceY ?? 180) + 1 - (s.depth ?? 0) + top <= 319, "landmark exceeds build height " + s.id);
         }
+        validateTemplate(v, native);
         if (s.kind === "grove") check(footprint(v) <= 7, "grove template too wide " + v.name);
         else
           check(

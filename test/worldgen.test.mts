@@ -84,6 +84,7 @@ test("both village layouts have clear spawn pads after rotation and never repopu
     for (const turns of [0, 1, 2, 3] as const) {
       const cells = new Map<string, string>();
       for (const b of stamp(section, [base.x, base.y, base.z], turns)) {
+        assert.ok(typeof b.block === "string", "compiled templates contain resolved block IDs");
         for (let x = b.from[0]; x <= b.to[0]; x++)
           for (let y = b.from[1]; y <= b.to[1]; y++)
             for (let z = b.from[2]; z <= b.to[2]; z++) cells.set([x, y, z].join(), b.block);

@@ -4,6 +4,11 @@ export function forgeSource(name: string, source: string): string {
   let value = source
     .replaceAll("net.neoforged.bus.api", "net.minecraftforge.eventbus.api")
     .replaceAll("net.neoforged.neoforge.", "net.minecraftforge.")
+    .replaceAll("net.minecraftforge.common.NeoForge", "net.minecraftforge.common.MinecraftForge")
+    .replaceAll(
+      "net.minecraftforge.event.tick.ServerTickEvent",
+      "net.minecraftforge.event.TickEvent.ServerTickEvent",
+    )
     .replaceAll("net.neoforged.fml.", "net.minecraftforge.fml.")
     .replaceAll("net.neoforged.api.distmarker", "net.minecraftforge.api.distmarker")
     .replaceAll(
@@ -26,7 +31,6 @@ export function forgeSource(name: string, source: string): string {
   }
   if (name === "GameEvents.java") {
     value = value
-      .replaceAll("net.minecraftforge.common.NeoForge", "net.minecraftforge.common.MinecraftForge")
       .replaceAll("NeoForge.EVENT_BUS", "MinecraftForge.EVENT_BUS")
       .replace("LivingIncomingDamageEvent.class,event->", "(LivingHurtEvent event)->")
       .replace("LivingDamageEvent.Post.class,event->", "(LivingDamageEvent event)->")

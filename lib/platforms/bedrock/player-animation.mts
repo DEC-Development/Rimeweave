@@ -39,7 +39,7 @@ export function bedrockPlayerAnimations(
       if (bone?.position) bone.position = thirdPerson(bone.position);
     }
   }
-  files[prefix + "/animations/rw_player_motions.json"] = JSON.stringify(
+  files[prefix + "/animations/" + c.id + "_player_motions.json"] = JSON.stringify(
     { format_version: "1.8.0", animations: motions },
     null,
     2,

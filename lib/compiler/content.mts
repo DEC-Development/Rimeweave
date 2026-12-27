@@ -24,6 +24,7 @@ import { compareVersions } from "../project/versions.mts";
 import { planCreative, type CreativePlan } from "./creative.mts";
 
 export interface ContentDefinitions {
+  landmarks?: ReturnType<typeof import("../../sdk/worldgen.mts").defineLandmarks>[];
   dimensions?: import("../../sdk/worldgen.mts").WorldDefinition[];
   creativeSequence?: string[];
   creativePlan?: CreativePlan;
@@ -438,10 +439,10 @@ export function validateContent(c: Config, definitions: ContentDefinitions): Con
         javaItemElements(geometry);
     }
   }
-  validateWorlds(c.id, definitions.dimensions ?? []);
+  validateWorlds(c.id, definitions.dimensions ?? [], definitions.landmarks);
   validateRecipes(c,definitions);
   validateStatus(c,definitions);
   const creativePlan = [...definitions.blocks, ...definitions.items].some(m => m.creative !== undefined)
     ? planCreative(definitions) : undefined;
-  return { ...(definitions.dimensions ? {dimensions:definitions.dimensions}:{}), ...(creativePlan ? { creativePlan } : {}), ...(definitions.playerScale ? {playerScale:true} : {}), ...(definitions.worldViews && definitions.rendering ? {worldViews:true} : {}), ...(definitions.choices ? {choices:true} : {}), ...(definitions.rendering ? { rendering: true } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
+  return { ...(definitions.landmarks ? { landmarks: definitions.landmarks } : {}), ...(definitions.dimensions ? {dimensions:definitions.dimensions}:{}), ...(creativePlan ? { creativePlan } : {}), ...(definitions.playerScale ? {playerScale:true} : {}), ...(definitions.worldViews && definitions.rendering ? {worldViews:true} : {}), ...(definitions.choices ? {choices:true} : {}), ...(definitions.rendering ? { rendering: true } : {}), playerAnimations:definitions.playerAnimations??[], blocks: definitions.blocks, items: definitions.items, projectiles, recipes: definitions.recipes??[], attributes:definitions.attributes??[], effects:definitions.effects??[], enchantments:definitions.enchantments??[] };
 }

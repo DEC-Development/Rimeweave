@@ -80,6 +80,7 @@ function compileEntry(c: Config, target: keyof typeof loaders, runtime: boolean)
 
 export function java(c: Config, ir: Program, target: keyof typeof loaders | "forge", runtime = false) {
   const { id, name, version } = c;
+  const projectDependencies = Object.entries(c.dependencies ?? {});
   const { files, timers } = lower(id, ir, target);
   const out:Files = target==="forge" || (runtime && target==="neoforge" && process.env.RIMEWEAVE_NEOFORGE_CLASSPATH_FILE) ? {} : compileEntry(c, target, runtime);
   if (target === "fabric") {
@@ -92,6 +93,7 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders | "for
         environment: "*",
         entrypoints: { main: ["rimeweave.mod_" + id + ".Entry"] },
         depends: {
+          ...Object.fromEntries(projectDependencies.map(([dep, min]) => [dep, ">=" + min])),
           minecraft: java1211.minecraft,
           java: ">=" + java1211.java,
           fabricloader: ">=" + java1211.fabric.loader,
@@ -115,6 +117,7 @@ export function java(c: Config, ir: Program, target: keyof typeof loaders | "for
         ...[
           ["minecraft", "[" + java1211.minecraft + "]"],
           [target, loader.range],
+          ...projectDependencies.map(([dep, min]) => [dep, "[" + min + ",)"]),
         ].flatMap(([dep, range]) => [
           "[[dependencies." + id + "]]",
           "modId=" + JSON.stringify(dep),

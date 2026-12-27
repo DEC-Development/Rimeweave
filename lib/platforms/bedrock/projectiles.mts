@@ -30,7 +30,7 @@ export function bedrockProjectileEntities(
   };
   const controller = "controller.render." + c.id + "_projectile",
     animation = "animation." + c.id + ".projectile_billboard";
-  json(`${rp}/render_controllers/rw_projectiles.json`, {
+  json(`${rp}/render_controllers/${c.id}_projectiles.json`, {
     format_version: "1.10.0",
     render_controllers: {
       [controller]: {
@@ -40,7 +40,7 @@ export function bedrockProjectileEntities(
       },
     },
   });
-  json(`${rp}/animations/rw_projectiles.animation.json`, {
+  json(`${rp}/animations/${c.id}_projectiles.animation.json`, {
     format_version: "1.10.0",
     animations: {
       [animation]: {
@@ -185,7 +185,7 @@ export function bedrockProjectileEntities(
       },
     });
   }
-  if (Object.keys(clips).length) json(`${rp}/animations/rw_flight.animation.json`,{format_version:"1.10.0",animations:clips});
+  if (Object.keys(clips).length) json(`${rp}/animations/${c.id}_flight.animation.json`,{format_version:"1.10.0",animations:clips});
 }
 
 export function bedrockRangedComponents(

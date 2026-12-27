@@ -21,7 +21,10 @@ export type ResourceSnapshot = { readonly typeId: string };
 function reference<K extends string>() {
   return <const Id extends string>(id: Id) => ({ id }) as Resource<K> & { readonly id: Id };
 }
-export const itemRef = reference<"item">();
+/** A dependency item is resolved in its owning pack, never registered locally. */
+export function itemRef<const Id extends string>(id: Id, namespace?: string) {
+  return reference<"item">()(namespace ? `${namespace}:${id}` : id);
+}
 export const blockRef = reference<"block">();
 export const entityRef = reference<"entity">();
 export const projectileRef = reference<"projectile">();

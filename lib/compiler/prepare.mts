@@ -85,5 +85,11 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
       throw Error("Block entity identifier conflicts: " + block.id);
   }
   const particles = await loadParticleDefinitions(c, declarations.particles);
-  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes, worldgen: declarations.worldgen, spawning: declarations.spawning, fogs: declarations.fogs };
+  let worldgen = declarations.worldgen;
+  if (worldgen && content.dimensions?.length) {
+    const active = new Set(content.dimensions.map(d => d.id));
+    // Retain the structure and its pools for manual placement and existing saves.
+    worldgen = { ...worldgen, structureSets: worldgen.structureSets.filter(s => !s.fallbackFor || !active.has(s.fallbackFor.id)) };
+  }
+  return { content, entities, particles, huds, screens, rules, damageTypes: declarations.damageTypes, worldgen, spawning: declarations.spawning, fogs: declarations.fogs };
 }

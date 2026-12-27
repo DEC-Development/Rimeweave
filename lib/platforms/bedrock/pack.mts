@@ -15,6 +15,13 @@ export function uuid(key: string) {
   return bytes.toString("hex", 0, 16).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
 }
 
+export function behaviorPackDependencies(c: Config) {
+  return Object.entries(c.dependencies ?? {}).map(([id, version]) => ({
+    uuid: uuid(`rimeweave:bedrock:${id}:header`),
+    version: version.split(".").map(Number),
+  }));
+}
+
 export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease", scheduleRules=true) {
   const cn = target === "netease";
   const { files, timers, uses } = lower(c.id, ir, target);
@@ -46,7 +53,10 @@ export function bedrock(c: Config, ir: Program, target: "bedrock" | "netease", s
       language: "javascript",
       entry: "scripts/main.js",
     });
-    manifest.dependencies = [{ module_name: "@minecraft/server", version: bedrockServerVersion(c) }];
+    manifest.dependencies = [
+      { module_name: "@minecraft/server", version: bedrockServerVersion(c) },
+      ...behaviorPackDependencies(c),
+    ];
     out["scripts/main.js"] = `import { system, world } from "@minecraft/server";
 
 for (const {interval, fn} of ${JSON.stringify(scheduleRules?timers:[], null, 2)}) {

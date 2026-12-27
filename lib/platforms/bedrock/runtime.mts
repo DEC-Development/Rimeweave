@@ -14,6 +14,7 @@ import { storagePlans, legacyStorageIcons } from "./storage.mts";
 import { bedrockStorageSource } from "./legacy-storage.mts";
 import { nativeStorageSource } from "./native-storage.mts";
 import { bedrockEngine,bedrockServerVersion,nativeBlockEntities } from "./version.mts";
+import { behaviorPackDependencies } from "./pack.mts";
 import { bedrockProjectilePlans, bedrockProjectileRuntime } from "./projectiles.mts";
 import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -372,9 +373,12 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
       { ...part("data"), type: "data" },
       { ...part("script"), type: "script", language: "javascript", entry: "scripts/main.js" },
     ],
-    dependencies: [{ module_name: "@minecraft/server", version:
-      (worldViews || viewerProperties || entities.some(e => e.rideable?.control === false)) && serverVersion.startsWith("1.")
-        ? "1.19.0" : serverVersion }],
+    dependencies: [
+      { module_name: "@minecraft/server", version:
+        (worldViews || viewerProperties || entities.some(e => e.rideable?.control === false)) && serverVersion.startsWith("1.")
+          ? "1.19.0" : serverVersion },
+      ...behaviorPackDependencies(c),
+    ],
   };
   if(choices)manifest.dependencies.push({module_name:"@minecraft/server-ui",version:serverVersion.startsWith("1.")?"1.2.0":"2.0.0"});
   const prefix = c.id + "_BP/";

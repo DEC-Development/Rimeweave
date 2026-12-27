@@ -12,6 +12,8 @@ import { bundleJavaRuntime } from "./script.mts";
 import { javaStatusResources } from "./status.mts";
 import { javaV8Runtime } from "./v8.mts";
 import { compileJavaWorldgen } from "./vanilla-worldgen.mts";
+import { bakeTemplates, bakedStructures } from "../bedrock/worldgen.mts";
+import { convertMcstructure } from "./structure-nbt.mts";
 import { javaDimensions } from "./worldgen.mts";
 
 export async function compileJava(
@@ -20,8 +22,6 @@ export async function compileJava(
   plan: PreparedContent,
 ): Promise<CompiledArtifact> {
   const { content, rules } = plan;
-  if (target === "forge" && content.dimensions?.length)
-    throw Error("World generation requires Bedrock 1.26.32+, NetEase, Fabric or NeoForge");
   const worldgenFiles: Files = {};
   const spawning = compileJavaSpawning(c.id, target, plan.spawning ?? [], worldgenFiles);
   const entities = plan.entities.map(entity => {
@@ -58,7 +58,20 @@ export async function compileJava(
     files["data/minecraft/tags/entity_type/can_breathe_under_water.json"] = JSON.stringify({ replace: false, values: aquatic });
   javaDamageTypes(c, plan.damageTypes, files);
   javaStatusResources(c, content, files);
-  if (content.dimensions?.length) javaDimensions(c.id, content.dimensions, files);
+  if (content.dimensions?.length) {
+    javaDimensions(c.id, content.dimensions, files);
+    // Share shard boundaries with the script generator, including the native block entities.
+    for (const w of content.dimensions) {
+      for (const [name, data] of Object.entries(bakedStructures(c.root, w, true))) {
+        files[`data/${c.id}/structure/${w.id}/${name}.nbt`] = convertMcstructure(Buffer.from(data), c.id);
+      }
+    }
+  }
+  for (const { dimension, templates } of content.landmarks ?? []) {
+    for (const [name, data] of Object.entries(bakeTemplates(c.root, [{ variants: templates }]))) {
+      files[`data/${c.id}/structure/${dimension}/${name}.nbt`] = convertMcstructure(Buffer.from(data), c.id);
+    }
+  }
   for (const [path, resource] of Object.entries(worldgenFiles)) {
     if (Object.hasOwn(files, path)) throw Error("Duplicate resource: " + path);
     files[path] = resource;

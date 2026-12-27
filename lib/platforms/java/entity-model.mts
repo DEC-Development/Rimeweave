@@ -421,7 +421,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
         throw Error("Reserved cube child name: " + child);
       let builder = "CubeListBuilder.create()";
       if (Array.isArray(cube.uv)) {
-        if (cube.uv.length !== 2 || !cube.uv.every(Number.isInteger))
+        if (cube.uv.length !== 2 || !cube.uv.every(Number.isFinite))
           throw Error("Invalid entity box UV: " + bone.name);
         // ModelPart derives box UVs from the dimensions before deformation. Bedrock
         // uses whole texels, so grow the floored box symmetrically to its actual size.
@@ -430,12 +430,15 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
           origin = o.map((n, axis) => n + extra[axis]),
           inflate = cube.inflate ?? 0,
           deformation = extra.some(Boolean) ? floats(extra.map((n) => n + inflate)) : f(inflate);
-        builder += `.texOffs(${cube.uv.join(",")}).mirror(${mirror}).addBox(${floats([...origin, ...size])},new CubeDeformation(${deformation}))`;
+        // CubeListBuilder accepts whole texels for a box UV origin.
+        builder += `.texOffs(${cube.uv.map(Math.round).join(",")}).mirror(${mirror}).addBox(${floats([...origin, ...size])},new CubeDeformation(${deformation}))`;
         draws.push(`${name}.render(stack,consumer,light,overlay,color);`);
       } else {
         const mesh = faceMesh(cube, o, width, height, mirror)!,
           meshName = `MESH_${n}_${i}`;
-        fields.push(`private static final float[] ${meshName}={${floats(mesh)}};`);
+        // A single <clinit> cannot hold all vertex literals of a large per-face model.
+        fields.push(`private static final float[] ${meshName}=build${meshName}();
+          private static float[] build${meshName}(){return new float[]{${floats(mesh)}};}`);
         draws.push(
           `stack.pushPose();${name}.translateAndRotate(stack);drawMesh(stack,consumer,${meshName},light,overlay,color);stack.popPose();`,
         );

@@ -166,7 +166,7 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
   }
   function write(d: Dimension, op: Write) {
     if (op.kind === "structure")
-      world.structureManager.place(id + "/" + op.name, d, pos(op.at), { includeEntities: false });
+      world.structureManager.place(op.name.includes(":") ? op.name : id + "/" + op.name, d, pos(op.at), { includeEntities: false });
     else
       d.fillBlocks(
         op.kind === "fill"
@@ -220,7 +220,7 @@ function scheduler(api: Native, ns: string, def: WorldDefinition) {
       }
     }
     if (!queue.size) return;
-    terrain ??= createGenerator(def, world.seed);
+    terrain ??= createGenerator(def, world.seed, block => !!api.BlockTypes.get(block));
     const d = world.getDimension(id);
     let left = def.terrain.writesPerTick,
       remaining = blockBudget,

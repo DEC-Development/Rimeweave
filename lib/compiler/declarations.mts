@@ -38,6 +38,7 @@ import { projectSources } from "./source.mts";
 
 export interface Declarations {
   dimensions?: gen.WorldDefinition[];
+  landmarks?: ReturnType<typeof gen.defineLandmarks>[];
   worldgen?: gen.WorldgenDefinition;
   fogs?: readonly gen.Fog[];
   spawning?: readonly SpawnDefinition[];
@@ -83,9 +84,9 @@ export function mergeLegacyDeclarations<T extends { id: string }>(
 
 const spawnModule = "@dec-development/rimeweave/spawning";
 const worldModule="@dec-development/rimeweave/worldgen";
-const factories={stamp:gen.stamp,grove:gen.grove,scatter:gen.scatter,ore:gen.ore,terrain:gen.terrain,biome:gen.biome,landmark:gen.landmark,template:gen.template,box:gen.box,portal:gen.portal};
+const factories={landmarkRef:gen.landmarkRef,compound:gen.compound,stamp:gen.stamp,grove:gen.grove,scatter:gen.scatter,ore:gen.ore,terrain:gen.terrain,biome:gen.biome,landmark:gen.landmark,template:gen.template,box:gen.box,portal:gen.portal};
 type ReferenceKind = "itemRef" | "blockRef" | "entityRef" | "projectileRef";
-type DeclarationKind = ReferenceKind | "defineFog" | "defineSpawn" | "defineOre" | "defineFeature" | "defineStructures" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
+type DeclarationKind = ReferenceKind | "defineFog" | "defineSpawn" | "defineOre" | "defineFeature" | "defineStructures" | "defineLandmarks" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
 const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
@@ -127,6 +128,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   const ores: gen.OreFeature[] = [];
   const features: gen.BlockFeature[] = [];
   const structures: Partial<gen.StructureDefinitions>[] = [];
+  const landmarks: ReturnType<typeof gen.defineLandmarks>[] = [];
   const dimensions=new Set<gen.WorldDefinition>(), worldImports=new Map<string,string>();
   const creativeImports = new Set<string>();
   const arrangements: ReturnType<typeof creative.arrange>[] = [];
@@ -153,7 +155,7 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     if (module === entityModule && (name === "defineEntity" || name === "defineEntities" || name === "definePlayerAnimation"))
       return name;
     if (module === spawnModule && name === "defineSpawn") return name;
-    if (module === worldModule && (name === "defineFog" || name === "defineDimension" || name === "defineOre" || name === "defineFeature" || name === "defineStructures")) return name;
+    if (module === worldModule && (name === "defineFog" || name === "defineLandmarks" || name === "defineDimension" || name === "defineOre" || name === "defineFeature" || name === "defineStructures")) return name;
     if (module === particleModule && name === "defineParticle") return name;
     if (module === blockModule && name === "defineBlock") return name;
     if (module === resourceModule && (name === "itemRef" || name === "blockRef" || name === "entityRef" || name === "projectileRef")) return name;
@@ -445,7 +447,13 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       const worldName=ts.isIdentifier(callee)?worldImports.get(callee.text):ts.isPropertyAccessExpression(callee)&&ts.isIdentifier(callee.expression)&&namespaces.get(callee.expression.text)===worldModule?callee.name.text:undefined;
       if(worldName&&Object.hasOwn(factories,worldName)){
         const factory=factories[worldName as keyof typeof factories] as (...args:unknown[])=>unknown;
-        return factory(...array(node.arguments));
+        const args = array(node.arguments);
+        if ((worldName === "box" || worldName === "ore" || worldName === "scatter") && typeof args[0] === "object" && args[0]) {
+          const local = (args[0] as { id: string }).id;
+          references.push({ kind: "blockRef", id: local });
+          args[0] = c.id + ":" + local;
+        }
+        return factory(...args);
       }
       const method = creativeMethod(callee);
       if (method) {
@@ -492,6 +500,12 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         const args = array(node.arguments);
         if (declaration === "itemRef" || declaration === "blockRef" || declaration === "entityRef" || declaration === "projectileRef") {
           const [id] = args;
+          if (declaration === "itemRef" && args.length === 2) {
+            const owner = args[1];
+            if (typeof id !== "string" || !/^[a-z0-9_]+$/.test(id) || typeof owner !== "string" ||
+                !Object.hasOwn(c.dependencies ?? {}, owner)) throw Error("Invalid dependency item: " + owner + ":" + id);
+            return owner + ":" + id;
+          }
           if (typeof id !== "string" || args.length !== 1) return unsupported(node);
           references.push({ kind: declaration, id });
           return { id };
@@ -516,6 +530,11 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
           else if (declaration === "defineFeature") features.push(value as gen.BlockFeature);
           else structures.push(value as Partial<gen.StructureDefinitions>);
           return value;
+        }
+        if (declaration === "defineLandmarks") {
+          const set = gen.defineLandmarks(...args as Parameters<typeof gen.defineLandmarks>);
+          landmarks.push(set);
+          return set;
         }
         if(declaration==="defineDimension"){
           const world=gen.defineDimension(...args as Parameters<typeof gen.defineDimension>);
@@ -702,5 +721,5 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       Object.assign(member, { creative: creative.at(destination, rank) });
     });
   }
-  return { ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(choices ? {choices:true} : {}), ...(playerScale ? {playerScale:true} : {}), ...(worldViews ? {worldViews:true} : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
+  return { ...(landmarks.length ? { landmarks } : {}), ...(fogs.length ? { fogs } : {}), ...(spawning.length ? { spawning } : {}), ...(worldgen ? { worldgen } : {}), ...(dimensions.size?{dimensions:[...dimensions]}:{}), ...([...blocks, ...items].some(entry => entry.creative !== undefined) ? { creativeSequence } : {}), ...(choices ? {choices:true} : {}), ...(playerScale ? {playerScale:true} : {}), ...(worldViews ? {worldViews:true} : {}), ...(rendering ? { rendering } : {}), huds:[...huds], playerAnimations:[...playerAnimations], entities: [...entities], particles: [...particles], blocks:[...blocks], items:[...items], projectiles:[...projectiles],recipes:[...recipes],lootTables:[...lootTables],damageTypes:[...damageTypes],attributes:[...attributes],effects:[...effects],enchantments:[...enchantments] };
 }

@@ -8,6 +8,7 @@ import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
 import type { Template, WorldDefinition } from "../../../sdk/worldgen.mts";
 import { footprint, rotate, piece } from "../../../sdk/worldgen/terrain.mts";
+import { landmarkPieces } from "./landmark-pieces.mts";
 import { bedrockVersion } from "./version.mts";
 
 // Little-endian NBT. Each piece is owned by exactly one chunk. -1 leaves terrain untouched.
@@ -66,7 +67,7 @@ function structure(width: number, height: number, blocks: Int32Array, palette: s
                 tag(
                   10,
                   "states",
-                  ...(name === "minecraft:spruce_leaves"
+                  ...(name.startsWith("minecraft:") && name.endsWith("_leaves")
                     ? [tag(1, "persistent_bit", byte(1))]
                     : []),
                   end,
@@ -105,6 +106,7 @@ export function structurePieces(t: Template, small = false) {
           const z0 = Math.max(0, center + a[2] - dz * 16),
             z1 = Math.min(width - 1, center + b[2] - dz * 16);
           if (x1 < x0 || z1 < z0) continue;
+          if (typeof block !== "string") throw Error("Unresolved structure block: " + block.id);
           if (!palette.includes(block)) palette.push(block);
           const index = palette.indexOf(block);
           for (let x = x0; x <= x1; x++)
@@ -118,22 +120,28 @@ export function structurePieces(t: Template, small = false) {
   return files;
 }
 // Cached per template, so changing climate rules does not rebuild any geometry.
-export function bakedStructures(root: string, w: WorldDefinition) {
+export function bakedStructures(root: string, w: WorldDefinition, nativeOnly = false) {
+  return bakeTemplates(root, [...w.structures, ...w.groves], nativeOnly);
+}
+export function bakeTemplates(root: string, groups: readonly { kind?: string; variants: readonly Template[] }[], nativeOnly = false) {
   const dir = join(root, ".rimeweave", "structures");
   mkdirSync(dir, { recursive: true });
   const out: Record<string, Uint8Array> = {};
-  for (const s of [...w.structures, ...w.groves])
+  for (const s of groups)
     for (const t of s.variants) {
+      if (t.external) continue;
       const small = s.kind === "grove";
-      const digest = createHash("sha256")
-        .update(JSON.stringify(["nbt2", small, t]))
-        .digest("hex");
+      if (nativeOnly && !t.assets?.length) continue;
+      const hash = createHash("sha256").update(JSON.stringify([t.assets?.length ? "native2" : "nbt3", small, t]));
+      for (const name of new Set(t.assets?.map(a => a.path)))
+        hash.update(readFileSync(join(root, "assets", "structures", name + ".mcstructure")));
+      const digest = hash.digest("hex");
       const path = join(dir, digest + ".zip");
       if (existsSync(path)) {
         Object.assign(out, unzipSync(readFileSync(path)));
         continue;
       }
-      const pieces = structurePieces(t, small);
+      const pieces = t.assets?.length ? landmarkPieces(root, t) : structurePieces(t, small);
       const tmp = path + "." + process.pid;
       writeFileSync(tmp, zipSync(pieces, { level: 1 }));
       renameSync(tmp, path);

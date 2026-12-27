@@ -1,6 +1,9 @@
-import type { BlockId, WorldDefinition, Point, Template, Box } from "../worldgen.mts";
+import type { BlockId, WorldDefinition, Regions, Point, Template, Box } from "../worldgen.mts";
 export interface Column {
+  /** Terrain height before carving. An entrance cuts through the roof up to this height. */
   height: number;
+  caveTop: number;
+  entrance: boolean;
   biome: string;
   surface: BlockId;
   soil: BlockId;
@@ -11,6 +14,8 @@ export interface Placement {
   y: number;
   z: number;
   template: Template;
+  outline?: readonly number[];
+  depth?: number;
   residents?: import("../worldgen.mts").Landmark["residents"];
   turns: number;
   radius: number;
@@ -35,10 +40,31 @@ export function hash(key: number, x: number, z: number, k: number) {
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const fade = (v: number) => v * v * v * (v * (v * 6 - 15) + 10);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+function assetEnd({ at, size }: NonNullable<Template["assets"]>[number]): Point {
+  return [at[0] + size[0] - 1, at[1] + size[1] - 1, at[2] + size[2] - 1];
+}
 export function footprint(t: Template) {
-  return Math.max(
-    ...t.boxes.flatMap((b) => [b.from, b.to].flatMap((p) => [Math.abs(p[0]), Math.abs(p[2])])),
-  );
+  let radius = 0;
+  function include([x, , z]: Point) {
+    radius = Math.max(radius, Math.abs(x), Math.abs(z));
+  }
+  if (t.external) { include(t.external.from); include(t.external.to); }
+  for (const b of t.boxes) { include(b.from); include(b.to); }
+  for (const a of t.assets ?? []) { include(a.at); include(assetEnd(a)); }
+  return radius;
+}
+/** Each 16-wide shard is owned by a single chunk, even at negative coordinates. */
+export function assetChunks(t: Template): [number, number][] {
+  const chunks = new Map<string, [number, number]>();
+  function add(from: Point, to: Point) {
+    for (let x = Math.floor((8 + from[0]) / 16); x <= Math.floor((8 + to[0]) / 16); x++)
+      for (let z = Math.floor((8 + from[2]) / 16); z <= Math.floor((8 + to[2]) / 16); z++)
+        chunks.set(x + "," + z, [x, z]);
+  }
+  if (t.external) add(t.external.from, t.external.to);
+  for (const a of t.assets ?? []) add(a.at, assetEnd(a));
+  for (const b of t.boxes) add(b.from, b.to);
+  return [...chunks.values()];
 }
 export function rotate(b: Box, turns: number): Box {
   function point([x, y, z]: Point) {
@@ -56,8 +82,63 @@ export function rotate(b: Box, turns: number): Box {
 export function piece(name: string, turns: number, dx: number, dz: number) {
   return name + "_r" + turns + "_" + (dx + 32) + "_" + (dz + 32);
 }
+/** Tight octagonal support around the parts that reach the surface. Buried
+ * corridors must not turn the entire hillside above them into a plaza. */
+export function foundation(v: Template, turns: number, depth: number) {
+  const bounds = Array<number>(8).fill(0);
+  function include([x, , z]: Point, [a, , b]: Point) {
+    const extent = [-x, a, -z, b, -x - z, a + b, a - z, b - x];
+    for (let i = 0; i < 8; i++) bounds[i] = Math.max(bounds[i], extent[i]);
+  }
+  if (v.external) include(v.external.from, v.external.to);
+  for (const box of v.boxes) {
+    if (box.to[1] < depth - 2 || (v.assets && box.from[1] > depth + 1)) continue;
+    const { from, to } = rotate(box, turns);
+    include(from, to);
+  }
+  for (const a of v.assets ?? []) {
+    const to = assetEnd(a);
+    // Floating satellites reserve their own space without levelling the terrain below.
+    if (a.at[1] <= depth + 1 && to[1] >= depth - 2) include(a.at, to);
+  }
+  return bounds;
+}
+function margin(p: Placement, x: number, z: number) {
+  const a = x - p.x, b = z - p.z, o = p.outline;
+  if (!o) return Math.max(Math.abs(a), Math.abs(b)) - p.radius;
+  const diagonal = Math.max(-a-b-o[4], a+b-o[5], a-b-o[6], b-a-o[7]);
+  return Math.max(-a-o[0], a-o[1], -b-o[2], b-o[3], diagonal * Math.SQRT1_2);
+}
+/** Warp a repeating Voronoi diagram in world space. Blend relief across all neighbours,
+ * including three-way junctions. The same coordinates drive the player ambience. */
+export function sampleRegion(regions: Regions, x: number, z: number) {
+  const bend = regions.size / 48;
+  const u = x + bend * Math.sin(z / 213 + x / 488) + 23 * Math.sin(z / 43) + 6 * Math.sin((x + z) / 13);
+  const v = z + bend * Math.sin(x / 177 - z / 455) + 19 * Math.sin(x / 37) + 7 * Math.sin((z - x) / 15);
+  const wrap = (d: number) => d - regions.size * Math.round(d / regions.size);
+  let best = Infinity, second = Infinity, total = 0, height = 0;
+  let first = regions.centers[0], next = first;
+  for (const c of regions.centers) {
+    const sq = wrap(u - c.x) ** 2 + wrap(v - c.z) ** 2;
+    const falloff = 1 + sq / (regions.size / 9) ** 2;
+    const weight = 1 / (falloff * falloff * falloff);
+    total += weight;
+    height += weight * c.uplift;
+    if (sq < best) {
+      second = best;
+      next = first;
+      best = sq;
+      first = c;
+    } else if (sq < second) {
+      second = sq;
+      next = c;
+    }
+  }
+  return { biome: first.biome, adjacent: next.biome, gap: Math.sqrt(second) - Math.sqrt(best), uplift: height / total };
+}
+
 /** Stateless world-coordinate sampling. Region planning never consults neighbouring chunks. */
-export function createGenerator(world: WorldDefinition, seed: string) {
+export function createGenerator(world: WorldDefinition, seed: string, hasBlock?: (id: string) => boolean) {
   const t = world.terrain,
     key = seedKey((t.seed ?? seed) + ":" + world.id);
   function noise(x: number, z: number, period: number, salt: number) {
@@ -78,6 +159,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
     );
   }
   function raw(x: number, z: number) {
+    const uplift = t.regions ? sampleRegion(t.regions, x, z).uplift : 0;
     if (t.warp) {
       const u = x;
       x += noise(x, z, 86, 14) * t.warp;
@@ -86,18 +168,26 @@ export function createGenerator(world: WorldDefinition, seed: string) {
     const land = noise(x, z, 205, 1),
       erosion = noise(x, z, 125, 2);
     const ridge = 1 - Math.abs(noise(x, z, 102, 3));
-    const river = 1 - fade(clamp(Math.abs(noise(x, z, 160, 4)) / 0.075));
+    const river = 1 - fade(clamp(Math.abs(noise(x, z, 160, 4)) / (t.regions ? 0.16 : 0.075)));
     const h =
       t.sea +
-      8 +
+      8 + uplift +
       t.relief *
         (land * 26 +
           ridge ** 3 * clamp(0.46 - erosion) * 32 +
           noise(x, z, 36, 5) * 5 +
           noise(x, z, 12, 6) * 1.7);
-    return Math.max(6, Math.min(180, mix(h, Math.min(t.sea - 3, h), river)));
+    // Let streams form valleys in the uplands instead of slicing every ridge to sea level.
+    const bed = t.regions ? Math.max(t.sea - 3, h - 15) : t.sea - 3;
+    return Math.max(6, Math.min(180, mix(h, Math.min(bed, h), river)));
   }
+  const climates = new Map(world.biomes.map(b => [b.id, b]));
   function biome(x: number, z: number, y: number) {
+    if (t.regions) {
+      const zone = sampleRegion(t.regions, x, z);
+      // Interleave patches on the seam without breaking up the interior.
+      return climates.get(zone.gap < noise(x, z, 7, 16) * 13 ? zone.adjacent : zone.biome)!;
+    }
     const elevation = (y - t.sea - 8) / 32;
     const temp = noise(x, z, 147, 11) - elevation * 0.48,
       wet = noise(x, z, 123, 12);
@@ -113,53 +203,79 @@ export function createGenerator(world: WorldDefinition, seed: string) {
     }
     return best;
   }
+  const shards = new Map<Template, Set<string>>();
+  for (const s of world.structures) for (const v of s.variants)
+    if (v.external || v.assets?.length) shards.set(v, new Set(assetChunks(v).map(([x, z]) => x + "," + z)));
   const layers = world.structures.map((s, i) => ({
     s,
     i,
     r: Math.max(...s.variants.map(footprint)),
+    center: t.regions?.centers.find(pt => pt.biome === s.region),
+    enabled: s.variants.every(v => !v.external || hasBlock?.(v.external.provider)),
+    outlines: t.regions && s.variants.map(v => (v.external || v.assets?.length ? [0] : [0, 1, 2, 3]).map(n => foundation(v, n, s.depth ?? 0))),
   }));
+  function cell(i: number, v: number, axis: "x" | "z") {
+    const { center, s } = layers[i];
+    return Math.floor((v + (center ? s.spacing / 2 - center[axis] : 0)) / s.spacing);
+  }
   const cache = new Map<string, Placement | null>();
   function candidate(i: number, rx: number, rz: number): Placement | null {
+    if (!layers[i].enabled) return null;
     const id = i + ":" + rx + ":" + rz;
     if (cache.has(id)) return cache.get(id)!;
-    const { s, r } = layers[i],
+    const { s, r, center, outlines } = layers[i],
       n = s.spacing / 16,
       edge = Math.ceil((r + s.blend + 1) / 16);
     const random = (k: number) => hash(key, rx, rz, 100 + i * 8 + k);
-    if (s.startingSite && rx === 0 && rz === 0) {
-      const center = (edge + 1) * 16 + 8;
-      return {
-        x: center,
-        z: center,
-        y: Math.max(t.sea + 4, Math.round(raw(center, center))) + 1,
-        radius: r,
-        blend: s.blend,
-        turns: 0,
-        template: s.variants[0],
-        residents: s.residents,
-      };
+    const start = s.startingSite && rx === 0 && rz === 0;
+    const variant = start ? 0 : random(3) % s.variants.length;
+    const turns = start || s.variants[variant].external || s.variants[variant].assets?.length ? 0 : random(4) % 4;
+    const site = (x: number, z: number, h: number): Placement => ({
+      x, z, y: h + 1 - (s.depth ?? 0), depth: s.depth, radius: r, blend: s.blend,
+      turns, template: s.variants[variant], outline: outlines?.[variant][turns], residents: s.residents,
+    });
+    function slope(x: number, z: number) {
+      let low = Infinity, high = -Infinity;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const h = raw(x + a * r, z + b * r);
+        low = Math.min(low, h);
+        high = Math.max(high, h);
+      }
+      return high - low;
     }
-    const x = (rx * n + edge + (random(0) % (n - 2 * edge))) * 16 + 8;
-    const z = (rz * n + edge + (random(1) % (n - 2 * edge))) * 16 + 8;
     let result: Placement | null = null;
-    if (
-      random(2) / 4294967296 < s.chance &&
-      Math.max(Math.abs(x - 8), Math.abs(z - 8)) > r + s.blend + 14
-    ) {
-      const h = Math.round(raw(x, z));
-      if (h > t.sea && (!s.biomes.length || s.biomes.includes(biome(x, z, h).id))) {
-        const levels = [-r, 0, r].flatMap((a) => [-r, 0, r].map((b) => raw(x + a, z + b)));
-        if (Math.max(...levels) - Math.min(...levels) <= s.maxSlope)
-          result = {
-            x,
-            y: h + 1,
-            z,
-            template: s.variants[random(3) % s.variants.length],
-            turns: random(4) % 4,
-            radius: r,
-            residents: s.residents,
-            blend: s.blend,
-          };
+    if (center) {
+      const span = (t.regions?.searchRadius ?? 0) / 16;
+      const offset = (salt: number) => ((random(10000 + salt) % (2 * span + 1)) - span) * 16;
+      let best = Infinity;
+      // Score the entire footprint. Keep the centre as a last resort even on flooded terrain.
+      for (let a = 0; a < (span ? 13 : 1); a++) {
+        const x = rx * s.spacing + center.x + (a ? offset(a * 2) : 0);
+        const z = rz * s.spacing + center.z + (a ? offset(a * 2 + 1) : 0);
+        const h = Math.round(raw(x, z));
+        if (a && biome(x, z, h).id !== center.biome) continue;
+        const target = s.waterDepth ? t.sea - s.waterDepth : Math.min(s.maxSurfaceY ?? Infinity, Math.max(t.sea + 4, h));
+        const score = slope(x, z) + 2 * Math.abs(target - h);
+        if (score < best) {
+          result = site(x, z, target);
+          best = score;
+        }
+      }
+    } else if (start) {
+      const c = (edge + 1) * 16 + 8;
+      result = site(c, c, Math.max(t.sea + 4, Math.round(raw(c, c))));
+    } else if (random(2) / 4294967296 < s.chance) {
+      // Retry within this cell, never across its reserved border. Roll rarity only once.
+      for (const k of t.regions ? [0, 20000, 30000] : [0]) {
+        const x = (rx * n + edge + random(k) % (n - 2 * edge)) * 16 + 8;
+        const z = (rz * n + edge + random(k + 1) % (n - 2 * edge)) * 16 + 8;
+        if (Math.max(Math.abs(x - 8), Math.abs(z - 8)) <= r + s.blend + 14) continue;
+        const h = Math.round(raw(x, z));
+        if (s.waterDepth ? h >= t.sea : h <= t.sea) continue;
+        if (s.biomes.length && !s.biomes.includes(biome(x, z, h).id)) continue;
+        if (slope(x, z) > s.maxSlope) continue;
+        result = site(x, z, s.waterDepth ? t.sea - s.waterDepth : h);
+        break;
       }
     }
     if (cache.size >= 512) cache.clear();
@@ -169,7 +285,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
   function sites(cx: number, cz: number) {
     const out: Placement[] = [];
     outer: for (const { s, i } of layers) {
-      const p = candidate(i, Math.floor((cx * 16) / s.spacing), Math.floor((cz * 16) / s.spacing));
+      const p = candidate(i, cell(i, cx * 16 + 8, "x"), cell(i, cz * 16 + 8, "z"));
       if (!p) continue;
       const range = p.radius + p.blend;
       if (Math.max(Math.abs(cx * 16 + 8 - p.x), Math.abs(cz * 16 + 8 - p.z)) > range + 8) continue;
@@ -177,13 +293,13 @@ export function createGenerator(world: WorldDefinition, seed: string) {
         const a = layers[j],
           d = range + a.r + a.s.blend;
         for (
-          let x = Math.floor((p.x - d) / a.s.spacing);
-          x <= Math.floor((p.x + d) / a.s.spacing);
+          let x = cell(j, p.x - d, "x");
+          x <= cell(j, p.x + d, "x");
           x++
         )
           for (
-            let z = Math.floor((p.z - d) / a.s.spacing);
-            z <= Math.floor((p.z + d) / a.s.spacing);
+            let z = cell(j, p.z - d, "z");
+            z <= cell(j, p.z + d, "z");
             z++
           ) {
             const q = candidate(j, x, z);
@@ -200,26 +316,60 @@ export function createGenerator(world: WorldDefinition, seed: string) {
     nearby = sites(Math.floor(x / 16), Math.floor(z / 16)),
   ): Column {
     let y = raw(x, z);
-    function pad(d: number, r: number, b: number, h: number) {
-      if (d < r + b) y = mix(h, y, fade(clamp((d - r) / b)));
+    if (world.portal) {
+      const d = t.regions ? Math.hypot(x - 8, z - 8) : Math.max(Math.abs(x - 8), Math.abs(z - 8));
+      y = mix(t.sea + 6, y, fade(clamp((d - 4) / (t.regions ? 28 : 10))));
     }
-    if (world.portal) pad(Math.max(Math.abs(x - 8), Math.abs(z - 8)), 4, 10, t.sea + 6);
-    for (const p of nearby)
-      pad(Math.max(Math.abs(x - p.x), Math.abs(z - p.z)), p.radius, p.blend, p.y - 1);
+    for (const p of nearby) {
+      const d = margin(p, x, z);
+      if (d < p.blend) {
+        const u = clamp(d / p.blend);
+        const edge = t.regions ? u + 0.52 * u * (1 - u) * noise(x, z, 22, 17) : u;
+        y = mix(p.y + (p.depth ?? 0) - 1, y, fade(clamp(edge)));
+      }
+    }
     y = Math.round(y);
     const b = biome(x, z, y);
-    const steep =
-      b.cliff &&
-      Math.abs(raw(x + 1, z) - raw(x - 1, z)) + Math.abs(raw(x, z + 1) - raw(x, z - 1)) > 5;
+    let caveTop = Math.min(y - 4, t.sea - 6), entrance = false, slope = 0;
+    let upland = false;
+    if ((t.caverns ?? 0) > 0 && t.caves > 0) {
+      upland = y >= t.sea + 5 && (!world.portal || Math.max(Math.abs(x - 8), Math.abs(z - 8)) > 32);
+      // Keep entrances off the grading apron. Outside the template itself, deep
+      // tunnels can still meet the passages that end at its perimeter.
+      for (const p of nearby) {
+        const distance = Math.max(Math.abs(x - p.x), Math.abs(z - p.z));
+        if (distance > p.radius + p.blend) continue;
+        upland = false;
+        if (distance <= p.radius) caveTop = Math.min(caveTop, p.y - 5);
+      }
+    }
+    if (b.cliff || upland) {
+      const east = raw(x + 1, z), west = raw(x - 1, z), south = raw(x, z + 1), north = raw(x, z - 1);
+      slope = Math.abs(east - west) + Math.abs(south - north);
+      if (upland && Math.min(east, west, south, north) > t.sea + 1) {
+        caveTop = y - 4;
+        // Expose only a two-block-high passage, favouring patches along hillsides.
+        entrance = noise(x + 31, z - 23, 19, 650) > 0.52 - 0.24 * clamp(slope / 4) &&
+          tunnel(x, caveTop, z) && tunnel(x, caveTop - 1, z);
+      }
+    }
+    const steep = b.cliff && slope > 5;
     const surface = steep ? b.cliff! : b.beach && Math.abs(y - t.sea) <= 2 ? b.beach : b.surface;
-    return { height: y, biome: b.id, surface, soil: steep ? surface : b.soil, ice: b.ice };
+    return { height: y, caveTop, entrance, biome: b.id, surface, soil: steep ? surface : b.soil, ice: b.ice };
   }
-  function cave(x: number, y: number, z: number) {
-    if (!t.caves || y < 4 || y > t.sea - 6) return false;
-    const k = Math.floor(y / 12);
-    return (
-      Math.abs(mix(noise(x, z, 35, 200 + k), noise(x, z, 35, 201 + k), fade(y / 12 - k))) < t.caves
-    );
+  function opening(x: number, z: number, k: number) {
+    return t.caverns ? t.caverns * fade(clamp((noise(x + 17, z - 13, 61, 600 + k) - 0.05) / 0.64)) : 0;
+  }
+  function tunnel(x: number, y: number, z: number) {
+    const k = Math.floor(y / 12), f = fade((y - k * 12) / 12);
+    return Math.abs(mix(noise(x, z, 35, 200 + k), noise(x, z, 35, 201 + k), f)) <
+      t.caves + mix(opening(x, z, k), opening(x, z, k + 1), f);
+  }
+  function cave(x: number, y: number, z: number, c?: Column) {
+    if (!t.caves || y < 4) return false;
+    if (!c && (t.caverns ?? 0) > 0) c = column(x, z);
+    if (y > (c?.caveTop ?? t.sea - 6)) return !!c?.entrance && y <= c.height;
+    return tunnel(x, y, z);
   }
   function* flora(cx: number, cz: number, cols: Column[], nearby: Placement[]): Generator<Write> {
     const ox = cx * 16,
@@ -243,14 +393,16 @@ export function createGenerator(world: WorldDefinition, seed: string) {
           y <= t.sea ||
           (s.biomes.length && !s.biomes.includes(c.biome)) ||
           (world.portal && Math.max(Math.abs(wx - 8), Math.abs(wz - 8)) <= r + 5) ||
-          nearby.some((p) => Math.max(Math.abs(wx - p.x), Math.abs(wz - p.z)) <= r + p.radius) ||
+          nearby.some((p) => margin(p, wx, wz) <= r) ||
           used.some((p) => Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) <= r + p.r)
         )
           continue;
         let ok = true;
         for (let u = -r; u <= r; u++)
-          for (let b = -r; b <= r; b++)
-            if (Math.abs(cols[(z + b) * 16 + x + u].height - y) > s.maxSlope) ok = false;
+          for (let b = -r; b <= r; b++) {
+            const ground = cols[(z + b) * 16 + x + u];
+            if (ground.entrance || Math.abs(ground.height - y) > s.maxSlope) ok = false;
+          }
         if (!ok) continue;
         used.push({ x, z, r });
         yield {
@@ -325,6 +477,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
         to: [x + width * 4 - 1, base, z + depth * 4 - 1],
       };
     }
+    if (t.floor) yield { kind: "fill", block: t.floor, from: [ox, 0, oz], to: [ox + 15, 0, oz + 15] };
     for (let dz = 0; dz < 16; dz += 4)
       for (let dx = 0; dx < 16; dx += 4) {
         const ids = Array.from({ length: 16 }, (_, i) => dx + (i % 4) + (dz + (i >> 2)) * 16);
@@ -335,21 +488,23 @@ export function createGenerator(world: WorldDefinition, seed: string) {
             z = oz + (i >> 4),
             h = c.height;
           if (t.caves) {
-            let left = noise(x, z, 35, 200);
-            for (let start = 0; start <= Math.min(base, h - 4, t.sea - 6); start += 12) {
-              const right = noise(x, z, 35, 201 + start / 12);
-              for (
-                let y = Math.max(4, start);
-                y <= Math.min(start + 11, base, h - 4, t.sea - 6);
-                y++
-              )
-                if (Math.abs(mix(left, right, fade((y - start) / 12))) < t.caves)
-                  add("minecraft:air", [x, y, z]);
+            const top = Math.min(base, c.caveTop);
+            let left = noise(x, z, 35, 200), a = opening(x, z, 0);
+            for (let start = 0; start <= top; start += 12) {
+              const right = noise(x, z, 35, 201 + start / 12), b = opening(x, z, 1 + start / 12);
+              for (let y = Math.max(4, start); y <= Math.min(start + 11, top); y++) {
+                const f = fade((y - start) / 12);
+                if (Math.abs(mix(left, right, f)) < t.caves + mix(a, b, f)) add("minecraft:air", [x, y, z]);
+              }
               left = right;
+              a = b;
             }
+            // Clear only the part of the roof already written by the shared fill.
+            if (c.entrance)
+              for (let y = top + 1; y <= base; y++) add("minecraft:air", [x, y, z]);
           }
           for (let y = base + 1; y <= Math.max(h, t.sea); y++) {
-            if (y <= h - 4 && cave(x, y, z)) continue;
+            if (cave(x, y, z, c)) continue;
             add(
               y > h
                 ? y === t.sea && c.ice
@@ -369,6 +524,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
       for (let i = 0; i < points.length; i += 1024)
         yield { kind: "points", block, points: points.slice(i, i + 1024) };
     for (const [fi, f] of world.features.entries()) {
+      if (typeof f.block !== "string") throw Error("Unresolved feature block: " + f.block.id);
       const chosen = new Map<number, Point>();
       for (let a = 0; a < f.attempts; a++) {
         const rand = (i: number) => hash(key, cx, cz, 10000 + fi * 100000 + a * 512 + i);
@@ -383,11 +539,11 @@ export function createGenerator(world: WorldDefinition, seed: string) {
             const above = f.kind === "scatter",
               h = above ? c.height + 1 : y;
             const ok = above
-              ? c.height >= Math.max(t.sea, f.minY) &&
+              ? !c.entrance && c.height >= Math.max(t.sea, f.minY) &&
                 c.height <= f.maxY &&
                 (!world.portal || Math.max(Math.abs(wx - 8), Math.abs(wz - 8)) > 5) &&
-                !nearby.some((p) => Math.max(Math.abs(wx - p.x), Math.abs(wz - p.z)) <= p.radius)
-              : y >= f.minY && y <= f.maxY && y <= c.height - 4 && !cave(wx, y, wz);
+                !nearby.some((p) => margin(p, wx, wz) <= 0)
+              : y >= f.minY && y <= f.maxY && y <= c.height - 4 && !cave(wx, y, wz, c);
             if (ok) chosen.set(h * 256 + z * 16 + x, [wx, h, wz]);
           }
           const dir = rand(step + 3) % (f.kind === "ore" ? 6 : 4);
@@ -405,7 +561,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
     for (const p of nearby) {
       const dx = cx - Math.floor(p.x / 16),
         dz = cz - Math.floor(p.z / 16);
-      const intersects = p.template.boxes.some((b) => {
+      const intersects = shards.get(p.template)?.has(dx + "," + dz) ?? p.template.boxes.some((b) => {
         const { from: a, to: c } = rotate(b, p.turns);
         return (
           a[0] <= dx * 16 + 7 && c[0] >= dx * 16 - 8 && a[2] <= dz * 16 + 7 && c[2] >= dz * 16 - 8
@@ -414,7 +570,7 @@ export function createGenerator(world: WorldDefinition, seed: string) {
       if (intersects)
         yield {
           kind: "structure",
-          name: piece(p.template.name, p.turns, dx, dz),
+          name: (p.template.external ? p.template.external.provider.split(":")[0] + ":" + world.id + "/" : "") + piece(p.template.name, p.turns, dx, dz),
           at: [ox, p.y, oz],
         };
     }

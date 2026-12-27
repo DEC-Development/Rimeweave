@@ -38,7 +38,8 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
   function identifier(resource: string | { readonly id: string } | { readonly typeId: string }) {
     if (typeof resource !== "string" && "typeId" in resource) resource = resource.typeId;
     if (typeof resource !== "string" && !namespace) throw Error("Missing project namespace");
-    const value = typeof resource === "string" ? resource : namespace + ":" + resource.id;
+    const value = typeof resource === "string" ? resource
+      : resource.id.includes(":") ? resource.id : namespace + ":" + resource.id;
     if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value)) throw Error("Expected a namespaced identifier: " + value);
     return value;
   }

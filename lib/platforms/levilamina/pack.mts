@@ -59,6 +59,16 @@ export async function leviArtifact(
         "LeviLamina native HUD, player animations, effects, enchantments and damage types are not yet implemented",
       );
   }
+  // BDS 1.21.120 has no custom dimension API. Only omit worlds for which the
+  // author explicitly supplied a vanilla placement fallback. Others still fail.
+  const fallback = new Set(declarations.worldgen?.structureSets.map(s => s.fallbackFor?.id));
+  const legacy = declarations.dimensions?.filter(w => fallback.has(w.id)) ?? [];
+  const note = legacy.length ? "Using vanilla structure placement on BDS 1.21.120 instead of custom dimensions " +
+    legacy.map(w => c.id + ":" + w.id).join(", ") + ".\n" : "";
+  if (note) {
+    console.warn(note.trim());
+    declarations = { ...declarations, dimensions: declarations.dimensions?.filter(w => !fallback.has(w.id)) };
+  }
   const nativeDeclarations =
     c.mode === "runtime" && !scriptApi
       ? {
@@ -133,7 +143,7 @@ export async function leviArtifact(
         c.id +
         " to the server plugins directory. Install and activate the available packs from " +
         c.id +
-        ".mcaddon in the world. Restart the server.\n",
+        ".mcaddon in the world. Restart the server.\n" + note,
     },
   };
 }

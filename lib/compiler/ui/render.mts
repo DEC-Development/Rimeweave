@@ -75,7 +75,7 @@ function compileUiCallback<T>(
         parent &&
         ((ts.isPropertyAccessExpression(parent) && parent.name === node) ||
           (ts.isPropertyAssignment(parent) && parent.name === node) ||
-          (ts.isBindingElement(parent) && parent.name === node))
+          (ts.isBindingElement(parent) && (parent.name === node || parent.propertyName === node)))
       )
         return;
       declare(node.text);

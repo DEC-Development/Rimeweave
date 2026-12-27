@@ -1,9 +1,21 @@
+import type { BlockRef } from "./resource.mts";
 import { rotate } from "./worldgen/terrain.mts";
 
 /** Static world declarations. All coordinates in templates are inclusive, relative to the bottom centre. */
 export type BlockId = `${string}:${string}`;
 export type Point = readonly [x: number, y: number, z: number];
+/** Distances are in blocks. Centres repeat in both directions at the given spacing. */
+export interface Regions {
+  readonly size: number;
+  /** Search this far from each centre for a level site, in multiples of 16 blocks. */
+  readonly searchRadius?: number;
+  readonly centers: readonly { readonly biome: string; readonly x: number; readonly z: number; readonly uplift: number }[];
+}
 export interface Terrain {
+  readonly regions?: Regions;
+  readonly floor?: BlockId;
+  /** Widen sections of the tunnel network into chambers. */
+  readonly caverns?: number;
   readonly kind: "terrain";
   readonly sea: number;
   readonly relief: number;
@@ -65,22 +77,41 @@ export function biome(
   };
 }
 export interface Box {
-  readonly block: BlockId;
+  readonly block: BlockId | BlockRef;
   readonly from: Point;
   readonly to: Point;
 }
-export function box(block: BlockId, from: Point, to: Point = from): Box {
+export function box(block: BlockId | BlockRef, from: Point, to: Point = from): Box {
   return { block, from, to };
 }
 export interface Template {
   readonly name: string;
   readonly boxes: readonly Box[];
+  readonly external?: { readonly provider: BlockId; readonly from: Point; readonly to: Point };
+  /** Unrotated .mcstructure parts. `at` is relative to the landmark. Layers below its base are clipped. */
+  readonly assets?: readonly { readonly path: string; readonly at: Point; readonly size: Point }[];
+}
+/** A rectangular set of chunk slices supplied by the pack owning this block.
+ * No terrain is reserved if the block is absent. */
+export function landmarkRef(name: string, provider: BlockId, [x, y, z]: Point): Template {
+  if (![x, y, z].every(Number.isSafeInteger) || x % 2 || z % 2 || x < 2 || x > 512 || z < 2 || z > 512 || y < 1 || y > 256)
+    throw Error("Invalid landmark size: " + name);
+  return { name, boxes: [], external: { provider, from: [-x / 2, 0, -z / 2], to: [x / 2 - 1, y - 1, z / 2 - 1] } };
+}
+/** Publish native templates for another pack's dimension, without registering that dimension again. */
+export function defineLandmarks(dimension: string, ...templates: Template[]) {
+  return { dimension, templates };
 }
 export function template(name: string, ...boxes: Box[]): Template {
   return { name, boxes };
 }
+/** Native structures are placed in order, then the boxes carve connections and add detail. */
+export function compound(name: string, assets: NonNullable<Template["assets"]>, ...boxes: Box[]): Template {
+  return { name, assets, boxes };
+}
 /** Compose a reusable section in local coordinates before slicing the full structure. */
 export function stamp(section: Template, offset: Point, turns: 0 | 1 | 2 | 3 = 0): Box[] {
+  if (section.external || section.assets?.length) throw Error("Cannot rotate or stamp a native structure group: " + section.name);
   const shift = ([x, y, z]: Point): Point => [x + offset[0], y + offset[1], z + offset[2]];
   return section.boxes.map((b) => {
     const part = rotate(b, turns);
@@ -92,6 +123,14 @@ export interface Resident {
   readonly at: Point;
 }
 export interface Landmark {
+  /** Guaranteed near the named biome centre, ahead of random landmarks. */
+  readonly region?: string;
+  /** Limit the foundation elevation so a tall landmark fits below the build ceiling. */
+  readonly maxSurfaceY?: number;
+  /** Embed this many template layers below the surface air block. */
+  readonly depth?: number;
+  /** Place on a submerged foundation this many blocks below sea level. */
+  readonly waterDepth?: number;
   /** Guaranteed first site at a chunk centre in the positive origin region. */
   readonly startingSite?: boolean;
   /** Initial mobs in the central chunk on Bedrock. */
@@ -110,7 +149,7 @@ export function landmark(
   options: Partial<
     Pick<
       Landmark,
-      "startingSite" | "residents" | "spacing" | "blend" | "chance" | "maxSlope" | "biomes"
+      "region" | "maxSurfaceY" | "depth" | "waterDepth" | "startingSite" | "residents" | "spacing" | "blend" | "chance" | "maxSlope" | "biomes"
     >
   >,
   ...variants: Template[]
@@ -155,7 +194,7 @@ export function grove(
 }
 export interface Feature {
   readonly kind: "scatter" | "ore";
-  readonly block: BlockId;
+  readonly block: BlockId | BlockRef;
   readonly attempts: number;
   readonly minY: number;
   readonly maxY: number;
@@ -163,7 +202,7 @@ export interface Feature {
   readonly biomes: readonly string[];
 }
 type Distribution = Partial<Omit<Feature, "kind" | "block">>;
-export function scatter(block: BlockId, options: Distribution = {}): Feature {
+export function scatter(block: BlockId | BlockRef, options: Distribution = {}): Feature {
   return {
     attempts: 4,
     minY: 0,
@@ -175,7 +214,7 @@ export function scatter(block: BlockId, options: Distribution = {}): Feature {
     block,
   };
 }
-export function ore(block: BlockId, options: Distribution = {}): Feature {
+export function ore(block: BlockId | BlockRef, options: Distribution = {}): Feature {
   return { attempts: 3, minY: 4, maxY: 48, size: 8, biomes: [], ...options, kind: "ore", block };
 }
 export interface Gate {
@@ -217,11 +256,12 @@ export function defineDimension(
     groves: parts.filter((p) => p.kind === "grove"),
     features: parts.filter((p): p is Feature => p.kind === "ore" || p.kind === "scatter"),
     biomes: parts.filter((p) => p.kind === "biome"),
-    structures: parts.filter((p) => p.kind === "landmark"),
+    structures: parts.filter((p) => p.kind === "landmark")
+      .map(s => s.region && settings.regions ? { ...s, spacing: settings.regions.size } : s),
     portal: gates[0],
   };
 }
-export { createGenerator, type Column, type Placement, type Write } from "./worldgen/terrain.mts";
+export { sampleRegion, createGenerator, type Column, type Placement, type Write } from "./worldgen/terrain.mts";
 export { defineFeature, defineOre, defineStructures } from "./worldgen/vanilla.mts";
 export type {
   BiomeFilter, BlockFeature, UndergroundFeature, OreFeature, Processor, Rule, StructureChoice, StructureDefinitions,

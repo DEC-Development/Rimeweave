@@ -11,6 +11,30 @@ import type { Files } from "../build/artifacts.mts";
 import type { Config } from "../project/types.mts";
 import type { Target } from "../../sdk/index.mts";
 import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
+import { compound, readBedrock } from "./java/structure-nbt.mts";
+
+// Existing Bedrock containers keep the path stored in their NBT. Only supply paths
+// that have a corresponding declared table, leaving vanilla loot references alone.
+function structureLoot(files: Files, root: string) {
+  const marker = Buffer.from("\x08\x09\x00LootTable");
+  for (const [path, data] of Object.entries(files)) {
+    if (!path.startsWith(root + "structures/") || !path.endsWith(".mcstructure") || typeof data === "string") continue;
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    if (!bytes.includes(marker)) continue;
+    const source = readBedrock(bytes, []);
+    const palette = compound(compound(source.structure).palette).default;
+    const positions = palette && compound(palette).block_position_data;
+    if (!positions) continue;
+    for (const value of Object.values(compound(positions))) {
+      const entity = compound(value).block_entity_data;
+      const table = entity && compound(entity).LootTable;
+      if (table?.type !== 8 || !/^loot_tables\/(?:chests|entities)\/[a-z0-9_/]+\.json$/.test(table.value)) continue;
+      const id = table.value.slice("loot_tables/".length, -5).replaceAll("/", "_");
+      const declared = files[root + "loot_tables/rimeweave/l_" + id + ".json"];
+      if (declared) files[root + table.value] ??= declared;
+    }
+  }
+}
 
 export function lootResources(
   c: Config,
@@ -183,4 +207,5 @@ export function lootResources(
     if (block.loot) write("blocks/" + block.id, block.loot, "block");
   for (const entity of entities)
     if (entity.loot) write("entities/" + entity.id, entity.loot, "entity");
+  if (target === "bedrock") structureLoot(files, `${c.id}_BP/`);
 }
