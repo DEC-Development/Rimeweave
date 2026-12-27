@@ -20,6 +20,9 @@ export function emptyChunk(api: Native, d: Dimension, x: number, z: number) {
   const sample = d.getBlock(chunk(x, z));
   if (!sample) return undefined;
   if (!sample.isAir) return false;
+  // A raised floor leaves Y1 empty even in a completed chunk. Check the surface before scanning volumes.
+  const top = d.getTopmostBlock?.({ x: x * 16 + 8, z: z * 16 + 8 });
+  if (top && !top.isAir) return false;
   for (let y = min; y < max; y += 64) {
     const volume = new api.BlockVolume(
       { x: x * 16, y, z: z * 16 },
