@@ -1,7 +1,7 @@
 import {readFileSync,writeFileSync,existsSync,readdirSync,mkdirSync} from "node:fs";
 import {join,dirname} from "node:path";
 import {PNG} from "pngjs";
-import {installedPack} from "../../../lib/platforms/bedrock/block-textures.mts";
+import {installedPack} from "../../../lib/platforms/bedrock/content/block-textures.mts";
 export function textures(){
  const dir=".rimeweave/project",pack=installedPack(process.cwd(),"1.26.32");
  if(!pack)throw Error("Set RIMEWEAVE_BEDROCK_PACK to the local vanilla resource pack.");

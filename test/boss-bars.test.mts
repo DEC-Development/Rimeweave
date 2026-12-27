@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { build } from "../lib/build/build.mts";
-import { bedrockBossBars } from "../lib/platforms/bedrock/boss-bars.mts";
+import { bedrockBossBars } from "../lib/platforms/bedrock/ui/boss-bars.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
 test("Iron Strider exports aligned blade trails and independent native boss bars", async () => {

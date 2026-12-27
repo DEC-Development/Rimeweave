@@ -1,3 +1,4 @@
+import type { StateSchema, StateValues, InstanceFields } from "./object.mts";
 import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions, type RequiredOption } from "./object.mts";
 import type { Resource, ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
 import type { BlockSnapshot, PlayerSnapshot, EventListener, CancelableEvent } from "./events.mts";
@@ -300,7 +301,7 @@ export interface ScriptItem<D extends ScriptData = {}>
   damage(amount: number): number;
   repair(amount: number): number;
 }
-export type ItemScript<D extends ScriptData> = {
+export type ItemScript<D extends ScriptData, Self = ScriptItem<D>> = {
   data?: D;
   cooldown?: number;
   beforeUse?: EventListener<ItemEvents["beforeUse"]>;
@@ -308,7 +309,7 @@ export type ItemScript<D extends ScriptData> = {
 } & {
   [K in Exclude<keyof ItemEvents, "beforeUse" | "beforeMine">]?: (
     self: K extends "onUse" | "onUseOnBlock" | "onHitEntity" | "onMineBlock"
-      ? ScriptItem<D>
+      ? Self
       : ItemSnapshot,
     player: ScriptPlayer,
     event: ItemEvents[K],
@@ -332,12 +333,50 @@ type ItemInput<Id extends string, D extends ScriptData> = Omit<ItemDefinition<D>
     readonly projectile?: ProjectileRef;
   };
 
-export function item<const Id extends string, D extends ScriptData = {}>(
+export type ItemInstance<
+  D extends ScriptData = {},
+  S extends StateSchema = {},
+  C = {},
+> = ScriptItem<D> &
+  InstanceFields<S, C> & {
+    readonly definition: { readonly blockPlacer?: BlockRef | ItemId };
+  };
+type ItemDerivations<S extends StateSchema, D extends ScriptData> = Record<
+  string,
+  (self: {
+    readonly state: Readonly<StateValues<S>>;
+    readonly data: Readonly<ScriptFields<D>>;
+  }) => unknown
+>;
+type ItemHooks<D extends ScriptData, S extends StateSchema, C> = Omit<
+  ItemScript<D, ItemInstance<D, S, C>>,
+  "data" | "cooldown"
+>;
+type ItemOptions<Id extends string, D extends ScriptData, S extends StateSchema, C> = Omit<
+  ItemInput<Id, D>,
+  keyof ItemScript<D> | "texture"
+> &
+  ItemHooks<D, NoInfer<S>, NoInfer<C>> & {
+    readonly texture?: ItemProperties["texture"];
+    readonly data?: D;
+    readonly cooldown?: number;
+    readonly state?: S;
+    readonly computed?: C & ItemDerivations<NoInfer<S>, NoInfer<D>>;
+    readonly traits?: readonly ItemHooks<D, NoInfer<S>, NoInfer<C>>[];
+  };
+
+export function item<
+  const Id extends string,
+  D extends ScriptData = {},
+  const S extends StateSchema = {},
+  C extends ItemDerivations<S, D> = {},
+>(
   id: ObjectId<"item", Id>,
-  options: ObjectOptions<Omit<ItemInput<Id, D>, "texture"> & { readonly texture?: ItemProperties["texture"] }> &
-    RequiredOption<ItemProperties, "texture">,
+  options: ObjectOptions<ItemOptions<Id, D, S, C>> & RequiredOption<ItemProperties, "texture">,
 ) {
-  return objectDefinition("item", id, options) as unknown as ItemInput<Id, D> & GameObject<"item", Id>;
+  return objectDefinition("item", id, options) as unknown as ItemOptions<Id, D, S, C> &
+    Pick<ItemProperties, "texture"> &
+    GameObject<"item", Id>;
 }
 
 export function defineItem<const Id extends string, D extends ScriptData = {}>(

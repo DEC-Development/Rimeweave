@@ -27,7 +27,8 @@ test("library dependencies respect architectural boundaries and have no runtime 
       dependencies: string[] = [];
     for (const node of source.statements) {
       if (
-        !ts.isImportDeclaration(node) ||
+        (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) ||
+        !node.moduleSpecifier ||
         !ts.isStringLiteral(node.moduleSpecifier) ||
         !node.moduleSpecifier.text.startsWith(".")
       )
@@ -45,7 +46,20 @@ test("library dependencies respect architectural boundaries and have no runtime 
           "Platform imports orchestration: " + path,
         );
       if (layer === "build") assert.ok(!path.startsWith("dev/"), "Build imports " + path);
-      if (!node.importClause?.isTypeOnly) dependencies.push(target);
+      const sourcePath = relative(root, file).split(/[\\/]/).join("/");
+      if (sourcePath.startsWith("platforms/structures/") && path.startsWith("platforms/"))
+        assert.ok(
+          path.startsWith("platforms/structures/"),
+          "Shared structures import backend: " + path,
+        );
+      if (sourcePath.startsWith("platforms/java/"))
+        assert.ok(!path.startsWith("platforms/bedrock/"), sourcePath + " imports " + path);
+      if (sourcePath.startsWith("platforms/bedrock/"))
+        assert.ok(!path.startsWith("platforms/java/"), sourcePath + " imports " + path);
+      const typeOnly = ts.isImportDeclaration(node)
+        ? node.importClause?.isTypeOnly
+        : node.isTypeOnly;
+      if (!typeOnly) dependencies.push(target);
     }
     edges.set(file, dependencies);
   }

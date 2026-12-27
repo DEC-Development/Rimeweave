@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSurfaceStream } from "../lib/platforms/bedrock/surface-stream.mts";
+import { createSurfaceStream } from "../lib/platforms/bedrock/runtime/surface-stream.mts";
 
 function setup() {
   const jobs = new Map<number, Array<() => void>>();

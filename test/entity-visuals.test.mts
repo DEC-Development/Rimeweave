@@ -9,11 +9,11 @@ import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { loadEntities } from "../lib/compiler/entities/registry.mts";
 import { loadParticleDefinitions } from "../lib/compiler/particles/registry.mts";
 import { loadJavaParticles } from "../lib/compiler/particles/assets.mts";
-import { javaEntityModel } from "../lib/platforms/java/entity-model.mts";
+import { javaEntityModel } from "../lib/platforms/java/entities/entity-model.mts";
 import { loadVisuals } from "../lib/compiler/entities/visuals.mts";
 import { visualCondition } from "../lib/compiler/entities/visual-condition.mts";
 import { nativeStateId } from "../sdk/entity-runtime.mts";
-import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities/entities.mts";
 import { surface } from "../sdk/entity.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 

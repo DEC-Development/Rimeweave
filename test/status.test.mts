@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { build } from "../lib/build/build.mts";
-import { bedrockStatusOperations } from "../lib/platforms/bedrock/status.mts";
+import { bedrockStatusOperations } from "../lib/platforms/bedrock/content/status.mts";
 import { createStatusRuntime } from "../sdk/status-runtime.mts";
 import { calculateAttribute } from "../sdk/attribute-runtime.mts";
 import { defineAttribute } from "../sdk/attributes.mts";

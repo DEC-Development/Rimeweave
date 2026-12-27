@@ -16,7 +16,7 @@ import {
   portal,
   type WorldDefinition,
 } from "../sdk/worldgen.mts";
-import { install, settle } from "../lib/platforms/bedrock/worldgen-runtime.mts";
+import { install, settle } from "../lib/platforms/bedrock/worldgen/worldgen-runtime.mts";
 import { structurePieces, bedrockWorldgen } from "../lib/platforms/bedrock/worldgen.mts";
 import { bedrock } from "../lib/platforms/bedrock/pack.mts";
 import { javaDimensions } from "../lib/platforms/java/worldgen.mts";

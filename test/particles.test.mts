@@ -17,7 +17,7 @@ import { attachedParticle } from "../lib/compiler/particles/attachments.mts";
 import {
   javaParticleResources,
   javaParticleSources,
-} from "../lib/platforms/java/particle-source.mts";
+} from "../lib/platforms/java/render/particle-source.mts";
 import { config } from "../lib/project/config.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 import { resources } from "../lib/build/resources.mts";

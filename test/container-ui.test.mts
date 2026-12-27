@@ -8,13 +8,13 @@ import { screenRenderer } from "../sdk/ui/container.mts";
 import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { containerScreenLayout } from "../lib/compiler/ui/container.mts";
-import { storageFormSource } from "../lib/platforms/bedrock/storage-form.mts";
-import { legacyFormCells, storagePlans } from "../lib/platforms/bedrock/storage.mts";
+import { storageFormSource } from "../lib/platforms/bedrock/storage/storage-form.mts";
+import { legacyFormCells, storagePlans } from "../lib/platforms/bedrock/storage/storage.mts";
 import { build } from "../lib/build/build.mts";
 import { startHudPreview } from "../lib/dev/ui/preview.mts";
 import { frostAlembic, frostDraught } from "../examples/container-ui/src/brewing.mts";
 import { createGameAccess } from "../sdk/game-runtime.mts";
-import { bedrockGameSource } from "../lib/platforms/bedrock/game-source.mts";
+import { bedrockGameSource } from "../lib/platforms/bedrock/runtime/game-source.mts";
 
 const root = resolve("examples/container-ui");
 test("composed animation and native slots are compiled from TypeScript", async () => {

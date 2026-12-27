@@ -9,7 +9,7 @@ import { build } from "../lib/build/build.mts";
 import { config as projectConfig } from "../lib/project/config.mts";
 import { loadEntities } from "../lib/compiler/entities/registry.mts";
 import { applyNeoForgeEntities } from "../lib/platforms/neoforge/entities.mts";
-import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities/entities.mts";
 import { validateEntityStateMachine } from "../lib/compiler/entities/validate.mts";
 import { nativeStateId } from "../sdk/entity-runtime.mts";
 import type { EntityPlan } from "../sdk/entity-plan.mts";

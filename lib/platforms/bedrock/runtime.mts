@@ -1,7 +1,7 @@
-import { scaleFactors } from "./player-scale.mts";
+import { scaleFactors } from "./entities/player-scale.mts";
 import { emitWorldView } from "./world-view/resources.mts";
-import {choiceSource} from "./choices.mts";
-import { propertyLayout } from "./property-layout.mts";
+import {choiceSource} from "./ui/choices.mts";
+import { propertyLayout } from "./entities/property-layout.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { enchantmentPlans } from "../../compiler/status/validate.mts";
 import { createHash } from "node:crypto";
@@ -10,19 +10,19 @@ import { join } from "node:path";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { entityEntry } from "../../compiler/entities/entry.mts";
-import { storagePlans, legacyStorageIcons } from "./storage.mts";
-import { bedrockStorageSource } from "./legacy-storage.mts";
-import { nativeStorageSource } from "./native-storage.mts";
+import { storagePlans, legacyStorageIcons } from "./storage/storage.mts";
+import { bedrockStorageSource } from "./storage/legacy-storage.mts";
+import { nativeStorageSource } from "./storage/native-storage.mts";
 import { bedrockEngine,bedrockServerVersion,nativeBlockEntities } from "./version.mts";
 import { behaviorPackDependencies } from "./pack.mts";
-import { bedrockProjectilePlans, bedrockProjectileRuntime } from "./projectiles.mts";
-import { bedrockWearPlans, bedrockWearSource } from "./tool-runtime.mts";
+import { bedrockProjectilePlans, bedrockProjectileRuntime } from "./content/projectiles.mts";
+import { bedrockWearPlans, bedrockWearSource } from "./content/tool-runtime.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import { contentEntry } from "../../compiler/content-entry.mts";
 import { projectSources } from "../../compiler/source.mts";
 import { entityRuntimePath, eventRuntimePath, particleRuntimePath, particleManagerRuntimePath, contentRuntimePath, hudRuntimePath, gameRuntimePath, gameTypesPath, combatRuntimePath, statusRuntimePath } from "../../project/paths.mts";
-import { bedrockSurfaces, bedrockCaptureOperation } from "./render.mts";
-import { gameSource } from "./game-source.mts";
+import { bedrockSurfaces, bedrockCaptureOperation } from "./runtime/render.mts";
+import { gameSource } from "./runtime/game-source.mts";
 import { titlePacket } from "../../../sdk/ui/title-packet.mts";
 
 // This module is injected only for Bedrock builds. Direct imports of
@@ -66,7 +66,7 @@ function loadedDimensions() {
 }
 ${storageSource}
 const storageInventory=__RIMEWEAVE_STORAGE_INSTALL__(nativeWorld,nativeSystem,__RIMEWEAVE_STORAGE_PLANS__,__RIMEWEAVE_STORAGE_FORM__,(id,data)=>contentQueue.push({kind:"block",id,hook:"onContainerChange",data}),__RIMEWEAVE_STORAGE_ICONS__,__RIMEWEAVE_DDUI__,__RIMEWEAVE_ITEM_NAMES__);
-${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation, !!sync) : gameSource("", "", !!sync)}
+${surfaces ? "import {createSurfaceStream} from "+JSON.stringify(join(import.meta.dirname,"runtime/surface-stream.mts").replaceAll("\\","/"))+";\nconst streamSurface=createSurfaceStream(nativeSystem);\nconst surfaceTextures="+surfaces.table+",surfaceSheets="+surfaces.sheets+";\n"+gameSource(surfaces.operation, bedrockCaptureOperation, !!sync) : gameSource("", "", !!sync)}
 function wrapEntity(value) {return gameAccess.entity(identity(value));}
 export const world = {
   typeId:gameAccess.identifier,matchesType:gameAccess.matchesType,matchesTypePrefix:gameAccess.matchesTypePrefix,isLocalType:gameAccess.isLocalType,data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
@@ -288,7 +288,7 @@ export async function bedrockRuntime(c: Config, nativeEntityIds?: string[], cont
     return Object.keys(layout.defaults).length ? [[c.id + ":" + entity.id, layout]] : [];
   }));
   const sync = Object.keys(layouts).length ? `
-import {createPropertySync} from ${JSON.stringify(join(import.meta.dirname,"property-sync.mts").replaceAll("\\","/"))};
+import {createPropertySync} from ${JSON.stringify(join(import.meta.dirname,"runtime/property-sync.mts").replaceAll("\\","/"))};
 const propertySync = createPropertySync("__RIMEWEAVE_MOD_ID__", ${JSON.stringify(layouts)});
 nativeWorld.afterEvents.entityRemove.subscribe(e => propertySync.remove(e.removedEntityId));
 nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId));

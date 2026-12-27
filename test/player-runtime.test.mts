@@ -2,7 +2,7 @@ import { defineLootTable } from "../sdk/loot.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createGameAccess } from "../sdk/game-runtime.mts";
-import { bedrockGameSource } from "../lib/platforms/bedrock/game-source.mts";
+import { bedrockGameSource } from "../lib/platforms/bedrock/runtime/game-source.mts";
 import type { Player } from "../sdk/runtime.d.mts";
 
 test("player access uses real equipment slots and preserves existing stack data during swaps", () => {

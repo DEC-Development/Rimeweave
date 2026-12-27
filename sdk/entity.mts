@@ -1,11 +1,13 @@
-import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions, type RequiredOption } from "./object.mts";
+import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions, type RequiredOption, type StateSchema } from "./object.mts";
+import type { EntityComputed, EntityInstance } from "./entity-instance.mts";
+import type { Entity } from "./runtime.d.mts";
 import type { EntityType } from "./resource.mts";
 export type { VisualProperty, EntityVisuals, ViewerVisuals } from "./visual-property.mts";
 export { surface } from "./surface.mts";
 export type { WalkingOptions } from "./footing.mts";
 export type { JointChain, ChainTarget, ChainPose } from "./kinematics.mts";
 export { motion, definePlayerAnimation, type PlayerAnimation, type IKTarget, type IKChain, type MotionClip, type MotionCue, type MotionKey, type BoneMotion, type MotionVector } from "./motion.mts";
-import { lowerEntityActions, type ActionEntity, type SimpleEntity } from "./entity-actions.mts";
+import { lowerEntityActions, type ActionActor, type ActionEntity, type SimpleEntity } from "./entity-actions.mts";
 export type { EntityAction, ActionEntity, ActionModel, Locomotion, ActionActor, ActionControl } from "./entity-actions.mts";
 import type { EntityBehavior, EntityBreeding } from "./entity-ai.mts";
 export { ai } from "./entity-ai.mts";
@@ -78,16 +80,41 @@ export interface EntityProperties {
   spawnRanges?: Partial<Record<"health" | "movement" | "attackDamage", readonly [number, number]>>;
 }
 export type EntityDefinition<Name extends string = string> = SimpleEntity | ActionEntity<Name>;
-type EntityOptions<T extends Pick<EntityProperties, "health" | "size">> = ObjectOptions<Omit<T, "health" | "size"> & Partial<Pick<T, "health" | "size">>> &
-  RequiredOption<T, "health"> & RequiredOption<T, "size">;
+type EntityOptions<
+  T extends Pick<EntityProperties, "health" | "size"> & { on?: object },
+  S extends StateSchema | undefined,
+  C,
+> = ObjectOptions<
+  Omit<T, "health" | "size"> &
+    Partial<Pick<T, "health" | "size">> & {
+      readonly state?: S;
+      readonly computed?: C & EntityComputed<Entity, NoInfer<S>>;
+      readonly traits?: readonly { readonly on?: T["on"] }[];
+    }
+> &
+  RequiredOption<T, "health"> &
+  RequiredOption<T, "size">;
 
-export function entity<const Id extends string, Name extends string>(
+export function entity<
+  const Id extends string,
+  Name extends string,
+  const S extends StateSchema | undefined = undefined,
+  C extends EntityComputed<ActionActor<NoInfer<Name>>, NoInfer<S>> = {},
+>(
   id: ObjectId<"entity", Id>,
-  options: EntityOptions<ActionEntity<Name>>,
+  options: EntityOptions<
+    ActionEntity<Name, EntityInstance<ActionActor<NoInfer<Name>>, NoInfer<S>, NoInfer<C>>>,
+    S,
+    C
+  >,
 ): EntityPlan & GameObject<"entity", Id>;
-export function entity<const Id extends string>(
+export function entity<
+  const Id extends string,
+  const S extends StateSchema | undefined = undefined,
+  C extends EntityComputed<Entity, NoInfer<S>> = {},
+>(
   id: ObjectId<"entity", Id>,
-  options: EntityOptions<SimpleEntity>,
+  options: EntityOptions<SimpleEntity<EntityInstance<Entity, NoInfer<S>, NoInfer<C>>>, S, C>,
 ): EntityPlan & GameObject<"entity", Id>;
 export function entity(id: ObjectId<"entity", string>, options: object): EntityPlan {
   return lowerEntityActions(objectDefinition("entity", id, options) as unknown as EntityDefinition);

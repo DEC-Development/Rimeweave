@@ -9,9 +9,9 @@ import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
 import { validateLootTables } from "../lib/compiler/loot/validate.mts";
 import { lootResources } from "../lib/platforms/loot.mts";
-import { javaContentResources } from "../lib/platforms/java/content-source.mts";
-import { javaBlockSource } from "../lib/platforms/java/block-source.mts";
-import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
+import { javaContentResources } from "../lib/platforms/java/content/content-source.mts";
+import { javaBlockSource } from "../lib/platforms/java/content/block-source.mts";
+import { javaEntitySource } from "../lib/platforms/java/entities/entity-source.mts";
 import type { Files } from "../lib/build/backend.mts";
 import { defineMultiblock } from "../sdk/multiblock.mts";
 

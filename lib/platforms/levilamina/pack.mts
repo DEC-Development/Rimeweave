@@ -4,7 +4,7 @@ import type { Declarations } from "../../compiler/declarations.mts";
 import type { Program } from "../../../sdk/index.mts";
 import type { CompiledArtifact } from "../../build/artifacts.mts";
 import { validateContent } from "../../compiler/content.mts";
-import { bundleNativeRuntime } from "../java/script.mts";
+import { bundleNativeRuntime } from "../native-runtime.mts";
 import { leviHost } from "./host.mts";
 import { lower } from "../../compiler/rules/commands.mts";
 

@@ -1,3 +1,6 @@
+import type { ComputedValues, InstanceFields, StateValues } from "./object.mts";
+import type { BlockInteraction } from "./interaction.mts";
+export type { BlockInteraction } from "./interaction.mts";
 import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions } from "./object.mts";
 import type { Resource, BlockRef } from "./resource.mts";
 import type {
@@ -136,7 +139,7 @@ export interface BlockScript<D extends ScriptData, Self = ScriptBlock<D>> {
   data?: D;
   render?(self: { readonly data: Readonly<ScriptFields<D>> }): BlockView;
   onPlace?(self: Self, previousTypeId: string): ScriptResult;
-  onInteract?(self: Self, player: ScriptPlayer): ScriptResult;
+  onInteract?(self: Self, player: ScriptPlayer, event: BlockInteraction): ScriptResult;
   onTick?(self: Self): ScriptResult;
   onRandomTick?(self: Self): ScriptResult;
   onContainerChange?(self: Self, event: ContainerSlotChangeEvent): ScriptResult;
@@ -145,38 +148,69 @@ export interface BlockScript<D extends ScriptData, Self = ScriptBlock<D>> {
   afterBreak?: EventListener<BlockBreakEvent>;
 }
 export type BlockDefinition<D extends ScriptData = {}> = BlockProperties & BlockScript<D>;
-type Support<S extends BlockStates = BlockStates> = {
-    /** The special value "self" allows this block to support another of its own kind. */
-    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks" | "upper"> & {
-      blocks?: readonly (string | BlockRef)[];
-      upper?: Omit<NonNullable<NonNullable<BlockProperties["support"]>["upper"]>, "block" | "when"> & {
-        readonly when: Variant<S>["when"];
-        block: string | BlockRef;
-      };
+type Support<S extends BlockStates = BlockStates, C = {}> = {
+  /** The special value "self" allows this block to support another of its own kind. */
+  readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks" | "upper"> & {
+    blocks?: readonly (string | BlockRef)[];
+    upper?: Omit<
+      NonNullable<NonNullable<BlockProperties["support"]>["upper"]>,
+      "block" | "when"
+    > & {
+      readonly when: Variant<S, C>["when"];
+      block: string | BlockRef;
     };
+  };
 };
 
-type State<S extends BlockStates> = {
-  -readonly [K in keyof S]: S[K][number] extends number ? number : S[K][number];
+type BlockInstance<S extends BlockStates, D extends ScriptData, C> = ScriptBlock<D> &
+  InstanceFields<S, C>;
+type BlockHooks<S extends BlockStates, D extends ScriptData, C> = Omit<
+  BlockScript<D, BlockInstance<S, D, C>>,
+  "render" | "data"
+>;
+type BlockDerivations<S extends BlockStates, D extends ScriptData> = Record<
+  string,
+  (self: ViewContext<S> & { readonly data: Readonly<ScriptFields<D>> }) => unknown
+>;
+type ViewContext<S extends BlockStates> = { readonly state: Readonly<StateValues<S>> };
+type Variant<S extends BlockStates, C = {}> = BlockView & {
+  readonly when:
+    | BlockVariant<S>["when"]
+    | ((self: ViewContext<S> & { readonly computed: ComputedValues<C> }) => boolean);
 };
-type ViewContext<S extends BlockStates> = { readonly state: Readonly<State<S>> };
-type Variant<S extends BlockStates> = BlockView & {
-  readonly when: BlockVariant<S>["when"] | ((self: ViewContext<S>) => boolean);
-};
-type BlockOptions<S extends BlockStates, D extends ScriptData> =
-  Omit<BlockProperties, "states" | "variants" | "support" | "texture" | "tickRanges"> & Support<NoInfer<S>> & {
-    readonly tickRanges?: readonly { when?: Variant<NoInfer<S>>["when"]; range: readonly [number, number] }[];
+type BlockOptions<S extends BlockStates, D extends ScriptData, C> = Omit<
+  BlockProperties,
+  "states" | "variants" | "support" | "texture" | "tickRanges"
+> &
+  Support<NoInfer<S>, NoInfer<C>> & {
+    readonly tickRanges?: readonly {
+      when?: Variant<NoInfer<S>, NoInfer<C>>["when"];
+      range: readonly [number, number];
+    }[];
     readonly texture?: BlockProperties["texture"];
     readonly state?: S;
-    readonly variants?: readonly Variant<NoInfer<S>>[];
-    render?(self: ViewContext<NoInfer<S>> & { readonly data: Readonly<ScriptFields<D>> }): BlockView;
-  } & Omit<BlockScript<D, ScriptBlock<D> & { readonly state: State<NoInfer<S>> }>, "render">;
+    readonly data?: D;
+    readonly computed?: C & BlockDerivations<NoInfer<S>, NoInfer<D>>;
+    readonly traits?: readonly BlockHooks<NoInfer<S>, D, NoInfer<C>>[];
+    readonly variants?: readonly Variant<NoInfer<S>, NoInfer<C>>[];
+    render?(
+      self: ViewContext<NoInfer<S>> & {
+        readonly computed: ComputedValues<NoInfer<C>>;
+        readonly data: Readonly<ScriptFields<D>>;
+      },
+    ): BlockView;
+  } & BlockHooks<NoInfer<S>, D, NoInfer<C>>;
 
-export function block<const Id extends string, const S extends BlockStates = {}, D extends ScriptData = {}>(
-  id: ObjectId<"block", Id>,
-  options: ObjectOptions<BlockOptions<S, D>>,
-) {
-  return objectDefinition("block", id, options) as unknown as Omit<BlockOptions<S, D>, "state"> & { readonly states?: S } & GameObject<"block", Id>;
+export function block<
+  const Id extends string,
+  const S extends BlockStates = {},
+  D extends ScriptData = {},
+  C extends BlockDerivations<S, D> = {},
+>(id: ObjectId<"block", Id>, options: ObjectOptions<BlockOptions<S, D, C>>) {
+  return objectDefinition("block", id, options) as unknown as Omit<
+    BlockOptions<S, D, C>,
+    "state"
+  > & { readonly states?: S } & GameObject<"block", Id>;
 }
 
 export function defineBlock<

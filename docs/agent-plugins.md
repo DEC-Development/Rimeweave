@@ -35,7 +35,11 @@ DSH 遵循[官方工具接口](https://github.com/deepseek-ai/deepseek-harness/b
 | `check` | 校验当前设计和生成脚本。缺少有效缓存时提示先编译。 |
 | `build` | 构建项目。可选 `target` 为 `bedrock`、`fabric` 或 `neoforge`，省略则按项目配置构建。 |
 
-两个插件都从项目 CLI 的 `design-request --incremental` 获取[编译指引](../skills/rimeweave-design/SKILL.md)。生成代码时按[物品、方块与实体](game-objects.md)使用 `item(id, options)`、`block(id, options)`、`entity(id, options)`，显示名写在 `options.name`。方块用 `state` 声明有限状态，`render(self)` 从 `self.state` 计算外观，`variants` 中的 `when` 判断条件。
+两个插件都从项目 CLI 的 `design-request --incremental` 获取[编译指引](../skills/rimeweave-design/SKILL.md)。生成[物品、方块与实体](game-objects.md)时，分别用 `item(id, options)`、`block(id, options)`、`entity(id, options)`，显示名写在 `options.name`。生成前核对目标平台的事件支持表。
+
+- 用 `base` 复用模板。物品和方块的 `traits` 是事件钩子对象数组，实体用 `traits: [{ on: { ... } }]`。实体 `behaviors` 仍用于 AI。
+- `state` 用数组列出每个状态的有限取值，如 `state: { stage: [0, 1, 2] }`，首项为默认值。用 `computed` 定义派生值，通过 `self.computed` 读取。
+- 方块用 `render(self)` 从 `self.state` 计算外观，用 `variants` 中的 `when` 判断条件。在 `onInteract(self, player, event)` 中用 `event.item?.is('minecraft:bone_meal')` 判断玩家主手是否持有骨粉。
 
 AI 会看到玩法、项目摘要、资源路径和相关 SDK 声明。检查外部项目的脚本、依赖和生成结果后再运行。编译器的限制无法替代主机安全隔离。详见[编译记忆、诊断与手动接入](design.md)。
 

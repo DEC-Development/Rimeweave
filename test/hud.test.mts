@@ -12,7 +12,7 @@ import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { compileHudPreviews, startHudPreview } from "../lib/dev/ui/preview.mts";
 import { validateHuds } from "../lib/compiler/ui/validate.mts";
-import { bedrockHuds } from "../lib/platforms/bedrock/hud.mts";
+import { bedrockHuds } from "../lib/platforms/bedrock/ui/hud.mts";
 import { resources } from "../lib/build/resources.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 

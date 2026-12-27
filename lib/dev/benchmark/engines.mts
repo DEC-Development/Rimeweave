@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { compileGameplay } from "../../platforms/java/jvm.mts";
+import { compileGameplay } from "../../platforms/java/runtime/jvm.mts";
 import type { Config } from "../../project/types.mts";
 
 // Each round runs the compiled workload and Java host in a fresh JVM.

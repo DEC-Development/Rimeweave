@@ -7,9 +7,9 @@ import { unzipSync, strFromU8 } from "fflate";
 import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
-import { neteaseContent } from "../lib/platforms/netease/content.mts";
-import { javaContentResources, javaContentSources } from "../lib/platforms/java/content-source.mts";
-import { javaArmorClient } from "../lib/platforms/java/armor-source.mts";
+import { neteaseContent } from "../lib/platforms/netease/content/content.mts";
+import { javaContentResources, javaContentSources } from "../lib/platforms/java/content/content-source.mts";
+import { javaArmorClient } from "../lib/platforms/java/content/armor-source.mts";
 import { build } from "../lib/build/build.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 

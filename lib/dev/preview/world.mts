@@ -4,7 +4,7 @@ import type { Config } from "../../project/types.mts";
 import { discoverDeclarations } from "../../compiler/declarations.mts";
 import { validateWorlds } from "../../compiler/worldgen.mts";
 import { createGenerator } from "../../../sdk/worldgen.mts";
-import { bakedStructures } from "../../platforms/bedrock/worldgen.mts";
+import { bakedStructures } from "../../platforms/structures/templates.mts";
 
 /** Offline probe over the actual Bedrock planner, including generated structure shards. */
 export async function worldPreview(c: Config, id?: string, seed = "winter-01") {

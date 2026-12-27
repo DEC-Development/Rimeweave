@@ -4,7 +4,7 @@ import type { VisualNumber } from "../../../sdk/entity-visuals.mts";
 import type { AnimationAsset } from "../../compiler/entities/visuals.mts";
 import { clipIdentifier } from "../../compiler/entities/motion.mts";
 import { visualNumber } from "../../compiler/entities/visual-condition.mts";
-import * as molang from "./property-layout.mts";
+import * as molang from "./entities/property-layout.mts";
 
 export function bedrockMotionAssets(
   c: Config,

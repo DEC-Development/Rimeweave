@@ -23,7 +23,7 @@ test("state updates preserve other fields and reject invalid values and removed 
   f.remove();
   assert.throws(() => setPower(0), /Block removed/);
 });
-import { defineItem } from "../sdk/item.mts";
+import { item, defineItem } from "../sdk/item.mts";
 import { defineEntity } from "../sdk/entity.mts";
 import { scriptHooks } from "../sdk/script.mts";
 
@@ -312,4 +312,76 @@ test("players and entity actions share interruptible script channels", async () 
   assert.deepEqual(f.log, ["test:pulse", "test:focus"]);
   binding.dispose();
   assert.equal(controls.start("focus"), false);
+});
+
+test("item traits compose in order and computed fields read the current held stack", async () => {
+  const f = fixture();
+  const wand = item("wand", {
+    base: {
+      texture: "textures/items/wand",
+      traits: [
+        {
+          onUse() {
+            f.log.push("base");
+          },
+        },
+      ],
+    },
+    data: { casts: 0 },
+    state: { level: [0, 1, 2] },
+    computed: { power: (self) => self.state.level * 10 + self.data.casts },
+    traits: [
+      {
+        onUse(self) {
+          self.state.level++;
+        },
+      },
+      {
+        async onUse(self) {
+          await self.waitTicks(1);
+          self.data.casts++;
+        },
+      },
+    ],
+    onUse(self) {
+      const power: number = self.computed.power;
+      f.log.push(self.definition.id + ":" + power);
+    },
+  });
+  const { events } = f.access.scripts.item(wand);
+  const use = () =>
+    events.onUse({ player: f.player, token: "first", item: { typeId: "test:wand", count: 1 } });
+  use();
+  assert.deepEqual(f.log, ["base"]);
+  await f.tick();
+  use();
+  await f.tick();
+  assert.deepEqual(f.log, ["base", "wand:11", "base", "wand:22"]);
+  assert.throws(use, /Invalid state/);
+});
+
+test("block traits and derived values use live native state", () => {
+  const f = fixture();
+  const lamp = block("lamp", {
+    texture: "textures/block/lamp",
+    state: { power: [0, 1] },
+    computed: { lit: (self) => self.state.power > 0 },
+    render(self) {
+      return { light: self.computed.lit ? 8 : 0 };
+    },
+    traits: [
+      {
+        onInteract(self) {
+          self.state.power = 1;
+        },
+      },
+    ],
+    onInteract(self) {
+      const lit: boolean = self.computed.lit;
+      assert.ok(lit);
+      assert.equal(self.definition.id, "lamp");
+    },
+  });
+  f.access.scripts.block(lamp).events.onInteract(f);
+  assert.equal((f.current.states as Record<string, unknown>).power, 1);
 });

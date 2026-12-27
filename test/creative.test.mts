@@ -11,10 +11,10 @@ import { build } from "../lib/build/build.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
 import { planCreative } from "../lib/compiler/creative.mts";
-import { javaContentSources, javaContentResources } from "../lib/platforms/java/content-source.mts";
-import { inventoryPages, inventoryTabs } from "../lib/platforms/bedrock/inventory-tabs.mts";
-import { bedrockCreative } from "../lib/platforms/bedrock/creative.mts";
-import { bedrockContent } from "../lib/platforms/bedrock/content.mts";
+import { javaContentSources, javaContentResources } from "../lib/platforms/java/content/content-source.mts";
+import { inventoryPages, inventoryTabs } from "../lib/platforms/bedrock/creative/inventory-tabs.mts";
+import { bedrockCreative } from "../lib/platforms/bedrock/creative/creative.mts";
+import { bedrockContent } from "../lib/platforms/bedrock/content/content.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
 const root = resolve("examples/creative");

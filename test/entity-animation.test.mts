@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { keyframes } from "../lib/compiler/entities/keyframes.mts";
-import { javaAnimation } from "../lib/platforms/java/entity-animation.mts";
+import { javaAnimation } from "../lib/platforms/java/entities/entity-animation.mts";
 import { config } from "../lib/project/config.mts";
 import type { EntityPlan } from "../sdk/entity-plan.mts";
 

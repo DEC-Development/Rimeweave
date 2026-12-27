@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { config } from "../lib/project/config.mts";
-import { javaEntityModel } from "../lib/platforms/java/entity-model.mts";
+import { javaEntityModel } from "../lib/platforms/java/entities/entity-model.mts";
 
 test("Java preserves Bedrock face selection, signed UVs and static cube pivots", (t) => {
   const root = mkdtempSync(join(tmpdir(), "rw-entity-model-"));
@@ -32,7 +32,7 @@ test("Java preserves Bedrock face selection, signed UVs and static cube pivots",
     client: { geometry: geometry.description.identifier, texture: "textures/test" },
   }, 0)!;
   // A single east face moves across X with the mirror, including its outward normal.
-  const meshes = Array.from(source.matchAll(/MESH_0_\d+=\{([^}]+)\}/g), (match) =>
+  const meshes = Array.from(source.matchAll(/buildMESH_0_\d+\(\)\{return new float\[\]\{([^}]+)\}/g), (match) =>
     match[1].split(",").map((n, i) => parseFloat(n) * (i % 8 < 5 ? 16 : 1)),
   );
   assert.deepEqual(meshes.map((m) => m.length), [32, 32]);

@@ -12,8 +12,8 @@ import {
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { loadEntities } from "../lib/compiler/entities/registry.mts";
 import { config } from "../lib/project/config.mts";
-import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
-import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities/entities.mts";
+import { javaEntitySource } from "../lib/platforms/java/entities/entity-source.mts";
 import { bundleJavaRuntime } from "../lib/platforms/java/script.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 

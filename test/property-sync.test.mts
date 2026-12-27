@@ -5,9 +5,9 @@ import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { loadParticleDefinitions } from "../lib/compiler/particles/registry.mts";
 import { loadEntities } from "../lib/compiler/entities/registry.mts";
 import { config } from "../lib/project/config.mts";
-import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
-import { createPropertySync } from "../lib/platforms/bedrock/property-sync.mts";
-import { propertyLayout, propertyExpression } from "../lib/platforms/bedrock/property-layout.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities/entities.mts";
+import { createPropertySync } from "../lib/platforms/bedrock/runtime/property-sync.mts";
+import { propertyLayout, propertyExpression } from "../lib/platforms/bedrock/entities/property-layout.mts";
 import { visualProperty } from "../sdk/visual-property.mts";
 import { strider } from "../examples/iron-strider/src/warden.mts";
 

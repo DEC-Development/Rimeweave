@@ -1,18 +1,18 @@
-import { compileJavaSpawning } from "./spawning.mts";
+import { compileJavaSpawning } from "./entities/spawning.mts";
 import type { CompiledArtifact, Files } from "../../build/artifacts.mts";
 import { loadJavaParticles } from "../../compiler/particles/assets.mts";
 import type { PreparedContent } from "../../compiler/prepare.mts";
 import type { Config } from "../../project/types.mts";
 import { applyFabricEntities, fabricEntities } from "../fabric/entities.mts";
 import { applyNeoForgeEntities } from "../neoforge/entities.mts";
-import { hasContent } from "./content-source.mts";
-import { javaDamageTypes } from "./damage-types.mts";
+import { hasContent } from "./content/content-source.mts";
+import { javaDamageTypes } from "./content/damage-types.mts";
 import { java } from "./pack.mts";
 import { bundleJavaRuntime } from "./script.mts";
-import { javaStatusResources } from "./status.mts";
-import { javaJvmRuntime } from "./jvm.mts";
-import { compileJavaWorldgen } from "./vanilla-worldgen.mts";
-import { bakeTemplates, bakedStructures } from "../bedrock/worldgen.mts";
+import { javaStatusResources } from "./content/status.mts";
+import { javaJvmRuntime } from "./runtime/jvm.mts";
+import { compileJavaWorldgen } from "./worldgen/vanilla-worldgen.mts";
+import { bakeTemplates, bakedStructures } from "../structures/templates.mts";
 import { convertMcstructure } from "./structure-nbt.mts";
 import { javaDimensions } from "./worldgen.mts";
 

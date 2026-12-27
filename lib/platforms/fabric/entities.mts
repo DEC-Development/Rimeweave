@@ -1,7 +1,7 @@
-import { javaFogSources } from "../java/fog-source.mts";
+import { javaFogSources } from "../java/render/fog-source.mts";
 import type { Fog } from "../../../sdk/worldgen.mts";
 import { worldViewSources } from "./world-view.mts";
-import { javaPlayerMotionSources } from "../java/player-motion.mts";
+import { javaPlayerMotionSources } from "../java/entities/player-motion.mts";
 import { java1211 } from "../java/versions/1.21.1.mts";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -12,16 +12,16 @@ import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 import { frameworkRoot } from "../../project/paths.mts";
-import { javaParticleSources, javaParticleResources } from "../java/particle-source.mts";
-import { javaHudSources } from "../java/hud-source.mts";
-import { javaContainerSources } from "../java/container-source.mts";
-import { javaUiMotion } from "../java/ui-motion.mts";
-import { javaProjectileSources } from "../java/projectile-source.mts";
-import { javaArmorClient } from "../java/armor-source.mts";
-import {javaEntityModel} from "../java/entity-model.mts";
-import { javaGameSource,javaGameEventsSource } from "../java/game-source.mts";
-import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content-source.mts";
-import { javaBlockDataSource } from "../java/stations.mts";
+import { javaParticleSources, javaParticleResources } from "../java/render/particle-source.mts";
+import { javaHudSources } from "../java/ui/hud-source.mts";
+import { javaContainerSources } from "../java/ui/container-source.mts";
+import { javaUiMotion } from "../java/ui/ui-motion.mts";
+import { javaProjectileSources } from "../java/content/projectile-source.mts";
+import { javaArmorClient } from "../java/content/armor-source.mts";
+import {javaEntityModel} from "../java/entities/entity-model.mts";
+import { javaGameSource,javaGameEventsSource } from "../java/runtime/game-source.mts";
+import { emptyContent, hasContent, javaContentSources, javaContentResources } from "../java/content/content-source.mts";
+import { javaBlockDataSource } from "../java/content/stations.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { ParticleAsset } from "../../compiler/particles/assets.mts";
 import {
@@ -30,7 +30,7 @@ import {
   javaEntityEventsSource,
   javaEntityTexture,
   spawnCategory,
-} from "../java/entity-source.mts";
+} from "../java/entities/entity-source.mts";
 
 /** Compile mapped Minecraft classes with Loom, then package intermediary bytecode. */
 export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false, worldgen?: string, fogs: readonly Fog[] = []): Files {
@@ -339,4 +339,4 @@ export function applyFabricEntities(
   javaParticleResources(particles, files);
   javaContentResources(c,content,files);
 }
-import {javaItemRules} from "../java/item-rules.mts";
+import {javaItemRules} from "../java/content/item-rules.mts";

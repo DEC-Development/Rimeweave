@@ -1,9 +1,9 @@
 import type { HudDefinition } from "../../../sdk/ui/index.mts";
-import { neteaseRangedRuntime, neteaseRangedClient } from "./ranged.mts";
-import { neteaseStatusRuntime } from "./status.mts";
+import { neteaseRangedRuntime, neteaseRangedClient } from "./content/ranged.mts";
+import { neteaseStatusRuntime } from "./content/status.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
-import { neteaseContainerRuntime } from "./storage.mts";
-import { neteaseHud } from "./hud.mts";
+import { neteaseContainerRuntime } from "./ui/storage.mts";
+import { neteaseHud } from "./ui/hud.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
 export function scripts(

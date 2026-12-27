@@ -24,9 +24,11 @@ test("VS Code game object snippets expand to typed Rimeweave definitions", () =>
     assert.ok(code.includes(`export const ${values[1]} = ${kind}("${values[1]}", {`));
     assert.match(code, /\bname: ".+"/);
     if (kind === "block") {
-      assert.match(code, /state: \{/);
-      assert.match(code, /render\(self\)[^}]*self\.state\./);
-      assert.match(code, /when: self => self\.state\./);
+      assert.match(code, /state: \{ power: \[0, 1, 2, 3\] \}/);
+      assert.match(code, /computed: \{ lit: self => self\.state\.power > 0 \}/);
+      assert.match(code, /render\(self\)[^}]*light: self\.state\.power \* 5/);
+      assert.ok(code.includes(`when: self => self.computed.lit, texture: "textures/blocks/${values[1]}_lit"`));
+      assert.match(code, /onInteract\(self\)[^}]*self\.state\.power = \(self\.state\.power \+ 1\) % 4/);
     }
     return code;
   }).join("\n");

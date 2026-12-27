@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dimensionNumber } from "../../compiler/worldgen.mts";
 import { footprint } from "../../../sdk/worldgen/terrain.mts";
-import { bakedStructures } from "../bedrock/worldgen.mts";
+import { bakedStructures } from "../structures/templates.mts";
 import type { WorldDefinition } from "../../../sdk/worldgen.mts";
 import type { Files } from "../../build/artifacts.mts";
 

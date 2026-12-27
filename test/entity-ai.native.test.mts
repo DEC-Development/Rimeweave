@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { javaGoalWrapper } from "../lib/platforms/java/entity-ai.mts";
+import { javaGoalWrapper } from "../lib/platforms/java/entities/entity-ai.mts";
 
 /** Run the real vanilla scheduler when native development dependencies are cached. */
 test("Minecraft native GoalSelector preempts and resumes eligible goals by controls", (t) => {

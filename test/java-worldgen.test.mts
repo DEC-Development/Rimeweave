@@ -8,7 +8,7 @@ import type { BiomeFilter, WorldgenDefinition } from "../sdk/worldgen/vanilla.mt
 import { blockRef } from "../sdk/resource.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 import { convertMcstructure } from "../lib/platforms/java/structure-nbt.mts";
-import { compileJavaWorldgen } from "../lib/platforms/java/vanilla-worldgen.mts";
+import { compileJavaWorldgen } from "../lib/platforms/java/worldgen/vanilla-worldgen.mts";
 
 function nbt(littleEndian: boolean) {
   const int = (value: number) => {

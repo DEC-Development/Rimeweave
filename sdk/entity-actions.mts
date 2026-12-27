@@ -1,4 +1,5 @@
 import type { EntityRef } from "./resource.mts";
+import { entityInstance } from "./entity-instance.mts";
 import type { EntityBehavior } from "./entity-ai.mts";
 import { motion as animation } from "./motion.mts";
 import type { EntityProperties } from "./entity.mts";
@@ -29,8 +30,8 @@ export type ActionActor<Name extends string = string> = Omit<Entity, "actions"> 
   readonly actions: ActionControl<Name>;
 };
 
-type Decision<Name extends string> = (
-  entity: ActionActor<Name>,
+type Decision<Name extends string, Self = ActionActor<Name>> = (
+  entity: Self,
   current: Name,
 ) => Name | undefined | void;
 
@@ -45,33 +46,33 @@ type Properties = Omit<EntityProperties, "transform" | "behaviors"> & {
   transform?: Omit<NonNullable<EntityProperties["transform"]>, "into"> & { into: string | EntityRef };
 };
 
-export interface EntityAction<Name extends string = string>
+export interface EntityAction<Name extends string = string, Self = ActionActor<Name>>
   extends
     Pick<Properties, "movement" | "behaviors">,
     Pick<AnimationPose, "blendTicks" | "effects" | "attachments"> {
   /** The main channel owns movement and goals. Other channels can run concurrently. */
   channel?: string;
-  onEnter?(self: ActionActor<Name>): void;
-  onExit?(self: ActionActor<Name>): void;
-  onTick?(self: ActionActor<Name>): void;
+  onEnter?(self: Self): void;
+  onExit?(self: Self): void;
+  onTick?(self: Self): void;
   /** Action-scoped script; waits are canceled when this action exits. */
-  run?(self: ActionActor<Name> & TickScope): ScriptResult;
+  run?(self: Self & TickScope): ScriptResult;
   /** Without a duration the action runs until interrupted. */
   duration?: number;
   /** Timed actions return to idle unless chained to another action. */
   next?: Name;
   play?: Clip | readonly Clip[];
   layers?: readonly Omit<EntityRenderLayer, "when">[];
-  timeline?: readonly EntityActionCue<Name>[];
+  timeline?: readonly EntityActionCue<Self>[];
 }
 
-type CueRun<Name extends string> = (
-  self: ActionActor<Name>,
+type CueRun<Self> = (
+  self: Self,
   cue: import("./entity-visuals.mts").AnimationCueContext,
 ) => void;
-type EntityActionCue<Name extends string> = { tick: number } & (
-  | { effect: import("./entity-visuals.mts").AnimationEffect; run?: CueRun<Name> }
-  | { effect?: import("./entity-visuals.mts").AnimationEffect; run: CueRun<Name> }
+type EntityActionCue<Self> = { tick: number } & (
+  | { effect: import("./entity-visuals.mts").AnimationEffect; run?: CueRun<Self> }
+  | { effect?: import("./entity-visuals.mts").AnimationEffect; run: CueRun<Self> }
 );
 
 export interface Locomotion {
@@ -86,27 +87,27 @@ export interface ActionModel extends Omit<EntityClientDefinition, "controller" |
   ik?: readonly import("./kinematics.mts").JointChain[];
 }
 
-export type ActionEntity<Name extends string> = Properties & {
-  actions: Record<Name, EntityAction<NoInfer<Name> | "idle">>;
+export type ActionEntity<Name extends string, Self = ActionActor<NoInfer<Name>>> = Properties & {
+  actions: Record<Name, EntityAction<NoInfer<Name> | "idle", Self>>;
   on?: {
     /** Runs on the attacker after a successful native melee hit. */
-    hit?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
-    hurt?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
-    interact?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle">;
-    tick?: Decision<NoInfer<Name> | "idle">;
-    load?(entity: ActionActor<Name>, resources: import("./scope.mts").EntityResources): void;
-    unload?(entity: ActionActor<Name>, reason?: "unload" | "dispose"): void;
-    change?(entity: ActionActor<Name>, previous?: string, current?: string): void;
+    hit?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle", Self>;
+    hurt?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle", Self>;
+    interact?: NoInfer<Name> | "idle" | Decision<NoInfer<Name> | "idle", Self>;
+    tick?: Decision<NoInfer<Name> | "idle", Self>;
+    load?(entity: Self, resources: import("./scope.mts").EntityResources): void;
+    unload?(entity: Self, reason?: "unload" | "dispose"): void;
+    change?(entity: Self, previous?: string, current?: string): void;
   };
   client?: ActionModel;
 };
 
-export type SimpleEntity = Omit<ActionEntity<never>, "actions" | "on" | "client"> & {
+export type SimpleEntity<Self = Entity> = Properties & {
   actions?: never;
   client?: Omit<ActionModel, "locomotion" | "ik">;
-  on?: Partial<Record<"hurt" | "interact" | "tick", (self: Entity) => void>> & {
-    load?(self: Entity, resources: import("./scope.mts").EntityResources): void;
-    unload?(entity: Entity, reason?: "unload" | "dispose"): void;
+  on?: Partial<Record<"hurt" | "interact" | "tick", (self: Self) => void>> & {
+    load?(self: Self, resources: import("./scope.mts").EntityResources): void;
+    unload?(entity: Self, reason?: "unload" | "dispose"): void;
   };
 };
 
@@ -156,6 +157,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, n
     (input.client && ("controller" in input.client || "animate" in input.client))
   )
     throw Error("Use actions, on and client.locomotion for " + input.id);
+  const instance = entityInstance(input);
   if (!("actions" in input)) {
     const { on, ...base } = input as SimpleEntity;
     if (base.client && "locomotion" in base.client)
@@ -164,16 +166,16 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, n
     for (const [key, fn] of Object.entries(on ?? {})) {
       if (typeof fn !== "function") throw Error("Expected a script callback: " + key);
       if (key === "hurt" || key === "interact") {
-        (result.events ??= {})[key] = { run: on![key] };
+        (result.events ??= {})[key] = { run: (self) => on![key]!(instance(self)) };
         (result.triggers ??= {})[key] = key;
       } else if (!["tick", "load", "unload"].includes(key))
         throw Error("Unknown entity hook: " + key);
     }
     if (on?.tick || on?.load || on?.unload)
       result.controller = (self, resources) => ({
-        onTick: on.tick && (() => on.tick!(self)),
-        onAttach: on.load && (() => on.load!(self, resources)),
-        onDetach: on.unload && ((reason) => on.unload!(self, reason)),
+        onTick: on.tick && (() => on.tick!(instance(self))),
+        onAttach: on.load && (() => on.load!(instance(self), resources)),
+        onDetach: on.unload && ((reason) => on.unload!(instance(self), reason)),
       });
     return result;
   }
@@ -205,7 +207,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, n
   const layers: EntityRenderLayer[] = [];
   const parallel: NonNullable<EntityPlan["parallelActions"]> = {};
   const channel = (name: string) => actions[name]?.channel ?? "main";
-  const actor = (self: Entity) => self as ActionActor;
+  const actor = (self: Entity) => instance(self) as ActionActor;
 
   function known(name: string) {
     if (typeof name !== "string" || (name !== "idle" && !Object.hasOwn(actions, name)))
@@ -251,7 +253,7 @@ export function lowerEntityActions(input: SimpleEntity | ActionEntity<string>, n
     const state: EntityState = {
       movement,
       behaviors: goals(behaviors),
-      run: run && ((self: Entity & TickScope) => run(self as ActionActor & TickScope)),
+      run: run && ((self: Entity & TickScope) => run(instance(self) as ActionActor & TickScope)),
       onEnter: wrap(onEnter),
       onExit: wrap(onExit),
       onTick: wrap(onTick),

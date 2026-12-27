@@ -1,24 +1,24 @@
-import {
-  fields,
-  scriptHooks,
-  type ScriptLocation,
-  type ScriptResult,
-  type ScriptActionOptions,
-  type ScriptData,
-} from "./script.mts";
+import { fields, scriptHooks, type ScriptLocation, type ScriptData } from "./script.mts";
+import { createScriptActions, type ScriptClock } from "./script-actions.mts";
+import { bindInstance, storedState, type StateSchema } from "./object.mts";
+import { blockInteraction } from "./interaction.mts";
 import type { BlockSource } from "./content-plan.mts";
 import { Composition } from "./ui/composition.mts";
 import { screenRenderer, type ContainerScreen } from "./ui/container.mts";
-import type { BlockView } from "./block.mts";
-import type { Entity, Player, system, world } from "./runtime.d.mts";
+import type { BlockStates, BlockView } from "./block.mts";
+import type { Entity, Player, world } from "./runtime.d.mts";
 import type { ItemAPI, ItemUseEvent, ItemHand } from "./item.mts";
 import type { DataStore, Dimension, Vector3 } from "./game.mts";
 import type { PlayerSnapshot } from "./events.mts";
 
-type Owner = { key: string; valid(): boolean };
-type Task = { cancel(): void };
 type Location = { readonly position: Vector3; readonly dimension: Dimension };
-type Definition = { states?: import("./block.mts").BlockStates; container?: { screen?: ContainerScreen }; data?: ScriptData; render?(self: { data: ScriptData }): BlockView };
+type Definition = {
+  state?: StateSchema;
+  states?: BlockStates;
+  container?: { screen?: ContainerScreen };
+  data?: ScriptData;
+  render?(self: { data: ScriptData }): BlockView;
+};
 type Use = ItemUseEvent & { hand?: ItemHand; token?: string };
 
 export function createScriptRuntime(
@@ -26,10 +26,10 @@ export function createScriptRuntime(
   entity: (identity: { id: string; typeId: string; name?: string }) => Entity,
   itemStore: (args: Record<string, unknown>) => DataStore,
 ) {
-  let clock: Pick<typeof system, "runInterval" | "clearRun">,
+  let clock: ScriptClock,
     spawn: typeof world.spawnParticle,
     items: ItemAPI;
-  const tasks = new Map<string, Map<string, Task>>();
+  const actions = createScriptActions(() => clock, stopTransition);
   // Only blocks with a transition in flight retain a composition or a timer.
   const transitions = new Map<string, { composition: Composition; tick: number; timer: number }>();
   function stopTransition(key: string) {
@@ -38,11 +38,6 @@ export function createScriptRuntime(
     clock.clearRun(entry.timer);
     transitions.delete(key);
   }
-  function cancelOwner(key: string) {
-    stopTransition(key);
-    for (const task of [...(tasks.get(key)?.values() ?? [])]) task.cancel();
-  }
-  const canceled = Symbol("action canceled");
   const player = (value: PlayerSnapshot) =>
     entity({ ...value, typeId: "minecraft:player" }) as Player;
 
@@ -63,96 +58,9 @@ export function createScriptRuntime(
     return Object.assign(self, methods);
   }
 
-  function host<T extends object>(self: T, owner: Owner) {
-    function start(body: (self: T) => ScriptResult, explicit = false, {channel = "main", interrupt = false}: ScriptActionOptions = {}) {
-      if (typeof channel !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(channel))
-        throw Error("Invalid script action channel: " + channel);
-      const previous = active(channel);
-      if (previous && !interrupt) return false;
-      previous?.cancel();
-      const register = (task: Task) => {
-        let channels = tasks.get(owner.key);
-        if (!channels) tasks.set(owner.key, channels = new Map());
-        channels.set(channel, task);
-      };
-      const waits = new Set<() => void>();
-      let closed = false;
-      const task = {
-        cancel() {
-          closed = true;
-          const channels = tasks.get(owner.key);
-          if (channels?.get(channel) === task) {
-            channels.delete(channel);
-            if (!channels.size) tasks.delete(owner.key);
-          }
-          for (const stop of waits) stop();
-        },
-      };
-      if (explicit) register(task);
-      function waitTicks(ticks: number) {
-        if (!Number.isSafeInteger(ticks) || ticks < 1)
-          throw RangeError("Expected a positive tick count");
-        if (active(channel) !== task) return Promise.reject(canceled);
-        return new Promise<void>((resolve, reject) => {
-          const timer = clock.runInterval(() => {
-            try {
-              if (!owner.valid()) return task.cancel();
-            } catch {
-              return task.cancel();
-            }
-            if (--ticks === 0) {
-              clear();
-              resolve();
-            }
-          }, 1);
-          function clear() {
-            clock.clearRun(timer);
-            waits.delete(stop);
-          }
-          function stop() {
-            clear();
-            reject(canceled);
-          }
-          waits.add(stop);
-        });
-      }
-      const context = Object.create(self, {
-        waitTicks: {
-          value(ticks: number) {
-            if (!closed && !explicit && !active(channel)) register(task);
-            return waitTicks(ticks);
-          },
-        },
-      });
-      try {
-        const result = body(context);
-        if (result && typeof result.then === "function") {
-          if (!closed && !active(channel)) register(task);
-          Promise.resolve(result).then(task.cancel, (error) => {
-            task.cancel();
-            if (error !== canceled) throw error;
-          });
-        } else task.cancel();
-      } catch (error) {
-        task.cancel();
-        throw error;
-      }
-      return true;
-    }
-    function active(channel: string) {return tasks.get(owner.key)?.get(channel);}
-    Object.defineProperties(self, {
-      busy: { get: () => tasks.has(owner.key) },
-      isBusy: { value: (channel = "main") => active(channel) !== undefined },
-      run: { value: (body: (self: T) => ScriptResult, options?: ScriptActionOptions) => start(body, true, options) },
-      cancelAction: { value: (channel = "main") => active(channel)?.cancel() },
-      cancelActions: { value: () => cancelOwner(owner.key) },
-    });
-    return start;
-  }
-
   function actor(self: Entity) {
     locate(self);
-    host(self, { key: "entity/" + self.id, valid: () => self.isAlive });
+    actions.host(self, { key: "entity/" + self.id, valid: () => self.isAlive });
     self.raycast = (distance) => {
       const dimension = self.dimension,
         direction = self.viewDirection;
@@ -184,7 +92,8 @@ export function createScriptRuntime(
         const { dimension, position, typeId } = source;
         const self = locate(Object.create(source) as BlockSource);
         const current = () => dimension.getBlock(position);
-        if (def.states) {
+        function nativeState() {
+          if (!def.states) return {};
           const state = Object.create(null);
           const read = () => {
             const value = current();
@@ -203,7 +112,7 @@ export function createScriptRuntime(
               },
             });
           }
-          Object.defineProperty(self, "state", { value: Object.preventExtensions(state) });
+          return Object.preventExtensions(state);
         }
         function refreshScreen(field?: string, previous?: ScriptData[string]) {
           if (!draw || (field && !Object.hasOwn(screen!.state!, field))) return;
@@ -231,7 +140,7 @@ export function createScriptRuntime(
         function refresh(field?: string, previous?: ScriptData[string]) {
           refreshScreen(field, previous);
           if (!views) return;
-          const view = def.render!({ data });
+          const view = def.render!(self as unknown as { data: ScriptData });
           const index = views.findIndex((v) => JSON.stringify(v) === JSON.stringify(view));
           if (index < 0) throw Error("Unknown render result for " + typeId);
           const value = current();
@@ -250,22 +159,23 @@ export function createScriptRuntime(
           refresh,
         );
         Object.defineProperty(self, "data", { value: data });
+        bindInstance(self, def, nativeState());
         const owner = ["block", dimension.id, position.x, position.y, position.z, typeId].join("/");
-        const start = host(self, {
+        const start = actions.host(self, {
           key: owner,
           valid: () => current()?.typeId === typeId,
         });
         if (key === "onPlace") {
-          cancelOwner(owner);
+          actions.cancelOwner(owner);
           refresh();
         }
-        const arg =
-          key === "onInteract"
-            ? player(event.player!)
-            : key === "onPlace"
-              ? event.previousTypeId
-              : event;
-        start((context) => fn(context, arg));
+        start((context) => {
+          if (key === "onInteract") {
+            const actor = player(event.player!);
+            return fn(context, actor, blockInteraction(actor));
+          }
+          return fn(context, key === "onPlace" ? event.previousTypeId : event);
+        });
       };
     }
     return { ...def, events };
@@ -307,7 +217,8 @@ export function createScriptRuntime(
             return items.repairHeld(actor, amount, hand);
           },
         });
-        const start = host(self, {
+        bindInstance(self, def, storedState(def.state ?? {}, () => itemStore(args)));
+        const start = actions.host(self, {
           key: ["item", actor.id, hand, token ?? args.typeId].join("/"),
           valid,
         });
@@ -332,7 +243,7 @@ export function createScriptRuntime(
     },
     dispose() {
       for (const key of transitions.keys()) stopTransition(key);
-      for (const key of [...tasks.keys()]) cancelOwner(key);
+      actions.dispose();
     },
   };
 }

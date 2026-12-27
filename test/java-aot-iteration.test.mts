@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { nativeCpp } from "../lib/platforms/java/native.mts";
+import { nativeCpp } from "../lib/platforms/java/runtime/native.mts";
 
 test("Java AOT resumes generators and async closures across collection and closes iterators", () => {
   const source = nativeCpp(`(() => {

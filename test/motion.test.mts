@@ -12,13 +12,13 @@ import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { loadVisuals } from "../lib/compiler/entities/visuals.mts";
 import { legacyAnimationNumber } from "../lib/compiler/entities/legacy-animation.mts";
 import { prepareVisualEntity } from "../lib/compiler/entities/legacy-client.mts";
-import { javaPlayerMotionSources } from "../lib/platforms/java/player-motion.mts";
-import { javaEntityModel } from "../lib/platforms/java/entity-model.mts";
-import { javaRotation } from "../lib/platforms/java/entity-animation.mts";
-import { bedrockEntityVisuals } from "../lib/platforms/bedrock/entity-visuals.mts";
+import { javaPlayerMotionSources } from "../lib/platforms/java/entities/player-motion.mts";
+import { javaEntityModel } from "../lib/platforms/java/entities/entity-model.mts";
+import { javaRotation } from "../lib/platforms/java/entities/entity-animation.mts";
+import { bedrockEntityVisuals } from "../lib/platforms/bedrock/entities/entity-visuals.mts";
 import { loadJavaParticles } from "../lib/compiler/particles/assets.mts";
 import { loadParticleDefinitions } from "../lib/compiler/particles/registry.mts";
-import { bedrockPlayerAnimations } from "../lib/platforms/bedrock/player-animation.mts";
+import { bedrockPlayerAnimations } from "../lib/platforms/bedrock/entities/player-animation.mts";
 import { visualNumber } from "../lib/compiler/entities/visual-condition.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 import type { EntityPlan } from "../sdk/entity-plan.mts";
@@ -167,7 +167,7 @@ test("player animation compiles to native player bones and both Java render hook
   const files: Files = {};
   const pause = definePlayerAnimation("pause", motion.clip(10));
   bedrockPlayerAnimations(c, [...animations, pause], files, "RP");
-  const clips = JSON.parse(String(files["RP/animations/rw_player_motions.json"])).animations;
+  const clips = JSON.parse(String(files[`RP/animations/${c.id}_player_motions.json`])).animations;
   assert.ok(clips["animation.winter_visuals.player.salute"].bones.rightarm);
   assert.deepEqual(clips["animation.winter_visuals.player.stop"], {
     animation_length: 0.05,
@@ -179,6 +179,9 @@ test("player animation compiles to native player bones and both Java render hook
     assert.match(java.packet, /player_motion/);
     assert.match(java.modelMixin, /setupAnim/);
     assert.match(java.handMixin, /renderHand/);
+    assert.doesNotMatch(java.handMixin, /@Redirect/);
+    assert.match(java.handMixin, /arm\.xRot\s*\+=\s*PlayerMotionClient\.armPitch\(arm\)/);
+    assert.match(java.handMixin, /sleeve\.xRot\s*\+=\s*PlayerMotionClient\.armPitch\(sleeve\)/);
     assert.match(java.client, /case "salute"/);
   }
 });

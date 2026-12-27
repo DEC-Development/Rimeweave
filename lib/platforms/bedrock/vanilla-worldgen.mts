@@ -1,4 +1,4 @@
-import { biomeFilters } from "./biome-filter.mts";
+import { biomeFilters } from "./worldgen/biome-filter.mts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { WorldgenDefinition } from "../../../sdk/worldgen/vanilla.mts";

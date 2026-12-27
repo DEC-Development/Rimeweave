@@ -7,7 +7,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
-import { javaContentResources, javaContentSources } from "../lib/platforms/java/content-source.mts";
+import { javaContentResources, javaContentSources } from "../lib/platforms/java/content/content-source.mts";
 import { build } from "../lib/build/build.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 import { ammunitionIds, projectileDamageStages } from "../lib/compiler/items/projectiles.mts";

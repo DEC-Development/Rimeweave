@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { propertyLayout } from "../lib/platforms/bedrock/property-layout.mts";
-import { createPropertySync } from "../lib/platforms/bedrock/property-sync.mts";
+import { propertyLayout } from "../lib/platforms/bedrock/entities/property-layout.mts";
+import { createPropertySync } from "../lib/platforms/bedrock/runtime/property-sync.mts";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { config } from "../lib/project/config.mts";

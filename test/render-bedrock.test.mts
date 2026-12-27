@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
-import { blockTextures } from "../lib/platforms/bedrock/block-textures.mts";
+import { blockTextures } from "../lib/platforms/bedrock/content/block-textures.mts";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { build } from "../lib/build/build.mts";

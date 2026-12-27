@@ -7,9 +7,9 @@ import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
 import { recipeResources } from "../lib/platforms/recipes.mts";
-import { javaContentSources } from "../lib/platforms/java/content-source.mts";
-import { javaDamageTypes } from "../lib/platforms/java/damage-types.mts";
-import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
+import { javaContentSources } from "../lib/platforms/java/content/content-source.mts";
+import { javaDamageTypes } from "../lib/platforms/java/content/damage-types.mts";
+import { javaEntitySource } from "../lib/platforms/java/entities/entity-source.mts";
 import { build } from "../lib/build/build.mts";
 import { createCombat } from "../sdk/combat-runtime.mts";
 import { createGameAccess } from "../sdk/game-runtime.mts";
@@ -238,8 +238,8 @@ test("block inventory handles preserve native transfer and validate slots", () =
   assert.equal(block.transferTo(0, block), 0);
 });
 
-import { storagePlans } from "../lib/platforms/bedrock/storage.mts";
-import { bedrockStorageSource } from "../lib/platforms/bedrock/legacy-storage.mts";
+import { storagePlans } from "../lib/platforms/bedrock/storage/storage.mts";
+import { bedrockStorageSource } from "../lib/platforms/bedrock/storage/legacy-storage.mts";
 test("legacy structure-backed container preserves native stacks, reloads, and drops once", async () => {
   const c = config(dataRoot);
   const plans = storagePlans(c, validateContent(c, await discoverDeclarations(c)));

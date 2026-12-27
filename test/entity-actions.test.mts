@@ -14,8 +14,8 @@ import {
 import { nativeAnimationCues } from "../sdk/entity-timeline.mts";
 import { config } from "../lib/project/config.mts";
 import { loadEntities } from "../lib/compiler/entities/registry.mts";
-import { javaEntitySource } from "../lib/platforms/java/entity-source.mts";
-import { bedrockEntities } from "../lib/platforms/bedrock/entities.mts";
+import { javaEntitySource } from "../lib/platforms/java/entities/entity-source.mts";
+import { bedrockEntities } from "../lib/platforms/bedrock/entities/entities.mts";
 import type { Entity } from "../sdk/runtime.d.mts";
 import type { TickScope } from "../sdk/script.mts";
 import type { Files } from "../lib/build/artifacts.mts";

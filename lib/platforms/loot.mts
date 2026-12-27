@@ -11,7 +11,8 @@ import type { Files } from "../build/artifacts.mts";
 import type { Config } from "../project/types.mts";
 import type { Target } from "../../sdk/index.mts";
 import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
-import { compound, readBedrock } from "./java/structure-nbt.mts";
+import { compound } from "./structures/nbt-tags.mts";
+import { readBedrock } from "./structures/nbt-codec.mts";
 
 // Existing Bedrock containers keep the path stored in their NBT. Only supply paths
 // that have a corresponding declared table, leaving vanilla loot references alone.
