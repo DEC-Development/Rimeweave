@@ -10,7 +10,7 @@ import { javaDamageTypes } from "./damage-types.mts";
 import { java } from "./pack.mts";
 import { bundleJavaRuntime } from "./script.mts";
 import { javaStatusResources } from "./status.mts";
-import { javaV8Runtime } from "./v8.mts";
+import { javaJvmRuntime } from "./jvm.mts";
 import { compileJavaWorldgen } from "./vanilla-worldgen.mts";
 import { bakeTemplates, bakedStructures } from "../bedrock/worldgen.mts";
 import { convertMcstructure } from "./structure-nbt.mts";
@@ -41,7 +41,7 @@ export async function compileJava(
   const files = runtime
     ? {
         ...java(c, { schema: 1, rules: [] }, target, true),
-        ...javaV8Runtime(c, await bundleJavaRuntime(c, entities.map((e) => e.id), content, target === "fabric")),
+        ...javaJvmRuntime(c, await bundleJavaRuntime(c, entities.map((e) => e.id), content, target === "fabric")),
       }
     : java(c, rules!, target);
   if (target === "fabric") {
@@ -79,6 +79,6 @@ export async function compileJava(
   return {
     files,
     extension: "jar",
-    ...(runtime ? { classifier: `v8-${process.platform}-${process.arch}` } : {}),
+    ...(runtime ? { classifier: `aot-${process.platform}-${process.arch}` } : {}),
   };
 }

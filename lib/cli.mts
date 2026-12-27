@@ -12,8 +12,7 @@ import { watch } from "chokidar";
 import { build } from "./build/build.mts";
 import { startHudPreview } from "./dev/ui/preview.mts";
 import { previewRuntime, prepareRuntimePreview } from "./dev/preview/runtime.mts";
-import { benchmarkQuickJS } from "./dev/benchmark/quickjs.mts";
-import { benchmarkEngines } from "./dev/benchmark/engines.mts";
+import { benchmark, benchmarkEngines } from "./dev/benchmark/engines.mts";
 import { runBedrockDebug } from "./dev/bedrock/session.mts";
 import { stopBedrockDebug } from "./dev/bedrock/control.mts";
 import { runJavaDebug } from "./dev/java/session.mts";
@@ -185,7 +184,7 @@ async function main() {
       return;
     }
     case "benchmark":
-      return benchmarkQuickJS(config(root), Number(arg ?? 100));
+      return benchmark(config(root), Number(arg ?? 100));
     case "benchmark-engines":
       return benchmarkEngines(config(root), Number(arg ?? 200));
     case "preview":

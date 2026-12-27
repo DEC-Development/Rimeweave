@@ -215,7 +215,7 @@ const grid = DragPath({
 
 ## 平台机制
 
-- Fabric 1.21.1 与 NeoForge 1.21.1 使用 V8 服务端 SDK，通过对应加载器注册的客户端自定义网络包刷新 HUD，使用原生 GuiGraphics 绘制。仅变更状态时发送新画面。
+- Fabric 1.21.1 与 NeoForge 1.21.1 使用 LLVM AOT 服务端 SDK，通过对应加载器注册的客户端自定义网络包刷新 HUD，使用原生 GuiGraphics 绘制。仅变更状态时发送新画面。
 - 国际基岩 1.21.50 使用 `Player.onScreenDisplay.setTitle`。通过 `root_panel.modifications` 注入项目专属控件，每个组件从 `#hud_title_text_string` 全局绑定持续提取数据，并通过 view binding 更新文字和可见性。`hud_title_text` 仅过滤本项目协议数据，保留原版普通标题。编译器为每个组件生成可见性和固定长度数据槽，进度条采用多级原生图片显示。SDK 每 20 tick 刷新已显示的 HUD。动态字符串支持 BMP Unicode，包括中文，每槽最多 48 UTF-8 字节，完整包最多 1024 字节。普通 title 会暂时占用此通道。
 - 网易使用相同的 JSON UI 编译后端。rules 模式可调用 `player.showHud(definition, state)`、`player.hideHud()`，通过原生指令下发数据。数据型 HUD 的生成 Python ModSDK 系统也提供 `self.hud.show(playerId, hudId, state)`、`update`、`hide`，用于已有网易 Python 逻辑。普通 TS render 函数在规则构建时求值，网易完整 TS 游戏运行时仍待接入，因此网易 Python 端无法直接执行任意 TS render。
 

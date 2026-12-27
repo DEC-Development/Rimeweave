@@ -50,11 +50,10 @@
     "examples/*/tsconfig.json",
     "examples/README.md",
     "docs/**/*.md",
-    "runtime/java/src",
-    "runtime/java/licenses",
     "runtime/java/gradle",
     "runtime/java/particles",
-    "runtime/java-v8/src"
+    "runtime/java-aot",
+    "runtime/java-jvm/src"
   ],
   "engines": {
     "node": ">=22.18.0"

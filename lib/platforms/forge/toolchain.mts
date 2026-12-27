@@ -40,7 +40,7 @@ export function compileForge(c: Config, dir: string, files: Files, runtime: bool
     mkdirSync(join(dir, "gradle", "wrapper"), { recursive: true });
     writeFileSync(join(dir, path), archive[path]);
   }
-  const prefix = "rimeweave-v8/" + c.id + "/";
+  const prefix = "rimeweave-jvm/" + c.id + "/";
   if (runtime) {
     const api = Object.fromEntries(
       Object.entries(files)
@@ -89,7 +89,7 @@ export function forgeClasses(c: Config, dir: string, files: Files) {
   );
   if (jars.length !== 1) throw Error("Expected one Forge mod JAR, got " + jars.join(", "));
   const prefix = "rimeweave/mod_" + c.id + "/",
-    engine = "rimeweave-v8/" + c.id + "/";
+    engine = "rimeweave-jvm/" + c.id + "/";
   const archive = unzipSync(readFileSync(join(dir, "build", "libs", jars[0])));
   for (const [path, value] of Object.entries(archive)) {
     if (path.startsWith(prefix) && path.endsWith(".class")) files[path] = value;

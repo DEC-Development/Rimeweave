@@ -1,15 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { dependencies, javaRuntime } from "../../platforms/java/quickjs.mts";
-import { javaV8Runtime, pinned } from "../../platforms/java/v8.mts";
+import { delimiter, join } from "node:path";
+import { compileGameplay } from "../../platforms/java/jvm.mts";
 import type { Config } from "../../project/types.mts";
-import { frameworkRoot } from "../../project/paths.mts";
 
-// Each engine is run in a fresh JVM with identical script and Java host. This
-// measures the actual SDK bridges, but does not include Minecraft or graphics.
+// Each round runs the compiled workload and Java host in a fresh JVM.
+const workload =
+  "let count=0; globalThis.__rimeweaveNative.system.runInterval(() => { count++; let value=count; for(let i=0;i<100;i++) value=(value*31+i)%1000003; for(const p of globalThis.__rimeweaveNative.world.getPlayers()) p.sendMessage('value '+value); },1);";
 const source = `
 import dev.rimeweave.Runtime;
 import java.util.*;
@@ -22,11 +20,8 @@ public class EngineBenchmark {
  };
  public static void main(String[] args) throws Exception {
    int samples=Integer.parseInt(args[0]), warmup=Integer.parseInt(args[1]);
-   String js="let count=0; __rimeweaveNative.system.runInterval(() => { " +
-     "count++; let value=count; for(let i=0;i<100;i++) value=(value*31+i)%1000003; " +
-     "for(const p of __rimeweaveNative.world.getPlayers()) p.sendMessage('value '+value); },1);";
    long before=System.nanoTime();
-   try(Runtime runtime=NEW_RUNTIME){
+   try(Runtime runtime=new Runtime(host)){
      double startup=(System.nanoTime()-before)/1000000.0;
      System.out.printf(Locale.ROOT,"{\\"startupMs\\":%.6f}%n",startup);
      for(int n : new int[]{0,1,20}) {
@@ -60,35 +55,15 @@ public class EngineBenchmark {
  }
 }`;
 
+export function benchmark(c: Config, ticks: number) {
+  return measure(c, ticks, 1, 20);
+}
 export function benchmarkEngines(c: Config, ticks: number) {
+  return measure(c, ticks, 3, 100);
+}
+function measure(c: Config, ticks: number, rounds: number, warmup: number) {
   if (!Number.isInteger(ticks) || ticks < 1 || ticks > 10000) throw Error("Expected 1–10000 ticks");
-  javaRuntime(c, "", "fabric");
-  javaV8Runtime(c, "");
-  const cache = join(c.root, ".rimeweave");
-  const runtimeRoot = join(frameworkRoot, "runtime");
-  const key = (dir: string, names: string[]) =>
-    createHash("sha256")
-      .update(
-        Buffer.concat(
-          names.map((n) => readFileSync(join(runtimeRoot, dir, "src", "dev", "rimeweave", n))),
-        ),
-      )
-      .digest("hex")
-      .slice(0, 20);
-  const quick = join(cache, "java-runtime");
-  const v8 = join(cache, "v8");
-  const native = pinned[process.platform + "-" + process.arch];
-  if (!native) throw Error("Unsupported V8 platform");
-  const paths = {
-    QuickJS: [
-      join(quick, key("java", ["Runtime.java", "ServerAdapter.java"])),
-      ...dependencies.map(([, hash]) => join(quick, hash + ".jar")),
-    ],
-    V8: [
-      join(v8, key("java-v8", ["Runtime.java", "ServerAdapter.java", "InspectorTcpBridge.java"])),
-      ...[pinned.core, native].map(([, hash]) => join(v8, hash + ".jar")),
-    ],
-  };
+  const classes = compileGameplay(c, workload);
   const temp = mkdtempSync(join(tmpdir(), "rimeweave-engines-"));
   try {
     console.log(
@@ -100,40 +75,24 @@ export function benchmarkEngines(c: Config, ticks: number) {
         memory: "resident bytes after all workloads (not peak); -1 if unavailable",
       }),
     );
-    for (const engine of ["QuickJS", "V8"] as const) {
-      const file = join(temp, "EngineBenchmark.java");
-      writeFileSync(
-        file,
-        source.replace(
-          "NEW_RUNTIME",
-          engine === "QuickJS" ? "new Runtime(host,js)" : "new Runtime(host,js,0)",
-        ),
+    const file = join(temp, "EngineBenchmark.java");
+    writeFileSync(file, source);
+    execFileSync("javac", ["-encoding", "UTF-8", "-cp", classes, "-d", temp, file], {
+      stdio: "inherit",
+    });
+    for (let round = 1; round <= rounds; round++) {
+      const output = execFileSync(
+        "java",
+        ["-cp", [temp, classes].join(delimiter), "EngineBenchmark", String(ticks), String(warmup)],
+        { encoding: "utf8" },
       );
-      execFileSync(
-        "javac",
-        ["-encoding", "UTF-8", "-cp", paths[engine].join(delimiter), "-d", temp, file],
-        { stdio: "inherit" },
-      );
-      for (let round = 1; round <= 3; round++) {
-        const output = execFileSync(
-          "java",
-          [
-            "-cp",
-            [temp, ...paths[engine]].join(delimiter),
-            "EngineBenchmark",
-            String(ticks),
-            "100",
-          ],
-          { encoding: "utf8" },
-        );
-        const results = output
-          .trim()
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith("{"));
-        if (results.length !== 5) throw Error("Unexpected benchmark output: " + output);
-        for (const line of results)
-          console.log(JSON.stringify({ engine, round, ...JSON.parse(line) }));
-      }
+      const results = output
+        .trim()
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("{"));
+      if (results.length !== 5) throw Error("Unexpected benchmark output: " + output);
+      for (const line of results)
+        console.log(JSON.stringify({ engine: "AOT", round, ...JSON.parse(line) }));
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });

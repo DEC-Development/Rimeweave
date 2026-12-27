@@ -1,5 +1,5 @@
 import { javaStatusOperations } from "./status.mts";
-/** Compiled with each loader's actual game dependencies, then called by the V8 host. */
+/** Compiled with each loader's actual game dependencies, then called by the Jvm host. */
 import { captureBlocksSource } from "./render-source.mts";
 export function javaGameSource(modId: string, playerMotions=false, rendering=false, fabricViews=false, fogs=false, choices=false) { return `package rimeweave.mod_${modId};
 import com.google.gson.*;

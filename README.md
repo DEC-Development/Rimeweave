@@ -178,16 +178,16 @@ npm run preview -- 300
 
 | 目标 | 游戏与依赖 | 产物 | 验证进度 |
 | --- | --- | --- | --- |
-| Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | Windows 实机跑通 V8、QuickJS、实体创建和 V8 协议断点，装备示例已构建 |
+| Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | 原生后端待游戏内验证 |
 | NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
-| Forge | Java 1.21.1 · Forge 52.1.22 | `.jar` | 真实服务器运行 V8、持久化及自定义实体、方块、物品注册 |
+| Forge | Java 1.21.1 · Forge 52.1.22 | `.jar` | 原生后端待游戏内验证 |
 | 国际基岩版 | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 · [Script API 版本](docs/compilation.md#基岩版依赖) | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，各版本仍待实机验证 |
 | 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
 | LeviLamina | Bedrock 1.21.120 · 1.7.5 · LegacyScriptEngine Node.js 0.16.1 | `.zip` | 真实服务器加载插件与行为包，运行 TS、持久化及插件热重载 |
 
 Forge 和 LeviLamina 已加入现有 runtime 与 rules 示例的构建配置，直接选择对应目标即可构建。LeviLamina 默认使用 Script API。各端具体能力见 [编译架构](docs/compilation.md)。
 
-> **分发说明**　Java 脚本由框架内置的 V8 运行时执行。Java 包只包含构建机器对应的操作系统和 CPU 架构的原生库，文件名会标明平台。跨系统或架构分发时需要分别构建。Linux 和 macOS 仍待实机验证。
+> **分发说明**　Java 运行时项目使用 Clang/LLVM 生成原生库，`-aot-系统-架构.jar` 需要与游戏进程的平台匹配，详见 [Java AOT](docs/java-aot.md)。
 
 新增的物品、装备和共享模型已完成三端构建，仍待实机验证。各端的游戏机制和模型能力存在差异。例如 NeoForge 尚未提供方块破坏后事件，通用实体模型和动画的 Java 渲染仍待完善，物品和盔甲模型当前支持静态立方体几何。API 文档提供了各功能的具体支持范围。
 
@@ -241,9 +241,7 @@ system.runInterval(() => {
 
 构建支持在 `rimeweave.json` 的 `minecraft` 字段按平台选择版本范围，也可使用 `rimeweave build fabric --minecraft ">=1.21.1 <1.22"`。范围只筛选已注册后端支持的版本，每个版本独立输出；项目可用 `compilerModules` 替换原生编译后端。内置 Java 后端仍支持 1.21.1。配置、扩展示例与 SDK 边界见 [编译架构](docs/compilation.md)。
 
-Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.12+1.21.1 或更高版本，NeoForge 使用 21.1.x。框架内置 V8 执行编译后的脚本，普通构建与游戏调试共用同一种宿主，项目无需配置脚本引擎。构建时下载并校验运行时依赖，产物包含各依赖和许可证。每个模组使用独立的引擎类加载器。公共接口之外的 Java 原生 API 访问尚未提供。
-
-V8 仍属实验性，生成的 JAR 只包含构建机器的操作系统与 CPU 架构对应的原生库，文件名会标注平台；其他平台需要分别构建。QuickJS WebAssembly 仍通过 Chicory 在 JVM 上运行，供引擎基准对比使用。Fabric 中的 V8 已进行真实游戏验证，NeoForge 尚未进行真实游戏验证。
+Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.12+1.21.1 或更高版本，NeoForge 使用 21.1.x。构建时需要支持 C++20 的 `clang++`。业务代码编译为本机动态库，通过 JNI 接入 Java。每个模组使用独立的类加载器。
 
 基岩目标默认使用 Minecraft 1.21.50 和 `@minecraft/server` 1.16.0，生成 `.mcaddon`。选择其他版本时，构建器按游戏版本和启用的功能写入 [Script API 依赖](docs/compilation.md#基岩版依赖)。模型、贴图、材质、动画与粒子等公共资产统一放入 `assets/`，构建器自动生成基岩资源包 manifest 和行为包依赖，并将共享贴图打入 Java 模组。平台专属行为包文件仍可放进 `native/behavior/` 或 `native/bedrock/`。旧项目的 `native/resource/` 布局兼容，已有文件不能覆盖生成的 manifest 或脚本。
 
@@ -274,7 +272,7 @@ export const snowFox = defineEntity({
 
 普通实体与 Boss 都可以使用 `actions` 和 `on`。例如 `on: { hurt: "casting" }` 让哨兵受击就施法，Boss 可以在 `hurt(entity, current)` 中按血量和当前动作选择硬直、转阶段或连招。动作统一控制 AI、动画、材质层和时间轴，`client.locomotion` 负责待机与行走。见 [实体动作与动画](docs/entity-visuals.md) 和 [共用施法动作的两个实体](examples/entity-visuals/src/main.mts)。
 
-在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。Fabric 的 QuickJS、V8 桥接和实体注册已在真实游戏中验证；基岩桥接尚待真实游戏验证。
+在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。
 
 简单生物可以直接写 `on.interact(self)` 和 `on.hurt(self)`。存在命名动作时，回调可以返回下一个动作名。通过 `on.change(self, previous, current)` 观察游戏已应用的动作。见[受惊的霜灵](examples/custom-entity/src/entities.mts)和[直接响应交互的生物](examples/custom-entity/src/listener.mts)。
 
@@ -289,15 +287,15 @@ export const snowFox = defineEntity({
 
 在 SDK 根目录运行 `npm run extension`，通过 VS Code 的“从 VSIX 安装”安装 `dist/rimeweave.vsix`。插件依赖 Mojang 的 Minecraft Bedrock Debugger。新建运行时项目包含“Rimeweave: 基岩版游戏调试”配置：首次运行选择官方 Bedrock Dedicated Server 可执行文件，之后使用保存的 `rimeweave.bedrockServer` 路径。F5 或侧边栏调试会构建基岩包，启动项目目录下的独立开发服务器，然后使用 Mojang 调试器连接脚本调试端口。结束调试时通过项目专属本地控制通道请求服务器退出。此流程目前尚未在真实 BDS 中验证。已有项目需要重新生成或手动添加对应的任务和启动配置。
 
-新项目包含 Fabric、NeoForge、Forge、基岩版及 LeviLamina 游戏调试配置。LeviLamina 由 Minecraft Bedrock Debugger 连接实际开发服务器。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；框架在项目目录下启动独立客户端，请在客户端中创建或进入独立世界，以便游戏加载脚本并连接 V8 调试协议。启动配置为连接预留五分钟。Fabric 已在真实游戏中验证 V8 协议断点，但 VS Code 中的 TypeScript 源码断点和 NeoForge 真实游戏仍待验证。停止调试会断开调试桥；请自行关闭客户端以正常保存世界。网易游戏内调试尚未接入。项目中的预览命令用于离线查看逻辑，不是游戏调试。热编译更新构建产物，游戏内重新加载取决于目标平台。
+新项目包含 Fabric、NeoForge、Forge、基岩版及 LeviLamina 游戏调试配置。LeviLamina 由 Minecraft Bedrock Debugger 连接实际开发服务器。首次运行时选择包含 `versions` 的游戏目录、对应的 1.21.1 游戏配置，Fabric 还需选择 Fabric API JAR；Java 调试需要 VS Code 的 Debugger for Java，默认连接 `127.0.0.1:9229`。现有项目需将 Java 目标的 attach 类型改为 `java`，使用 `hostName` 指定地址。调试器可检查 JVM 代码，暂不支持 TypeScript 源码断点。断开调试后请自行关闭客户端以保存世界。
 
 </details>
 
 <details>
 <summary><strong>性能分析与引擎基准</strong></summary>
 
-`rimeweave profile 10000` 在 Node 中运行当前项目的模拟逻辑，统计回调次数、平均值、P95、最大耗时和桥接调用次数。`rimeweave benchmark 200` 使用固定的 Java QuickJS 工作负载，分别测试 0、1、20 名模拟玩家，每组预热 20 tick 后采样 200 tick，并输出启动耗时和每 tick 统计。这些测试不执行真实游戏服务器逻辑，不能代表游戏内的帧率或实际负载。侧边栏的“引擎基准”运行下面的引擎对比。
+`rimeweave profile 10000` 在 Node 中运行当前项目的模拟逻辑，统计回调次数、平均值、P95、最大耗时和桥接调用次数。`rimeweave benchmark 200` 使用固定的 Java AOT 工作负载，分别测试 0、1、20 名模拟玩家，每组预热 20 tick 后采样 200 tick，并输出启动耗时和每 tick 统计。这些测试不执行真实游戏服务器逻辑，不能代表游戏内的帧率或实际负载。侧边栏的“引擎基准”运行下面的多轮基准。
 
-`rimeweave benchmark-engines 200` 使用相同脚本和模拟玩家对比 JVM 中的 QuickJS 与 V8，分别启动三个独立进程、每个场景预热 100 tick，输出启动耗时、tick 耗时、桥接消息数和进程驻留内存采样。该内存值不是峰值，结果也不包含真实游戏及网络负载。
+`rimeweave benchmark-engines 200` 用同一份原生业务库和模拟玩家测量 JVM 宿主，启动三个独立进程、每个场景预热 100 tick，输出启动耗时、tick 耗时、桥接消息数和进程驻留内存采样。该内存值不是峰值，结果也不包含真实游戏及网络负载。
 
 </details>

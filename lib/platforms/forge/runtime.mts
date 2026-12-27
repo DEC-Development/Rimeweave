@@ -33,9 +33,7 @@ public final class ForgeServerAdapter {
   public static void register(String target,String id){new ForgeServerAdapter(id).listen();}
   private Runtime get(MinecraftServer server){
     return runtimes.computeIfAbsent(server,s->{
-      try(InputStream in=getClass().getClassLoader().getResourceAsStream("data/"+id+"/rimeweave/main.js")){
-        if(in==null)throw new IllegalStateException("Missing script for "+id);
-        return new Runtime(new Host(s),new String(in.readAllBytes(),StandardCharsets.UTF_8),id);
+      try { return new Runtime(new Host(s));
       }catch(Exception e){throw new IllegalStateException("Cannot start "+id,e);}
     });
   }

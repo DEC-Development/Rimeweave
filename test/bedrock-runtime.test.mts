@@ -174,7 +174,7 @@ test("runtime project builds executable script and includes a linked resource pa
     assert.equal(tasks.tasks[1].isBackground, true);
     for (const target of ["fabric", "neoforge"]) {
       const configuration = launch.configurations.find((item: { name: string }) => item.name === `Rimeweave: ${target} 游戏调试`);
-      assert.equal(configuration.type, "pwa-node");
+      assert.equal(configuration.type, "java");
       assert.equal(configuration.timeout, 300000);
       assert.ok(tasks.tasks.some((task: { label: string }) => task.label === configuration.preLaunchTask));
       assert.ok(tasks.tasks.some((task: { label: string }) => task.label === configuration.postDebugTask));

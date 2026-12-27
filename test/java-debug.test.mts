@@ -1,15 +1,14 @@
+import {createServer,createConnection} from "node:net";
+import {once} from "node:events";
+import {createDebugRelay} from "../lib/dev/java/session.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {createConnection} from "node:net";
-import {createRequire} from "node:module";
 import {zipSync,strToU8} from "fflate";
 import {createJavaControl,stopJavaDebug} from "../lib/dev/java/control.mts";
-import {startV8DebugBridge} from "../lib/dev/inspector/v8.mts";
-import {launchJavaGame} from "../lib/dev/java/launcher.mts";
-const {WebSocket}=createRequire(import.meta.url)("ws");
+import {jdwpArgument,launchJavaGame} from "../lib/dev/java/launcher.mts";
 
 test("Java control isolates targets and rejects simultaneous ownership",async()=>{
  const root=mkdtempSync(join(tmpdir(),"rime-java-control-"));let stopped=0;
@@ -22,16 +21,22 @@ test("Java control isolates targets and rejects simultaneous ownership",async()=
  }finally{await one.close();await one.close();await two.close();rmSync(root,{recursive:true,force:true})}
 });
 
-test("V8 debug bridge forwards queued CDP messages and releases a disconnected debugger",async()=>{
- const bridge=await startV8DebugBridge({httpPort:0});
- const client=new WebSocket(bridge.webSocketUrl);await new Promise<void>((ok,fail)=>{client.once("open",ok);client.once("error",fail)});
- client.send('{"id":1,"method":"Debugger.enable"}');
- const game=createConnection({host:"127.0.0.1",port:bridge.tcpPort});
- game.on("error",()=>{});let incoming="";game.on("data",(chunk:Buffer)=>incoming+=chunk.toString());
- async function waitFor(pattern:RegExp){for(let i=0;i<100;i++){if(pattern.test(incoming))return;await new Promise(done=>setTimeout(done,10))}throw Error(incoming)}
- try{
-  await waitFor(/Debugger.enable/);client.close();await waitFor(/Runtime.runIfWaitingForDebugger/);assert.match(incoming,/Debugger.resume/);
- }finally{game.destroy();await bridge.close();await bridge.close()}
+test("Java debugger listens on loopback and allows startup without an attached IDE",()=>{
+ assert.equal(jdwpArgument(9229),"-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:9229");
+});
+
+test("Java debug relay queues attach until the JVM listens and detaches on stop",{timeout:5000},async()=>{
+ const relay=createDebugRelay();
+ const jvm=createServer(socket=>socket.pipe(socket));
+ jvm.listen(0,"127.0.0.1");await once(jvm,"listening");
+ const address=jvm.address();assert.ok(address&&typeof address!=="string");
+ const ide=createConnection(await relay.listen(0),"127.0.0.1");
+ try {
+  ide.write("JDWP-Handshake");
+  relay.onOutput(Buffer.from(`Listening for transport dt_socket at address: ${address.port}\r\n`));
+  assert.equal((await once(ide,"data"))[0].toString(),"JDWP-Handshake");
+  const detached=once(ide,"close");await relay.close();await detached;
+ }finally{ide.destroy();await relay.close();jvm.close();}
 });
 
 test("Java launcher refuses an unowned development directory and path traversal",()=>{

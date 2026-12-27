@@ -137,6 +137,13 @@ public final class ServerAdapter {
                     if(adapter.serverInteraction(player,level)&&adapter.blockInteraction(player,level,call(event,"getPos")))adapter.cancelInteraction(event);
                 });
             }
+            try {
+                Class<?> events=Class.forName("rimeweave.mod_"+id+".GameEvents");
+                call(events,"register",(java.util.function.BiFunction<Object,String[],Boolean>)(server,event)->{
+                    Runtime runtime=adapter.servers.get(server);
+                    return runtime!=null&&runtime.dispatch(event[0],event[1]);
+                });
+            } catch(ClassNotFoundException ignored) { /* Internal runtime test host has no generated game classes. */ }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Failed to register Rimeweave " + target + " adapter", e);
         } catch (Exception e) {
@@ -181,10 +188,8 @@ public final class ServerAdapter {
     private Runtime ensureRuntime(Object server) {
         Runtime runtime = servers.get(server);
         if (runtime == null) {
-            String path = "data/" + id + "/rimeweave/main.js";
-            try (InputStream in = ServerAdapter.class.getClassLoader().getResourceAsStream(path)) {
-                if (in == null) throw new IllegalStateException("Missing script " + path);
-                runtime = new Runtime(new GameHost(server), new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            try {
+                runtime = new Runtime(new GameHost(server));
                 servers.put(server, runtime);
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot start " + id, e);
@@ -332,6 +337,12 @@ public final class ServerAdapter {
             if(player==null)throw new IllegalStateException("Player no longer online: "+id);
             return new GamePlayer(player);
         }
+        public void sendHud(String playerId,String frame) {
+            Object player=call(playerManager(),map("net.minecraft.class_3324","method_14602","(Ljava/util/UUID;)Lnet/minecraft/class_3222;","getPlayer"),java.util.UUID.fromString(playerId));
+            if(player==null)return;
+            try {call(Class.forName("rimeweave.mod_"+id+".HudPackets"),"send",player,frame);}
+            catch(ClassNotFoundException e){throw new IllegalStateException("HUD has not been compiled",e);}
+        }
         public List<Runtime.Player> players() {
             Object list = call(playerManager(), map("net.minecraft.class_3324", "method_14571",
                 "()Ljava/util/List;", "getPlayers"));
@@ -345,6 +356,8 @@ public final class ServerAdapter {
         public boolean supportsEvent(String name) {
             return switch (name) {
                 case "system.tick", "player.join", "player.leave", "block.break.before", "block.break.after", "block.place.after", "block.interact.before", "item.use.before" -> true;
+                case "entity.hurt.before", "entity.hurt.after", "entity.death", "entity.load", "entity.unload" -> true;
+                case "entity.spawn" -> target.equals("neoforge");
                 default -> false;
             };
         }
@@ -364,26 +377,21 @@ public final class ServerAdapter {
                 case "overworld" -> "OVERWORLD";
                 case "nether" -> "NETHER";
                 case "end" -> "END";
-                default -> null;
+                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
             };
             String inter = switch(dim) {
                 case "overworld" -> "field_25179";
                 case "nether" -> "field_25180";
                 case "end" -> "field_25181";
-                default -> null;
+                default -> throw new IllegalArgumentException("Unsupported dimension: " + dim);
             };
             Class<?> levelType = type("net.minecraft.class_1937", "net.minecraft.world.level.Level");
             try {
-                Object level;
-                if (field == null) {
-                    level = call(Class.forName("rimeweave.mod_" + id + ".GameAccess"), "level", server, dim);
-                } else {
-                    String fieldName = resolver == null ? field : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
+                String fieldName = resolver == null ? field : (String) Class.forName("net.fabricmc.loader.api.MappingResolver")
                     .getMethod("mapFieldName", String.class, String.class, String.class, String.class)
                     .invoke(resolver, "intermediary", "net.minecraft.class_1937", inter, "Lnet/minecraft/class_5321;");
-                    Object key = levelType.getField(fieldName).get(null);
-                    level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
-                }
+                Object key = levelType.getField(fieldName).get(null);
+                Object level = call(server, map("net.minecraft.server.MinecraftServer", "method_3847", "(Lnet/minecraft/class_5321;)Lnet/minecraft/class_3218;", "getLevel"), key);
                 if (level == null) throw new IllegalStateException("Dimension not loaded: " + dim);
                 Object entityTypeObject = entityType(entityType);
                 Object entity = call(entityTypeObject, map("net.minecraft.class_1299", "method_5883", "(Lnet/minecraft/class_1937;)Lnet/minecraft/class_1297;", "create"), level);

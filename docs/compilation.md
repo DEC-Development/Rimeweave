@@ -28,7 +28,7 @@ rimeweave watch bedrock --minecraft "1.21.50"
 
 范围从已注册后端明确列出的版本中筛选，按版本升序逐个编译，不会下载所有 Minecraft 版本，也不会推定范围内每个版本都兼容。所选的任何平台没有匹配版本，整个构建立即报错，列出该平台可选版本；版本选择发生在设计生成和原生编译之前。
 
-显式指定范围时，每个游戏版本都有独立产物，例如 `winter-0.1.0-mc1.21.1-fabric.jar`。V8 产物继续附带操作系统与架构后缀。没有指定范围的平台保留默认版本和原文件名，避免旧项目无意升级。构建等待所有任务成功后才写入产物，因此后续编译失败不会覆盖上次成功的文件。`dist/` 中过去构建的其他产物会保留。
+显式指定范围时，每个游戏版本都有独立产物，例如 `winter-0.1.0-mc1.21.1-fabric.jar`。运行时项目使用 `-aot-系统-架构.jar` 后缀，构建需要 JDK 21 和支持 C++20 的 clang++。没有指定范围的平台保留默认版本和原文件名，避免旧项目无意升级。构建等待所有任务成功后才写入产物，因此后续编译失败不会覆盖上次成功的文件。`dist/` 中过去构建的其他产物会保留。
 
 内置版本如下；新增版本需要提供真正实现相应 API 的后端。
 
@@ -36,16 +36,16 @@ rimeweave watch bedrock --minecraft "1.21.50"
 | --- | --- | --- |
 | Fabric | 1.21.1 | JDK 21、Loom 1.10.5、Fabric API 0.116.12+1.21.1 |
 | NeoForge | 1.21.1 | JDK 21、ModDev 1.0.11、NeoForge 21.1.172 |
-| Forge | 1.21.1 | JDK 21、ForgeGradle 7.0.42、Forge 52.1.22、V8 |
+| Forge | 1.21.1 | JDK 21、ForgeGradle 7.0.42、Forge 52.1.22、LLVM AOT |
 | Bedrock | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 | 按目标版本和使用的功能选择 [Script API 依赖](#基岩版依赖) |
 | 网易 | 1.19.50 | 原有规则后端，尚无 TS 运行时 |
 | LeviLamina | 1.21.120 | LeviLamina 1.7.5、LegacyScriptEngine Node.js 0.16.1、基岩资源包格式 |
 
-Forge 使用其官方映射与注册接口编译 Java 类。公共 Java 内容生成器复用 Minecraft 的类型，加载器事件及客户端扩展按目标适配。模组内的 V8 字节码作为资源隔离加载，避免 Forge 的模块扫描误识别脚本引擎私有类。Forge 的 HUD 和玩家动画使用原生客户端网络通道，并由加载器的客户端入口注册。
+Forge 使用其官方映射与注册接口编译 Java 类。公共 Java 内容生成器复用 Minecraft 的类型，加载器事件及客户端扩展按目标适配。模组内的 Java 宿主类与原生库作为资源隔离加载，避免 Forge 的模块扫描误识别脚本引擎私有类。Forge 的 HUD 和玩家动画使用原生客户端网络通道，并由加载器的客户端入口注册。
 
 LeviLamina 产物包含 `plugins/<id>/` 和配套 `.mcaddon`。runtime 项目默认由基岩原生 Script API 执行 TypeScript 编译后的脚本，实体控制器、动画、状态效果、附魔和粒子变量沿用基岩后端的实现与版本约束。需要直接调用 LSE Node.js 宿主的项目可设置 `"levilaminaRuntime": "node"`，该模式目前支持基础世界、实体、玩家访问、同步取消事件、持久化及无变量粒子。rules 项目由 LSE 游戏 tick 调度规则。
 
-`java-dev` 支持已安装的 Fabric、NeoForge 和 Forge 1.21.1 客户端，使用 V8 Inspector 调试。`levilamina-dev` 启动隔离的 LeviLamina 开发服务器，使用 Minecraft Bedrock Debugger 连接 Script API。两者均在启动前进行正常构建。
+`java-dev` 支持已安装的 Fabric、NeoForge 和 Forge 1.21.1 客户端，使用 JDWP 调试。`levilamina-dev` 启动隔离的 LeviLamina 开发服务器，使用 Minecraft Bedrock Debugger 连接 Script API。两者均在启动前进行正常构建。
 
 ## 基岩版依赖
 

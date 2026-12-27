@@ -1,0 +1,4 @@
+[submodule "vendor/TypeScriptCompiler"]
+	path = vendor/TypeScriptCompiler
+	url = https://github.com/DEC-Development/TypeScriptCompiler.git
+	branch = rimeweave

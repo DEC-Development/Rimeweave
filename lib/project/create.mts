@@ -233,16 +233,13 @@ export const welcome = defineFeature(({ firstSeen }) => {
           },
           ...(["fabric", "neoforge", "forge"] as const).map((target) => ({
             name: `Rimeweave: ${target} 游戏调试`,
-            type: "pwa-node",
+            type: "java",
             request: "attach",
-            address: "127.0.0.1",
+            hostName: "127.0.0.1",
             port: 9229,
             timeout: 300000,
             preLaunchTask: `Rimeweave: 启动 ${target} 游戏`,
             postDebugTask: `Rimeweave: 停止 ${target} 调试`,
-            sourceMaps: true,
-            localRoot: "${workspaceFolder}",
-            outFiles: [`\${workspaceFolder}/.rimeweave/java-debug/${target}/*.js`],
           })),
         ],
   });

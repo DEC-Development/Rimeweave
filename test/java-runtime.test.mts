@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  readFileSync,
   mkdtempSync,
   mkdirSync,
   cpSync,
@@ -12,33 +13,26 @@ import {
 } from "node:fs";
 import { join, resolve, delimiter } from "node:path";
 import { tmpdir } from "node:os";
-import { zipSync, strToU8 } from "fflate";
+import { unzipSync } from "fflate";
 import { build } from "../lib/build/build.mts";
-import { config } from "../lib/project/config.mts";
-import { java } from "../lib/platforms/java/pack.mts";
-import { javaRuntime } from "../lib/platforms/java/quickjs.mts";
-import { bundleJavaRuntime } from "../lib/platforms/java/script.mts";
 
-// QuickJS remains an internal engine candidate and is exercised independently
-// of the public build configuration.
-async function buildQuickJS(root: string, target: "fabric" | "neoforge") {
-  const c = config(root, target);
-  const files = {
-    ...java(c, { schema: 1, rules: [] }, target, true),
-    ...javaRuntime(c, await bundleJavaRuntime(c, []), target),
-  };
-  const entries = Object.fromEntries(
-    Object.entries(files).map(([key, value]) => [
-      key,
-      typeof value === "string" ? strToU8(value) : value,
-    ]),
+function aotJar(outputs: string[], id: string, target: string) {
+  const jar = outputs.find((path) => path.endsWith(`-${target}-aot-${process.platform}-${process.arch}.jar`));
+  assert.ok(jar, "Missing AOT artifact for " + target);
+  const entries = Object.keys(unzipSync(readFileSync(jar)));
+  const prefix = `rimeweave-jvm/${id}/dev/rimeweave/`;
+  const library = process.platform === "win32" ? "rwgame.dll"
+    : process.platform === "darwin" ? "librwgame.dylib" : "librwgame.so";
+  assert.ok(entries.includes(prefix + "Runtime.class"));
+  assert.deepEqual(entries.filter((name) => /\.(dll|so|dylib)$/i.test(name)), [prefix + library]);
+  assert.deepEqual(
+    entries.filter((name) => /org\/mozilla\/|rhino|quickjs|javet|rimeweave-v8|graaljs|nashorn|\/(Gameplay|PortalNative)\b|\.m?js$/i.test(name)),
+    [],
   );
-  const path = join(root, c.id + "-" + target + "-quickjs.jar");
-  writeFileSync(path, zipSync(entries));
-  return path;
+  return jar;
 }
 
-test("Java runtime executes compiled TypeScript through loader events and native bridges", async () => {
+test("Java AOT runtime executes compiled TypeScript through loader events and native bridges", async () => {
   const root = mkdtempSync(join(tmpdir(), "rimeweave-java-"));
   try {
     mkdirSync(join(root, "src"));
@@ -144,13 +138,11 @@ const stopEquipment=system.runInterval(()=>{
         targets: ["fabric", "neoforge"],
       }),
     );
-    for (const cache of ["java", "java-runtime", "v8"]) {
-      const src = resolve("examples/rules/.rimeweave", cache);
-      if (existsSync(src)) cpSync(src, join(root, ".rimeweave", cache), { recursive: true });
-    }
-    const v8Outputs = await build(root, undefined, false);
-    const quickJsFabric = await buildQuickJS(root, "fabric");
-    const quickJsNeoForge = await buildQuickJS(root, "neoforge");
+    const cache = resolve("examples/rules/.rimeweave/java");
+    if (existsSync(cache)) cpSync(cache, join(root, ".rimeweave/java"), { recursive: true });
+    const outputs = await build(root, undefined, false);
+    const fabricJar = aotJar(outputs, "mock", "fabric");
+    const neoForgeJar = aotJar(outputs, "mock", "neoforge");
     writeFileSync(
       join(root, "rimeweave.json"),
       JSON.stringify({
@@ -164,9 +156,7 @@ const stopEquipment=system.runInterval(()=>{
         targets: ["fabric"],
       }),
     );
-    const [secondV8Jar] = await build(root, undefined, false);
-    assert.ok(secondV8Jar.endsWith(`-fabric-v8-${process.platform}-${process.arch}.jar`));
-    const secondQuickJsJar = await buildQuickJS(root, "fabric");
+    const secondJar = aotJar(await build(root, undefined, false), "mock_two", "fabric");
     const sources: string[] = [];
     function collect(dir: string) {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -183,56 +173,20 @@ const stopEquipment=system.runInterval(()=>{
         stdio: "pipe",
       },
     );
-    for (const name of ["AdapterSmoke", "NeoSmoke"]) {
-      const jar = name === "AdapterSmoke" ? quickJsFabric : quickJsNeoForge;
-      const log4j = join(
-        root,
-        ".rimeweave/java-runtime/ff1a58a39df66d55534de744eb97225d4f7665482e73988a496681f5f2744938.jar",
-      );
-      const output = execFileSync(
-        "java",
-        ["-cp", [root, jar, log4j].join(delimiter), "dev.rimeweave." + name],
-        {
-          encoding: "utf8",
-        },
-      );
-      assert.match(output, /mock lifecycle and native calls passed/);
-    }
-    for (const [target, name] of [
-      ["fabric", "AdapterSmoke"],
-      ["neoforge", "NeoSmoke"],
+    for (const [jar, name] of [
+      [fabricJar, "AdapterSmoke"],
+      [neoForgeJar, "NeoSmoke"],
     ]) {
-      const jar = v8Outputs.find((path) =>
-        path.endsWith(`-${target}-v8-${process.platform}-${process.arch}.jar`),
-      );
-      assert.ok(jar, "Missing V8 artifact for " + target);
       const output = execFileSync(
         "java",
         ["-cp", [root, jar].join(delimiter), "dev.rimeweave." + name],
-        {
-          encoding: "utf8",
-        },
+        { encoding: "utf8" },
       );
       assert.match(output, /mock lifecycle and native calls passed/);
     }
-    const v8FabricJar = v8Outputs.find((path) =>
-      path.endsWith(`-fabric-v8-${process.platform}-${process.arch}.jar`),
-    )!;
-    const v8Isolation = execFileSync(
-      "java",
-      ["-cp", [root, v8FabricJar, secondV8Jar].join(delimiter), "dev.rimeweave.IsolationSmoke"],
-      {
-        encoding: "utf8",
-      },
-    );
-    assert.match(v8Isolation, /Two isolated Java runtimes passed/);
-    const log4j = join(
-      root,
-      ".rimeweave/java-runtime/ff1a58a39df66d55534de744eb97225d4f7665482e73988a496681f5f2744938.jar",
-    );
     const isolation = execFileSync(
       "java",
-      ["-cp", [root, quickJsFabric, secondQuickJsJar, log4j].join(delimiter), "dev.rimeweave.IsolationSmoke"],
+      ["-cp", [root, fabricJar, secondJar].join(delimiter), "dev.rimeweave.IsolationSmoke"],
       { encoding: "utf8" },
     );
     assert.match(isolation, /Two isolated Java runtimes passed/);

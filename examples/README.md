@@ -8,7 +8,7 @@ node lib/cli.mts build bedrock --project examples/blocks-items
 
 将 `examples/blocks-items/dist/` 中的包载入游戏。用 `/give @s frost_content:frost_block` 放置方块，用 `/give @s frost_content:frost_staff` 测试瞄准和施法。构建其他项目时替换目录名。Java 目标使用 `fabric`、`neoforge` 或 `forge`，需要 JDK 21。LeviLamina 使用 `levilamina`。
 
-Java 示例的 JAR 放入对应加载器的 `mods/`，使用 V8 的包需要与本机系统和架构匹配。网易目标输出 ZIP，LeviLamina 的服务器安装见[专用示例](forge-levilamina/README.md)。以下命令均从仓库根目录执行，游戏内的 `/give` 和 `/summon` 需要命令权限。
+Java 示例的 JAR 放入对应加载器的 `mods/`，使用 JNI 的包需要与本机系统和架构匹配。网易目标输出 ZIP，LeviLamina 的服务器安装见[专用示例](forge-levilamina/README.md)。以下命令均从仓库根目录执行，游戏内的 `/give` 和 `/summon` 需要命令权限。
 
 ## 用 TypeScript 写玩法
 

@@ -23,7 +23,6 @@ export interface JavaGameLaunch {
   /** Fabric API jar, if the selected game profile requires it. */
   fabricApiJar?: string;
   debugPort: number;
-  debugSource?: string;
   /** Optional world already created inside the isolated development directory. */
   world?: string;
   javaExecutable?: string;
@@ -48,7 +47,7 @@ export function launchJavaGame(options: JavaGameLaunch) {
       /[\\/:\0]/.test(options.world))
   )
     throw Error("Invalid world name");
-  if (!Number.isInteger(options.debugPort) || options.debugPort < 1 || options.debugPort > 65535)
+  if (!Number.isInteger(options.debugPort) || options.debugPort < 0 || options.debugPort > 65535)
     throw Error("Invalid debug port");
   const mc = resolve(options.minecraftRoot),
     vd = join(mc, "versions", options.versionId);
@@ -279,9 +278,7 @@ export function launchJavaGame(options: JavaGameLaunch) {
     jvmArgs.push("-cp", values.classpath);
   const args = [
     "-Xmx2G",
-    `-Drimeweave.debug.modid=${options.modId}`,
-    `-Drimeweave.debug.port=${options.debugPort}`,
-    ...(options.debugSource ? [`-Drimeweave.debug.source=${options.debugSource}`] : []),
+    jdwpArgument(options.debugPort),
     `-Djava.library.path=${native}`,
     `-Djna.tmpdir=${native}`,
     `-Dorg.lwjgl.system.SharedLibraryExtractPath=${native}`,
@@ -301,4 +298,8 @@ export function launchJavaGame(options: JavaGameLaunch) {
     gameDirectory: dir,
     minecraftVersion: actualVersion,
   };
+}
+
+export function jdwpArgument(port: number) {
+  return `-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:${port}`;
 }
