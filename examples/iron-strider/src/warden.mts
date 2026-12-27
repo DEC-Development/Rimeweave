@@ -1,4 +1,4 @@
-import { ai, defineEntity, motion, surface } from "@dec-development/rimeweave/entity";
+import { ai, entity, motion, surface } from "@dec-development/rimeweave/entity";
 
 import {
   bind,
@@ -33,8 +33,7 @@ const flare = { texture: "textures/entity/crescent", material: surface.glow() } 
 const wake = [{ particle: "iron_strider:wake", locator: "tip", space: "world" }] as const;
 const embers = [{ particle: "iron_strider:embers", locator: "head", space: "world" }] as const;
 const rooted = { movement: 0, behaviors: [] };
-export const strider = defineEntity({
-  id: "warden",
+export const strider = entity("warden", {
   health: 320,
   knockbackResistance: 1,
   bossBar: {

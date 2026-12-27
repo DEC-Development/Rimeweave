@@ -1,11 +1,10 @@
 import "./combat.mts";
-import { defineBlock } from "@dec-development/rimeweave/block";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { block } from "@dec-development/rimeweave/block";
+import { item } from "@dec-development/rimeweave/item";
 import { events, world } from "@dec-development/rimeweave/runtime";
 
-export const frostBlock = defineBlock({
-  id: "frost_block",
-  displayName: "Frost Block",
+export const frostBlock = block("frost_block", {
+  name: "Frost Block",
   texture: "textures/block/frost",
   destroyTime: 1.5,
   explosionResistance: 3,
@@ -26,9 +25,8 @@ export const frostBlock = defineBlock({
   },
 });
 
-export const frostWand = defineItem({
-  id: "frost_wand",
-  displayName: "Frost Wand",
+export const frostWand = item("frost_wand", {
+  name: "Frost Wand",
   texture: "textures/item/wand",
   maxStackSize: 1,
   handEquipped: true,

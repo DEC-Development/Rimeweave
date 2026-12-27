@@ -68,7 +68,7 @@
       "type": "string",
       "pattern": "^src/.+[.]m?ts$",
       "deprecated": true,
-      "description": "兼容旧版实体注册入口。新项目直接在入口导入的模块中调用 defineEntity。"
+      "description": "兼容旧版实体注册入口。新项目直接在入口导入的模块中调用 entity。"
     },
     "particles": {
       "type": "string",

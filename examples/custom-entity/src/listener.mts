@@ -1,8 +1,7 @@
-import { defineEntity } from "@dec-development/rimeweave/entity";
+import { entity } from "@dec-development/rimeweave/entity";
 import { world } from "@dec-development/rimeweave/runtime";
 
-export const listener = defineEntity({
-  id: "listener",
+export const listener = entity("listener", {
   health: 30,
   size: { width: 0.8, height: 0.9 },
   appearance: { model: "pig" },

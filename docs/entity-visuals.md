@@ -5,11 +5,10 @@
 [哨兵与霜卫 Boss](../examples/entity-visuals/src/guards.mts) 使用同一个 [施法动作和模型](../examples/entity-visuals/src/frost.mts)。动作负责指定持续时间、AI、移动速度、动画与时间轴。实体只需决定什么时候使用它。
 
 ```ts
-import { ai, defineEntity } from "@dec-development/rimeweave/entity";
+import { ai, entity } from "@dec-development/rimeweave/entity";
 import { frostCast, model } from "./frost.mts";
 
-export const sentinel = defineEntity({
-  id: "sentinel",
+export const sentinel = entity("sentinel", {
   health: 40,
   size: { width: 0.8, height: 1.8 },
   movement: 0.22,
@@ -36,21 +35,21 @@ actions: {
   burst: { ...frostCast, next: "casting" },
 },
 on: {
-  hurt(entity, current) {
-    if (!entity.data.get<boolean>("enraged") && (entity.health ?? 200) <= 100) {
-      entity.data.set("enraged", true);
+  hurt(self, current) {
+    if (!self.data.get<boolean>("enraged") && (self.health ?? 200) <= 100) {
+      self.data.set("enraged", true);
       return "enrage";
     }
     if (current === "windup") return "stagger";
-    if (current === "idle") return entity.data.get<boolean>("enraged") ? "burst" : "windup";
+    if (current === "idle") return self.data.get<boolean>("enraged") ? "burst" : "windup";
   },
 },
 ```
 
-每个实体拥有主动作通道，也可以声明具有独立时间轴的辅助通道。阶段标记保存在各自的 `entity.data` 中，所以施法、受击和收招可以跨阶段复用。动作名用小写字母开头，可含数字和下划线，最多 32 个字符。`defineEntity` 从 `actions` 推导 `current`、`next` 和决策返回值。独立文件里的动作可以用 `satisfies EntityAction` 获得参数提示。
+每个实体拥有主动作通道，也可以声明具有独立时间轴的辅助通道。阶段标记保存在各自的 `self.data` 中，所以施法、受击和收招可以跨阶段复用。动作名用小写字母开头，可含数字和下划线，最多 32 个字符。`entity` 从 `actions` 推导 `current`、`next` 和决策返回值。独立文件里的动作可以用 `satisfies EntityAction` 获得参数提示。
 
 - `duration` 的单位为游戏 tick。到时进入 `next`，主通道省略 `next` 则回到 `idle`，辅助通道则结束。无时限动作一直持续到被切换。动作不能直接接自身。
-- `on.hurt` 和 `on.interact` 可以直接指定动作，也可以用同步函数选择。可选的 `on.tick(entity, current)` 每个脚本 tick 做一次决策。返回其他动作会打断当前动作，返回当前动作或 `undefined` 会保持进度。需要防止打断时，在回调中检查 `current`。脚本读到的是宿主已应用的动作，原生切换可能到下一 tick 才可见。
+- `on.hurt` 和 `on.interact` 可以直接指定动作，也可以用同步函数选择。可选的 `on.tick(self, current)` 每个脚本 tick 做一次决策。返回其他动作会打断当前动作，返回当前动作或 `undefined` 会保持进度。需要防止打断时，在回调中检查 `current`。脚本读到的是宿主已应用的动作，原生切换可能到下一 tick 才可见。
 - 切换时旧动作的计时器和后续时间点停止，已发出的回调可能仍在宿主事件队列中。每个动作独立继承实体的默认 `movement` 和 `behaviors`。要禁用默认目标可传 `behaviors: []`。
 - 固定动作、计时和直接触发可以用于规则模式。决策函数、时间轴回调和生命周期回调需要 runtime 模式。当前支持 Fabric、NeoForge 与国际基岩，网易尚无服务端动作支持。
 
@@ -116,6 +115,9 @@ cast: {
 主动作的玩法回调由服务端原生计时器驱动，辅助动作使用各自的服务端脚本时钟。客户端根据同步的动作播放动画和粒子。两者共用相对时间点，玩法逻辑也能在完全没有模型的实体上运行。时间点从 0 开始，必须小于动作持续时间。
 
 ```ts
+import type { EntityAction } from "@dec-development/rimeweave/entity";
+import { frostAura, frostPulse } from "./particles.mts";
+
 const attack = {
   duration: 24,
   play: "attack",
@@ -126,8 +128,8 @@ const attack = {
   timeline: [{
     tick: 10,
     effect: { particle: frostPulse.id, locator: "hand" },
-    run(entity, cue) {
-      entity.data.set("last_attack_tick", cue.tick);
+    run(self, cue) {
+      self.data.set("last_attack_tick", cue.tick);
     },
   }],
 } satisfies EntityAction;

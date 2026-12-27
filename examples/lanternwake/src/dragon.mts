@@ -1,5 +1,5 @@
-import { defineEntity, motion, surface } from "@dec-development/rimeweave/entity";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { entity, motion, surface } from "@dec-development/rimeweave/entity";
+import { item } from "@dec-development/rimeweave/item";
 import { vec, world } from "@dec-development/rimeweave/runtime";
 import { halo, light } from "./starlight.mts";
 
@@ -16,9 +16,8 @@ function orbit(tick: number) {
   return vec.of(14 * Math.sin(t), 4 * Math.cos(t) + 1.4 * Math.sin(3*t), 7 * Math.sin(2*t));
 }
 
-export const dragonPearl = defineItem({
-  id: "dragon_pearl",
-  displayName: "星神龙珠",
+export const dragonPearl = item("dragon_pearl", {
+  name: "星神龙珠",
   texture: "textures/item/dragon_pearl",
   maxStackSize: 1,
   cooldown: 10,
@@ -37,8 +36,7 @@ export const dragonPearl = defineItem({
   },
 });
 
-export const starDragon = defineEntity({
-  id: "star_dragon",
+export const starDragon = entity("star_dragon", {
   wiki: { title: "星神龙", intent: "让一条星河沿立体的八字航线游动，身体沿着龙头的轨迹依次转向。", notes: "游戏中由龙珠召来，重复使用可以收回。实时跟随轨迹依赖世界坐标。" },
   health: 120,
   size: { width: 1.6, height: 1.5 },

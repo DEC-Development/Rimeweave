@@ -1,4 +1,4 @@
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import { defineHitboxes, spatial } from "@dec-development/rimeweave/spatial";
 import { world } from "@dec-development/rimeweave/runtime";
 import type { DimensionId } from "@dec-development/rimeweave/runtime";
@@ -13,9 +13,8 @@ type History = readonly {
   dimension: DimensionId; x: number; y: number; z: number; action: "charge" | "discharge";
 }[];
 
-export const controlBlock = defineBlock({
-  id: "frost_control",
-  displayName: "Frost Control",
+export const controlBlock = block("frost_control", {
+  name: "Frost Control",
   texture: "textures/block/frost",
   data: { charge: 0 },
   onInteract(self, player) {

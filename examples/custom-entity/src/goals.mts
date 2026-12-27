@@ -1,4 +1,4 @@
-import { ai, defineEntity } from "@dec-development/rimeweave/entity";
+import { ai, entity } from "@dec-development/rimeweave/entity";
 import { vec, world } from "@dec-development/rimeweave/runtime";
 
 const appearance = {
@@ -7,9 +7,8 @@ const appearance = {
 };
 
 // The custom goal owns its state independently for every loaded scout.
-export const scout = defineEntity({
+export const scout = entity("scout", {
   ...appearance,
-  id: "scout",
   health: 30,
   size: { width: 0.8, height: 0.9 },
   movement: 0.24,
@@ -64,9 +63,8 @@ export const scout = defineEntity({
   ],
 });
 
-export const mount = defineEntity({
+export const mount = entity("mount", {
   ...appearance,
-  id: "mount",
   health: 40,
   size: { width: 0.9, height: 1.1 },
   movement: 0.3,

@@ -1,4 +1,4 @@
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import { defineLootTable } from "@dec-development/rimeweave/loot";
 
 const supplies = defineLootTable({
@@ -14,9 +14,8 @@ const supplies = defineLootTable({
     },
   ],
 });
-export const cache = defineBlock({
-  id: "supply_cache",
-  displayName: "Supply Cache",
+export const cache = block("supply_cache", {
+  name: "Supply Cache",
   texture: "textures/block/frost",
   data: { visits: 0 },
   container: { rows: 3, loot: supplies },
@@ -25,9 +24,8 @@ export const cache = defineBlock({
   },
 });
 
-export const switchBlock = defineBlock({
-  id: "frost_switch",
-  displayName: "Frost Switch",
+export const switchBlock = block("frost_switch", {
+  name: "Frost Switch",
   texture: "textures/block/frost",
   data: { toggles: 0 },
   render(self) {
@@ -40,9 +38,8 @@ export const switchBlock = defineBlock({
   },
 });
 
-export const furnace = defineBlock({
-  id: "frost_furnace",
-  displayName: "Frost Furnace",
+export const furnace = block("frost_furnace", {
+  name: "Frost Furnace",
   texture: "textures/block/frost",
   container: { rows: 1 },
   data: { ready: false },

@@ -31,7 +31,7 @@ Wiki 是构建产物，沿用项目的游戏目标。不要把 `wiki` 写进 `ri
 
 ```ts
 import type { WikiNotes } from "@dec-development/rimeweave";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 
 const guide = {
   intent: "引导玩家观察鲸鳍上的光。",
@@ -39,9 +39,8 @@ const guide = {
   steps: ["召唤夜航鲸。", "依次点亮两侧的鳍。"],
 } satisfies WikiNotes;
 
-export const compass = defineItem({
-  id: "compass",
-  displayName: "星潮罗盘",
+export const compass = item("compass", {
+  name: "星潮罗盘",
   texture: "textures/item/compass",
   wiki: guide,
 });

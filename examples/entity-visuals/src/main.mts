@@ -1,6 +1,6 @@
 import "./player-animation.mts";
 import "./guards.mts";
-import { defineEntity, motion } from "@dec-development/rimeweave/entity";
+import { entity, motion } from "@dec-development/rimeweave/entity";
 import { model } from "./frost.mts";
 import { system, world } from "@dec-development/rimeweave/runtime";
 import { frostPulse, frostWave } from "./particles.mts";
@@ -29,8 +29,7 @@ const swing = motion.clip(
   ),
 );
 
-export const trainingGuard = defineEntity({
-  id: "training_guard",
+export const trainingGuard = entity("training_guard", {
   health: 40,
   size: { width: 1, height: 1.8 },
   client: {

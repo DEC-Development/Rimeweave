@@ -18,6 +18,16 @@
     }
   },
   "contributes": {
+    "snippets": [
+      {
+        "language": "typescript",
+        "path": "./snippets/game-objects.json"
+      },
+      {
+        "language": "typescriptreact",
+        "path": "./snippets/game-objects.json"
+      }
+    ],
     "typescriptServerPlugins": [
       {
         "name": "rimeweave-ts-preview",

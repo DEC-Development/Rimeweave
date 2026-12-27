@@ -1,11 +1,10 @@
 import "./tools.mts";
 import "./ranged-weapons.mts";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { world } from "@dec-development/rimeweave/runtime";
 
-export const frostStew = defineItem({
-  id: "frost_stew",
-  displayName: "Frost Stew",
+export const frostStew = item("frost_stew", {
+  name: "Frost Stew",
   texture: "textures/item/stew",
   maxStackSize: 1,
   food: {
@@ -24,9 +23,8 @@ export const frostStew = defineItem({
   },
 });
 
-export const frostFocus = defineItem({
-  id: "frost_focus",
-  displayName: "Frost Focus",
+export const frostFocus = item("frost_focus", {
+  name: "Frost Focus",
   texture: "textures/item/focus",
   model: { geometry: "models/item/focus.geo.json", texture: "textures/item/focus_model" },
   handEquipped: true,
@@ -41,9 +39,8 @@ export const frostFocus = defineItem({
   },
 });
 
-export const frostHelmet = defineItem({
-  id: "frost_helmet",
-  displayName: "Frost Helmet",
+export const frostHelmet = item("frost_helmet", {
+  name: "Frost Helmet",
   texture: "textures/item/helmet",
   durability: 220,
   equipment: {
@@ -61,17 +58,15 @@ export const frostHelmet = defineItem({
   },
 });
 
-export const frostChestplate = defineItem({
-  id: "frost_chestplate",
-  displayName: "Frost Chestplate",
+export const frostChestplate = item("frost_chestplate", {
+  name: "Frost Chestplate",
   texture: "textures/item/chestplate",
   durability: 320,
   equipment: { slot: "chest", protection: 6, enchantability: 12, texture: "textures/armor/frost" },
 });
 
-export const frostLeggings = defineItem({
-  id: "frost_leggings",
-  displayName: "Frost Leggings",
+export const frostLeggings = item("frost_leggings", {
+  name: "Frost Leggings",
   texture: "textures/item/leggings",
   durability: 300,
   equipment: {
@@ -82,17 +77,15 @@ export const frostLeggings = defineItem({
   },
 });
 
-export const frostBoots = defineItem({
-  id: "frost_boots",
-  displayName: "Frost Boots",
+export const frostBoots = item("frost_boots", {
+  name: "Frost Boots",
   texture: "textures/item/boots",
   durability: 180,
   equipment: { slot: "feet", protection: 2, enchantability: 12, texture: "textures/armor/frost" },
 });
 
-export const frostCharm = defineItem({
-  id: "frost_charm",
-  displayName: "Frost Charm",
+export const frostCharm = item("frost_charm", {
+  name: "Frost Charm",
   texture: "textures/item/charm",
   equipment: { slot: "offhand" },
   onEquip(self, player) {

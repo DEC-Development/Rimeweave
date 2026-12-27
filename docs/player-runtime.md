@@ -3,10 +3,9 @@
 玩家拥有位置、生命、速度、数据、库存及常用脚本动作。通过 `world.getPlayers()` 获取在线玩家，或通过 `world.getPlayer(id)` 按 ID 获取玩家。前置事件的 `player` 是事件快照，物品和方块的普通脚本回调直接接收可操作的玩家对象。
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 
-defineItem({
-  id: "travel_compass",
+item("travel_compass", {
   texture: "textures/item/compass",
   onUse(self, player) {
     if (player.movement.sneaking) {

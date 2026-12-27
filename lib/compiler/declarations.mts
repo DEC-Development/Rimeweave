@@ -1,6 +1,8 @@
 import type { SpawnDefinition } from "../../sdk/spawning.mts";
 import { collectWorldgen } from "./vanilla-worldgen.mts";
 import * as vanilla from "../../sdk/vanilla.mts";
+import { objectDefinition } from "../../sdk/object.mts";
+import { compileStateViews, stateFunction } from "./blocks/state-views.mts";
 import * as gen from "../../sdk/worldgen.mts";
 import { surface } from "../../sdk/surface.mts";
 import { creative } from "../../sdk/creative.mts";
@@ -86,7 +88,7 @@ const spawnModule = "@dec-development/rimeweave/spawning";
 const worldModule="@dec-development/rimeweave/worldgen";
 const factories={landmarkRef:gen.landmarkRef,compound:gen.compound,stamp:gen.stamp,grove:gen.grove,scatter:gen.scatter,ore:gen.ore,terrain:gen.terrain,biome:gen.biome,landmark:gen.landmark,template:gen.template,box:gen.box,portal:gen.portal};
 type ReferenceKind = "itemRef" | "blockRef" | "entityRef" | "projectileRef";
-type DeclarationKind = ReferenceKind | "defineFog" | "defineSpawn" | "defineOre" | "defineFeature" | "defineStructures" | "defineLandmarks" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
+type DeclarationKind = "block" | "item" | "entity" | ReferenceKind | "defineFog" | "defineSpawn" | "defineOre" | "defineFeature" | "defineStructures" | "defineLandmarks" | "defineDimension" | "definePlayerAnimation" | "defineEntity" | "defineEntities" | "defineParticle" | "defineBlock" | "defineItem" | "defineHud" | "defineScreen" | "defineProjectile" | "defineRecipe" | "defineLootTable" | "defineDamageType" | "defineAttribute" | "defineEffect" | "defineEnchantment";
 const statusModules={"@dec-development/rimeweave/attributes":"defineAttribute","@dec-development/rimeweave/effects":"defineEffect","@dec-development/rimeweave/enchantments":"defineEnchantment"} as const;
 const combatModule="@dec-development/rimeweave/combat";
 const recipeModule="@dec-development/rimeweave/recipe";
@@ -152,6 +154,8 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   const blocks = new Set<BlockPlan>(), items = new Set<ItemPlan>(), projectiles = new Set<ProjectilePlan>(), recipes=new Set<RecipeDefinition>(), damageTypes=new Set<DamageTypeDefinition>(), attributes=new Set<AttributeDefinition>(), effects=new Set<EffectDefinition>(), enchantments=new Set<EnchantmentDefinition>();
 
   function kind(module: string, name: string): DeclarationKind | undefined {
+    if ((module === blockModule && name === "block") || (module === itemModule && name === "item") ||
+        (module === entityModule && name === "entity")) return name;
     if (module === entityModule && (name === "defineEntity" || name === "defineEntities" || name === "definePlayerAnimation"))
       return name;
     if (module === spawnModule && name === "defineSpawn") return name;
@@ -337,7 +341,30 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
     return ts.isPropertyAccessExpression(expression) && expression.name.text === "motion" &&
       ts.isIdentifier(expression.expression) && namespaces.get(expression.expression.text) === entityModule;
   }
+  // Local expressions depend on the current permutation. Module constants keep their shared cache.
+  const activeHelpers = new Set<ts.Node>();
+  let scope: { root: ts.Expression; locals: ReadonlyMap<string, unknown> } | undefined;
+  function evaluateState(root: ts.Expression, locals: ReadonlyMap<string, unknown>) {
+    const previous = scope;
+    scope = { root, locals };
+    try { return evaluate(root); } finally { scope = previous; }
+  }
   function evaluate(node: ts.Expression | ts.FunctionDeclaration): unknown {
+    if (scope && node.pos >= scope.root.pos && node.end <= scope.root.end) {
+      if (ts.isIdentifier(node) && scope.locals.has(node.text)) return scope.locals.get(node.text);
+      if (ts.isCallExpression(node)) {
+        if (!ts.isIdentifier(node.expression) || scope.locals.has(node.expression.text)) return unsupported(node);
+        const name = node.expression.text;
+        const helper = variables.get(name);
+        if (!helper || writes.has(name) || activeHelpers.has(helper)) return unsupported(node);
+        const args = array(node.arguments);
+        activeHelpers.add(helper);
+        try { return stateFunction(helper, evaluateState, name)(args); }
+        finally { activeHelpers.delete(helper); }
+      }
+      if (ts.isFunctionLike(node)) return unsupported(node);
+      return data(node);
+    }
     if (cache.has(node)) return cache.get(node);
     if (evaluating.has(node)) throw Error("Circular resource definition: " + node.getText(source));
     evaluating.add(node);
@@ -416,10 +443,15 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
       if (typeof value === "number" && node.operator === ts.SyntaxKind.MinusToken) return -value;
       if (typeof value === "number" && node.operator === ts.SyntaxKind.PlusToken) return value;
     }
+    if (ts.isConditionalExpression(node))
+      return evaluate(evaluate(node.condition) ? node.whenTrue : node.whenFalse);
     if (ts.isBinaryExpression(node)) {
-      const left = evaluate(node.left),
-        right = evaluate(node.right),
-        operator = node.operatorToken.kind;
+      const left = evaluate(node.left), operator = node.operatorToken.kind;
+      if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return left && evaluate(node.right);
+      if (operator === ts.SyntaxKind.BarBarToken) return left || evaluate(node.right);
+      const right = evaluate(node.right);
+      if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) return left === right;
+      if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) return left !== right;
       if (
         operator === ts.SyntaxKind.PlusToken &&
         (typeof left === "string" || typeof right === "string")
@@ -427,6 +459,10 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         return String(left) + String(right);
       if (typeof left === "number" && typeof right === "number") {
         switch (operator) {
+          case ts.SyntaxKind.LessThanToken: return left < right;
+          case ts.SyntaxKind.LessThanEqualsToken: return left <= right;
+          case ts.SyntaxKind.GreaterThanToken: return left > right;
+          case ts.SyntaxKind.GreaterThanEqualsToken: return left >= right;
           case ts.SyntaxKind.PlusToken:
             return left + right;
           case ts.SyntaxKind.MinusToken:
@@ -495,9 +531,16 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
         const factory=ai[callee.name.text as keyof typeof ai] as (...args:unknown[])=>unknown;
         return factory(...array(node.arguments));
       }
-      const declaration = registration(node.expression);
+      let declaration = registration(node.expression);
       if (declaration) {
         const args = array(node.arguments);
+        if (declaration === "item" || declaration === "block" || declaration === "entity") {
+          if (args.length !== 2) return unsupported(node);
+          const definition = objectDefinition(declaration, args[0] as string, args[1] as object);
+          if (declaration === "block") compileStateViews(definition, callbacks, evaluateState);
+          args.splice(0, 2, definition);
+          declaration = declaration === "item" ? "defineItem" : declaration === "block" ? "defineBlock" : "defineEntity";
+        }
         if (declaration === "itemRef" || declaration === "blockRef" || declaration === "entityRef" || declaration === "projectileRef") {
           const [id] = args;
           if (declaration === "itemRef" && args.length === 2) {
@@ -672,7 +715,11 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
   }
 
   function visit(node: ts.Node, conditional: boolean) {
-    if (ts.isCallExpression(node) && (registration(node.expression) || creativeMethod(node.expression) === "arrange")) {
+    const registrationKind = ts.isCallExpression(node) ? registration(node.expression) : undefined;
+    // A local reference constructed by an event handler identifies an existing object.
+    // It does not register one. Still walk its arguments for actual declarations.
+    const runtimeReference = conditional && registrationKind?.endsWith("Ref");
+    if (ts.isCallExpression(node) && !runtimeReference && (registrationKind || creativeMethod(node.expression) === "arrange")) {
       if (conditional)
         throw Error(
           "Resource definitions must be declared in a statically imported module, outside runtime callbacks: " +

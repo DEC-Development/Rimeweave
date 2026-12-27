@@ -5,10 +5,9 @@
 ## 交互时切换模型
 
 ```ts
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 
-export const beacon = defineBlock({
-  id: "beacon",
+export const beacon = block("beacon", {
   texture: "textures/block/frost",
   data: { opened: false },
   render(self) {
@@ -25,15 +24,43 @@ export const beacon = defineBlock({
 
 每个坐标独立保存 `data`。默认值决定字段名和类型，允许布尔值、有限数字和字符串。放置和字段变化时会更新外观。用 `if`、`switch` 或三元表达式返回静态对象，编译器收集所有返回值，生成 Java 方块状态和基岩排列。可以选择模型、贴图、亮度、碰撞箱、选择框和红石输出。模型路径相对于共享资源目录，几何模型的底部位于 y=0，横向以方块中心为原点。
 
-需要持续观察红石时，在定义上写 `onTick(self)` 并读取 `self.redstonePower`。默认每 tick 触发一次，`tickInterval` 可以调整间隔。随机刻使用 `onRandomTick`。独立的原生属性如朝向仍可用 `states` 和 `variants` 表达。参见[带多方块检测的信标](../examples/block-machinery/src/main.mts)。
+需要持续观察红石时，在定义上写 `onTick(self)` 并读取 `self.redstonePower`。默认每 tick 触发一次，`tickInterval` 可以调整间隔。随机刻使用 `onRandomTick`。参见[带多方块检测的信标](../examples/block-machinery/src/main.mts)。
+
+## 用原生状态做一盏延时灯
+
+用 `state` 列出亮度档位，首项 `0` 表示初始熄灭。每次交互都把灯调到最亮，之后每 20 个游戏刻降低一档，直到熄灭。
+
+```ts
+import { block } from "@dec-development/rimeweave/block";
+
+export const timerLamp = block("timer_lamp", {
+  name: "延时灯",
+  texture: "textures/block/frost",
+  state: { level: [0, 1, 2, 3] },
+  render(self) {
+    return { light: self.state.level * 5 };
+  },
+  variants: [
+    { when: self => self.state.level > 0, texture: "textures/block/crystal" },
+  ],
+  onInteract(self) {
+    self.state.level = 3;
+  },
+  tickInterval: 20,
+  onTick(self) {
+    if (self.state.level > 0) self.state.level--;
+  },
+});
+```
+
+构建时，`render` 根据档位算出亮度，`when` 谓词让三个亮灯档位共用晶体贴图。熄灭时恢复基础贴图。两处都只读 `self.state`，事件回调可以写入 `state` 列出的值。更多示例见[从状态计算外观](game-objects.md#从状态计算外观)。
 
 ## 瞄准和施法
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 
-export const wand = defineItem({
-  id: "frost_wand",
+export const wand = item("frost_wand", {
   texture: "textures/item/wand",
   durability: 500,
   cooldown: 20,
@@ -50,7 +77,7 @@ export const wand = defineItem({
 });
 ```
 
-射线从眼睛出发，取最近的实体或方块。命中点、实体、玩家、方块和手持物品都可调用 `nearbyEntities`、`emit` 和 `playSound`。两端声音标识不同时可传入 `{ java, bedrock }`。
+射线从眼睛出发，取最近的实体或方块。命中点、实体、玩家、方块和手持物品都可调用 `nearbyEntities`、`emit` 和 `playSound`。例如用 `self.playSound("minecraft:random.orb")` 在施法时播放声音。
 
 物品的 `data` 跟随单件物品保存，自动限制堆叠数量为 1。手持回调 `onUse`、`onUseOnBlock`、`onHitEntity`、`onMineBlock` 接收物品、玩家、事件。用第三个参数解构 `block` 或 `target` 等事件快照。操作数据或耐久时会重新核对当前手中的物品。食用、装备变化、蓄力和耐久通知的第一个参数是物品快照，第二个参数仍是可直接操作的玩家。
 

@@ -1,3 +1,5 @@
+export type { GameObject, ObjectKind } from "./object.mts";
+
 /** The brand keeps local resources of different kinds distinct. */
 declare const kind: unique symbol;
 export type Resource<K extends string> = { readonly id: string; readonly [kind]: K };

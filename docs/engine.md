@@ -60,7 +60,7 @@ SDK 按定义中的数量、持续时间和生命周期估算同时存活的粒�
 
 ## 大容量数据与生命周期
 
-通过 `world.data`、`entity.data`、`block.data` 或物品的数据接口直接调用 `get<T>(key)`、`set(key, value)`、`delete(key)`。SDK 自动分片保存较大的 JSON 值，容量约为 100 万 UTF-16 码元，提交时校验分片完整性。已有的小数据保持原来的编码，调用方式一致。
+世界、实体和方块实体的数据存储分别通过 `world.data`、实体实例的 `self.data` 和 `dimension.getBlockEntity(position)?.data` 访问，支持 `get<T>(key)`、`set(key, value)`、`delete(key)`。在[方块和物品脚本](blocks-items.md)中，`self.data` 按定义中的字段名读写，例如 `self.data.casts++`。SDK 自动分片保存较大的 JSON 值，容量约为 100 万 UTF-16 码元，提交时校验分片完整性。已有的小数据保持原来的编码，调用方式一致。
 
 实体的 `on.load(self, resources)` 会收到本次加载的资源管理对象。用 `resources.interval(callback, ticks)` 注册周期任务，用 `resources.own(unsubscribe)` 登记事件退订或其他清理函数。两种方法均返回可提前停止的函数。实体卸载、初始化失败或脚本释放时，SDK 按逆序自动清理。
 

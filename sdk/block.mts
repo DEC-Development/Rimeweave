@@ -1,3 +1,4 @@
+import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions } from "./object.mts";
 import type { Resource, BlockRef } from "./resource.mts";
 import type {
   BlockBreakEvent,
@@ -131,33 +132,60 @@ export interface ScriptBlock<D extends ScriptData = {}>
   readonly data: ScriptFields<D>;
 }
 export type BlockView = Omit<BlockVariant, "when">;
-export interface BlockScript<D extends ScriptData> {
+export interface BlockScript<D extends ScriptData, Self = ScriptBlock<D>> {
   data?: D;
   render?(self: { readonly data: Readonly<ScriptFields<D>> }): BlockView;
-  onPlace?(self: ScriptBlock<D>, previousTypeId: string): ScriptResult;
-  onInteract?(self: ScriptBlock<D>, player: ScriptPlayer): ScriptResult;
-  onTick?(self: ScriptBlock<D>): ScriptResult;
-  onRandomTick?(self: ScriptBlock<D>): ScriptResult;
-  onContainerChange?(self: ScriptBlock<D>, event: ContainerSlotChangeEvent): ScriptResult;
+  onPlace?(self: Self, previousTypeId: string): ScriptResult;
+  onInteract?(self: Self, player: ScriptPlayer): ScriptResult;
+  onTick?(self: Self): ScriptResult;
+  onRandomTick?(self: Self): ScriptResult;
+  onContainerChange?(self: Self, event: ContainerSlotChangeEvent): ScriptResult;
   beforeInteract?: EventListener<BlockInteractedEvent & CancelableEvent>;
   beforeBreak?: EventListener<BlockBreakEvent & CancelableEvent>;
   afterBreak?: EventListener<BlockBreakEvent>;
 }
 export type BlockDefinition<D extends ScriptData = {}> = BlockProperties & BlockScript<D>;
+type Support<S extends BlockStates = BlockStates> = {
+    /** The special value "self" allows this block to support another of its own kind. */
+    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks" | "upper"> & {
+      blocks?: readonly (string | BlockRef)[];
+      upper?: Omit<NonNullable<NonNullable<BlockProperties["support"]>["upper"]>, "block" | "when"> & {
+        readonly when: Variant<S>["when"];
+        block: string | BlockRef;
+      };
+    };
+};
+
+type State<S extends BlockStates> = {
+  -readonly [K in keyof S]: S[K][number] extends number ? number : S[K][number];
+};
+type ViewContext<S extends BlockStates> = { readonly state: Readonly<State<S>> };
+type Variant<S extends BlockStates> = BlockView & {
+  readonly when: BlockVariant<S>["when"] | ((self: ViewContext<S>) => boolean);
+};
+type BlockOptions<S extends BlockStates, D extends ScriptData> =
+  Omit<BlockProperties, "states" | "variants" | "support" | "texture" | "tickRanges"> & Support<NoInfer<S>> & {
+    readonly tickRanges?: readonly { when?: Variant<NoInfer<S>>["when"]; range: readonly [number, number] }[];
+    readonly texture?: BlockProperties["texture"];
+    readonly state?: S;
+    readonly variants?: readonly Variant<NoInfer<S>>[];
+    render?(self: ViewContext<NoInfer<S>> & { readonly data: Readonly<ScriptFields<D>> }): BlockView;
+  } & Omit<BlockScript<D, ScriptBlock<D> & { readonly state: State<NoInfer<S>> }>, "render">;
+
+export function block<const Id extends string, const S extends BlockStates = {}, D extends ScriptData = {}>(
+  id: ObjectId<"block", Id>,
+  options: ObjectOptions<BlockOptions<S, D>>,
+) {
+  return objectDefinition("block", id, options) as unknown as Omit<BlockOptions<S, D>, "state"> & { readonly states?: S } & GameObject<"block", Id>;
+}
+
 export function defineBlock<
   const Id extends string,
   const S extends BlockStates = BlockStates,
   D extends ScriptData = {},
 >(
-  definition: Omit<BlockProperties, "states" | "variants" | "support"> & {
+  definition: Omit<BlockProperties, "states" | "variants" | "support"> & Support & {
     readonly id: Id;
-    /** The special value "self" allows this block to support another of its own kind. */
-    readonly support?: Omit<NonNullable<BlockProperties["support"]>, "blocks" | "upper"> & {
-      blocks?: readonly (string | BlockRef)[];
-      upper?: Omit<NonNullable<NonNullable<BlockProperties["support"]>["upper"]>, "block"> & {
-        block: string | BlockRef;
-      };
-    };
     readonly states?: S;
     readonly variants?: readonly BlockVariant<NoInfer<S>>[];
   } & BlockScript<D>,

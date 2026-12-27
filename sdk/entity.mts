@@ -1,3 +1,4 @@
+import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions, type RequiredOption } from "./object.mts";
 import type { EntityType } from "./resource.mts";
 export type { VisualProperty, EntityVisuals, ViewerVisuals } from "./visual-property.mts";
 export { surface } from "./surface.mts";
@@ -77,6 +78,21 @@ export interface EntityProperties {
   spawnRanges?: Partial<Record<"health" | "movement" | "attackDamage", readonly [number, number]>>;
 }
 export type EntityDefinition<Name extends string = string> = SimpleEntity | ActionEntity<Name>;
+type EntityOptions<T extends Pick<EntityProperties, "health" | "size">> = ObjectOptions<Omit<T, "health" | "size"> & Partial<Pick<T, "health" | "size">>> &
+  RequiredOption<T, "health"> & RequiredOption<T, "size">;
+
+export function entity<const Id extends string, Name extends string>(
+  id: ObjectId<"entity", Id>,
+  options: EntityOptions<ActionEntity<Name>>,
+): EntityPlan & GameObject<"entity", Id>;
+export function entity<const Id extends string>(
+  id: ObjectId<"entity", Id>,
+  options: EntityOptions<SimpleEntity>,
+): EntityPlan & GameObject<"entity", Id>;
+export function entity(id: ObjectId<"entity", string>, options: object): EntityPlan {
+  return lowerEntityActions(objectDefinition("entity", id, options) as unknown as EntityDefinition);
+}
+
 export function defineEntity<Name extends string>(definition: ActionEntity<Name>): EntityPlan & import("./resource.mts").EntityRef;
 export function defineEntity(definition: SimpleEntity): EntityPlan & import("./resource.mts").EntityRef;
 export function defineEntity(definition: EntityDefinition): EntityPlan {

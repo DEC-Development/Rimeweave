@@ -1,9 +1,9 @@
 # 远程武器与弹射物
 
-`defineProjectile` 注册独立的弹射物实体。弹药、弓、弩和投掷物都使用 `defineItem`，同一个弹射物定义可被多个物品引用。
+`defineProjectile` 注册独立的弹射物实体。弹药、弓、弩和投掷物都使用 `item`，把 `defineProjectile` 返回的对象传给物品的 `projectile` 字段，多个物品可以共用它。弓弩的 `ranged.ammunition` 填弹药物品的 ID。
 
 ```ts
-import { defineItem, defineProjectile } from "@dec-development/rimeweave/item";
+import { item, defineProjectile } from "@dec-development/rimeweave/item";
 import { world } from "@dec-development/rimeweave/runtime";
 
 const frostShard = defineProjectile({
@@ -23,15 +23,13 @@ const frostShard = defineProjectile({
   },
 });
 
-const frostArrow = defineItem({
-  id: "frost_arrow",
+const frostArrow = item("frost_arrow", {
   texture: "textures/item/arrow",
-  projectile: frostShard.id,
+  projectile: frostShard,
   allowOffhand: true,
 });
 
-const frostBow = defineItem({
-  id: "frost_bow",
+const frostBow = item("frost_bow", {
   texture: "textures/item/bow",
   durability: 500,
   ranged: { kind: "bow", ammunition: frostArrow.id, chargeTicks: 20 },
@@ -40,16 +38,14 @@ const frostBow = defineItem({
   },
 });
 
-const frostCrossbow = defineItem({
-  id: "frost_crossbow",
+const frostCrossbow = item("frost_crossbow", {
   texture: "textures/item/crossbow",
   ranged: { kind: "crossbow", ammunition: frostArrow.id, chargeTicks: 25 },
 });
 
-const throwable = defineItem({
-  id: "frost_ball",
+const throwable = item("frost_ball", {
   texture: "textures/item/arrow",
-  projectile: frostShard.id,
+  projectile: frostShard,
   throwable: { chargeTicks: 15 },
   maxStackSize: 16,
 });
@@ -68,16 +64,15 @@ Fabric 和 NeoForge 生成物品类、独立 `ThrowableItemProjectile` 实体及
 
 ## 多种弹药与拉弦贴图
 
-弓弩默认使用原版箭。`ammunition` 可以填写本地弹药 ID、`"minecraft:arrow"` 或一组按优先级排列的弹药。弩装填时记住实际消耗的弹药，发射时无需再次寻找弹药。
+弓弩默认使用原版箭。`ammunition` 可以填写本地弹药 ID、`"minecraft:arrow"` 或一组按优先级排列的弹药。弩装填时记住实际消耗的弹药，发射时无需再次寻找弹药。下例沿用上面的 `frostArrow`，优先消耗霜箭。
 
 ```ts
-defineItem({
-  id: "sunlight_crossbow",
+item("sunlight_crossbow", {
   texture: "textures/item/sunlight_crossbow",
   durability: 1024,
   ranged: {
     kind: "crossbow",
-    ammunition: [sunlightArrow.id, "minecraft:arrow"],
+    ammunition: [frostArrow.id, "minecraft:arrow"],
     chargeTicks: 30,
     appearance: { pulling: 4, loaded: true },
   },

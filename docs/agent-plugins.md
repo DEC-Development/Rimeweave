@@ -35,6 +35,8 @@ DSH 遵循[官方工具接口](https://github.com/deepseek-ai/deepseek-harness/b
 | `check` | 校验当前设计和生成脚本。缺少有效缓存时提示先编译。 |
 | `build` | 构建项目。可选 `target` 为 `bedrock`、`fabric` 或 `neoforge`，省略则按项目配置构建。 |
 
+两个插件都从项目 CLI 的 `design-request --incremental` 获取[编译指引](../skills/rimeweave-design/SKILL.md)。生成代码时按[物品、方块与实体](game-objects.md)使用 `item(id, options)`、`block(id, options)`、`entity(id, options)`，显示名写在 `options.name`。方块用 `state` 声明有限状态，`render(self)` 从 `self.state` 计算外观，`variants` 中的 `when` 判断条件。
+
 AI 会看到玩法、项目摘要、资源路径和相关 SDK 声明。检查外部项目的脚本、依赖和生成结果后再运行。编译器的限制无法替代主机安全隔离。详见[编译记忆、诊断与手动接入](design.md)。
 
 ## 开发验证

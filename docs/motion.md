@@ -5,7 +5,7 @@
 ## 用 TypeScript 编排动画
 
 ```ts
-import { motion, ai, defineEntity } from "@dec-development/rimeweave/entity";
+import { motion, entity } from "@dec-development/rimeweave/entity";
 
 const breathe = motion.loop(motion.clip(40,
   motion.rotate("head", self => self.lookPitch, self => self.lookYaw, 0),
@@ -20,8 +20,7 @@ const breathe = motion.loop(motion.clip(40,
   ),
 ));
 
-const sentinel = defineEntity({
-  id: "sentinel",
+const sentinel = entity("sentinel", {
   health: 40,
   size: { width: 0.8, height: 1.8 },
   client: {
@@ -136,7 +135,7 @@ import type { Entity, Player } from "@dec-development/rimeweave/runtime";
 const warmth = surface.property("warmth", 1);
 const marked = surface.property("marked", false);
 
-// 合并到 defineEntity 的 client 中
+// 合并到 entity 的 client 中
 const lighting = {
   properties: [warmth, marked],
   render: {
@@ -148,8 +147,8 @@ const lighting = {
   },
 } as const;
 
-function guide(entity: Entity, player: Player) {
-  const view = entity.visuals.for(player);
+function guide(target: Entity, player: Player) {
+  const view = target.visuals.for(player);
   if (!view.supported) return;
   view.set(marked, true);
   view.set(warmth, 0.25);

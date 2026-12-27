@@ -1,32 +1,22 @@
-import { defineBlock } from "@dec-development/rimeweave/block";
-import { defineItem, defineProjectile } from "@dec-development/rimeweave/item";
-import { defineEntity, ai } from "@dec-development/rimeweave/entity";
+import { block } from "@dec-development/rimeweave/block";
+import { item, defineProjectile } from "@dec-development/rimeweave/item";
+import { entity, ai } from "@dec-development/rimeweave/entity";
 import { vec } from "@dec-development/rimeweave/runtime";
 
-export const frostCrystal = defineBlock({
-  id: "frost_crystal",
-  displayName: "Frost Crystal",
+export const frostCrystal = block("frost_crystal", {
+  name: "Frost Crystal",
   texture: "textures/block/frost",
-  states: { growth: [0, 1, 2], charged: [false, true] },
-  variants: [{ when: { growth: 2 }, texture: "textures/block/crystal" }],
+  state: { growth: [0, 1, 2], charged: [false, true] },
+  variants: [{ when: self => self.state.growth === 2, texture: "textures/block/crystal" }],
   collision: { from: [2, 0, 2], to: [14, 12, 14] },
   selection: { from: [2, 0, 2], to: [14, 12, 14] },
-  onRandomTick(block) {
-    const { dimension } = block;
-    const current = dimension.getBlock(block);
-    if (!current || current.typeId !== "frost_content:frost_crystal") return;
-    const growth = Number(current.states.growth);
-    if (growth < 2)
-      dimension.setBlock(block, current, {
-        growth: growth + 1,
-        charged: current.states.charged,
-      });
+  onRandomTick(self) {
+    if (self.state.growth < 2) self.state.growth++;
   },
 });
 
-export const frostStaff = defineItem({
-  id: "frost_staff",
-  displayName: "Frost Staff",
+export const frostStaff = item("frost_staff", {
+  name: "Frost Staff",
   texture: "textures/item/wand",
   durability: 500,
   cooldown: 20,
@@ -59,9 +49,8 @@ export const frostShard = defineProjectile({
   gravity: 0.04,
 });
 
-export const recallWand = defineItem({
-  id: "recall_wand",
-  displayName: "Recall Wand",
+export const recallWand = item("recall_wand", {
+  name: "Recall Wand",
   texture: "textures/item/wand",
   cooldown: 80,
   onUse(_self, caster) {
@@ -74,8 +63,7 @@ export const recallWand = defineItem({
   },
 });
 
-export const airborneGuard = defineEntity({
-  id: "airborne_guard",
+export const airborneGuard = entity("airborne_guard", {
   health: 30,
   size: { width: 0.8, height: 0.9 },
   movement: 0.25,

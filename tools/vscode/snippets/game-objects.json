@@ -1,0 +1,47 @@
+{
+  "Rimeweave 物品": {
+    "prefix": "rw-item",
+    "description": "定义物品，局部 ID 同步到贴图路径",
+    "body": [
+      "import { item } from \"@dec-development/rimeweave/item\";",
+      "",
+      "export const ${1:shard} = item(\"$1\", {",
+      "\tname: \"${2:霜晶碎片}\",",
+      "\ttexture: \"textures/items/$1\",",
+      "});$0"
+    ]
+  },
+  "Rimeweave 方块": {
+    "prefix": "rw-block",
+    "description": "定义可交互的灯，按状态计算亮度并切换贴图",
+    "body": [
+      "import { block } from \"@dec-development/rimeweave/block\";",
+      "",
+      "export const ${1:lamp} = block(\"$1\", {",
+      "\tname: \"${2:霜晶灯}\",",
+      "\ttexture: \"textures/blocks/$1\",",
+      "\tstate: { power: [0, 1, 2, 3] },",
+      "\trender(self) {",
+      "\t\treturn { light: self.state.power * 5 };",
+      "\t},",
+      "\tvariants: [{ when: self => self.state.power > 0, texture: \"textures/blocks/$1_lit\" }],",
+      "\tonInteract(self) {",
+      "\t\tself.state.power = (self.state.power + 1) % 4;",
+      "\t},",
+      "});$0"
+    ]
+  },
+  "Rimeweave 实体": {
+    "prefix": "rw-entity",
+    "description": "定义实体并设置生命值和碰撞箱尺寸",
+    "body": [
+      "import { entity } from \"@dec-development/rimeweave/entity\";",
+      "",
+      "export const ${1:spirit} = entity(\"$1\", {",
+      "\tname: \"${2:霜灵}\",",
+      "\thealth: ${3:20},",
+      "\tsize: { width: ${4:0.6}, height: ${5:1} },",
+      "});$0"
+    ]
+  }
+}

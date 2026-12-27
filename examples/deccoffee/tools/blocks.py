@@ -45,8 +45,8 @@ def register(name,title,parts,collide=True,light=0,show=False,solid_top=None):
         box={'from':[floor(v) for v in best[:3]],'to':[ceil(round(v+w,5)) for v,w in zip(best[:3],best[3:6])]}
     if solid_top is not None:
         box={'from':[0,0,0],'to':[16,solid_top,16]}
-    meta=dict(id=name,displayName=title,texture='textures/block/sheet_'+str(page),model=dict(geometry='models/block/'+name+'.geo.json'),creative='building' if show else False,dropsSelf=False,collision=box,light=light)
-    defs.append('defineBlock('+json.dumps(meta,ensure_ascii=False,separators=(',',':'))+');')
+    meta=dict(name=title,texture='textures/block/sheet_'+str(page),model=dict(geometry='models/block/'+name+'.geo.json'),creative='building' if show else False,dropsSelf=False,collision=box,light=light)
+    defs.append('block('+json.dumps(name)+','+json.dumps(meta,ensure_ascii=False,separators=(',',':'))+');')
     info[name]=[title,box,light,page]
 def split(lo,hi,mat,g,label,web_board=False):
     precision=128 if label=='Letter' else 32
@@ -172,7 +172,7 @@ site=terrace(world,register,put)
 save('rimeweave.json',json.loads((project/'rimeweave.json').read_text()))
 save('tsconfig.json',{'extends':'../../tsconfig.json','include':['src']})
 save('src/main.mts','import "./models.mts";\n'+(project/'src/main.mts').read_text(encoding='utf8'))
-save('src/models.mts','import { defineBlock } from "@dec-development/rimeweave/block";\n'+'\n'.join(defs)+'\n')
+save('src/models.mts','import { block } from "@dec-development/rimeweave/block";\n'+'\n'.join(defs)+'\n')
 blocks=[dict(x=x,y=y,z=z,id=v,group='cafe' if (x,y,z) in cells or (x,y,z) in site else 'land' if y==-1 else 'forest_west' if x<0 else 'forest_east') for (x,y,z),v in sorted(world.items())]
 # Align the walking lane with both the counter aisle and the open door.
 save('assets/wiki/world.json',dict(version=1,placement=True,spawn=dict(x=4.9,y=-.0625,z=.875),camera=dict(x=17,y=5.7,z=2.9),blocks=blocks))

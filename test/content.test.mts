@@ -92,6 +92,7 @@ test("Bedrock pack registers custom components, dispatches typed code and cancel
       sendMessage: (text: string) => messages.push(text),
     },
     system: {
+      currentTick: 1,
       runInterval(fn: () => void) {
         timers.push(fn);
         return timers.length;
@@ -134,6 +135,9 @@ test("Bedrock pack registers custom components, dispatches typed code and cancel
     assert.ok(blockCallbacks && itemCallbacks);
     blockCallbacks.onPlace({ block: placed, previousBlock: { type: { id: "minecraft:air" } } });
     blockCallbacks.onPlayerInteract({ block: placed, player });
+    itemCallbacks.onUse({ source: player, itemStack: wand });
+    // A second click in a later tick fires both signals. Only the block hook should run for it.
+    mock.system.currentTick++;
     itemCallbacks.onUse({ source: player, itemStack: wand });
     itemCallbacks.onUseOn({
       source: player,

@@ -1,15 +1,14 @@
 # 物品行为与模型
 
-通过 `defineItem` 可以把物品属性和事件绑定放在同一个 TS 声明中。构建器将数据属性注册为各游戏的原生物品组件，回调由运行时执行。
+通过 `item` 可以把物品属性和事件绑定放在同一个 TS 声明中。构建器将数据属性注册为各游戏的原生物品组件，回调由运行时执行。
 
 ## 食物与使用
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { world } from "@dec-development/rimeweave/runtime";
 
-export const stew = defineItem({
-  id: "frost_stew",
+export const stew = item("frost_stew", {
   texture: "textures/item/stew",
   maxStackSize: 1,
   food: {
@@ -33,8 +32,7 @@ export const stew = defineItem({
 ## 装备
 
 ```ts
-export const helmet = defineItem({
-  id: "frost_helmet",
+export const helmet = item("frost_helmet", {
   texture: "textures/item/helmet",
   durability: 220,
   equipment: {

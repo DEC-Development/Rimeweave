@@ -2,7 +2,27 @@ import { bindActions } from "../sdk/entity-action-runtime.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { action, createGameAccess } from "../sdk/game-runtime.mts";
-import { defineBlock } from "../sdk/block.mts";
+import { block, defineBlock } from "../sdk/block.mts";
+
+test("state updates preserve other fields and reject invalid values and removed blocks", () => {
+  const f = fixture();
+  let setPower!: (value: number) => void;
+  const lamp = block("lamp", {
+    base: { texture: "textures/block/lamp" },
+    state: { power: [0, 1, 2] },
+    onInteract(self) {
+      self.state.power++;
+      setPower = value => { self.state.power = value; };
+    },
+  });
+  const { events } = f.access.scripts.block(lamp);
+  events.onInteract(f);
+  events.onInteract(f);
+  assert.deepEqual(f.current.states, { facing: "north", rw_view: "v0", power: 2 });
+  assert.throws(() => setPower(3), /Invalid state/);
+  f.remove();
+  assert.throws(() => setPower(0), /Block removed/);
+});
 import { defineItem } from "../sdk/item.mts";
 import { defineEntity } from "../sdk/entity.mts";
 import { scriptHooks } from "../sdk/script.mts";

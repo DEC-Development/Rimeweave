@@ -1,13 +1,12 @@
 # 配方与工作台
 
-使用 `@dec-development/rimeweave/recipe` 的 `defineRecipe` 注册配方。物品参数接受本项目的定义 ID、带命名空间的物品 ID，或者 `{ tag: "minecraft:planks" }` 这种原生物品标签。
+使用 `@dec-development/rimeweave/recipe` 的 `defineRecipe` 注册配方。材料和产物可直接引用本项目的物品或方块定义，也可以填写物品 ID。材料还可以使用 `{ tag: "minecraft:planks" }` 这样的原生物品标签。用 `station` 指定工作台时，直接传入 `block` 返回的方块定义。
 
 ```ts
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 
-const workshop = defineBlock({
-  id: "frost_workshop",
+const workshop = block("frost_workshop", {
   texture: "textures/block/workshop",
   craftingTable: { title: "Frost Workshop" },
 });
@@ -15,7 +14,7 @@ const workshop = defineBlock({
 const recipe = defineRecipe({
   id: "frost_crystal",
   kind: "shaped",
-  station: workshop.id,
+  station: workshop,
   pattern: [" I ", "IGI", " I "],
   key: { I: "minecraft:ice", G: "minecraft:amethyst_shard" },
   result: { item: "minecraft:packed_ice", count: 4 },

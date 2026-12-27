@@ -1,8 +1,7 @@
-import { defineEntity, ai } from "@dec-development/rimeweave/entity";
+import { entity, ai } from "@dec-development/rimeweave/entity";
 import { world } from "@dec-development/rimeweave/runtime";
 
-export const frostling = defineEntity({
-  id: "frostling",
+export const frostling = entity("frostling", {
   health: 20,
   size: { width: 0.8, height: 0.9 },
   movement: 0.2,

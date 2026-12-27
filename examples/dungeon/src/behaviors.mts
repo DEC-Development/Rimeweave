@@ -1,15 +1,14 @@
-import { defineEntity, ai } from "@dec-development/rimeweave/entity";
+import { entity, ai } from "@dec-development/rimeweave/entity";
 
-const appearance = {
-  appearance: { model: "pig" as const },
-  client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
-};
-
-export const sentinel = defineEntity({
-  ...appearance,
-  id: "sentinel",
-  health: 32,
+export const frostlingAppearance = {
   size: { width: 0.8, height: 0.9 },
+  appearance: { model: "pig" },
+  client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
+} as const;
+
+export const sentinel = entity("sentinel", {
+  base: frostlingAppearance,
+  health: 32,
   movement: 0.25,
   followRange: 20,
   attackDamage: 5,
@@ -34,11 +33,9 @@ export const sentinel = defineEntity({
   ],
 });
 
-export const herdwisp = defineEntity({
-  ...appearance,
-  id: "herdwisp",
+export const herdwisp = entity("herdwisp", {
+  base: frostlingAppearance,
   health: 16,
-  size: { width: 0.8, height: 0.9 },
   movement: 0.22,
   breeding: { foods: ["minecraft:carrot", "minecraft:beetroot"] },
   behaviors: [
@@ -54,11 +51,9 @@ export const herdwisp = defineEntity({
   ],
 });
 
-export const nightwatch = defineEntity({
-  ...appearance,
-  id: "nightwatch",
+export const nightwatch = entity("nightwatch", {
+  base: frostlingAppearance,
   health: 24,
-  size: { width: 0.8, height: 0.9 },
   movement: 0.24,
   followRange: 18,
   attackDamage: 4,

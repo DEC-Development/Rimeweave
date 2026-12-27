@@ -78,3 +78,51 @@ world.sendMessage(frost.id);particles.spawn(snow,{dimension:"overworld",x:0,y:80
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+
+test("objects inherit defaults and compile state views without executing game hooks", async () => {
+  const root = process.cwd();
+  const c: Config = { root, entry: join(root, "src/main.mts"), id: "demo", name: "Demo", version: "1.0.0", mode: "runtime", targets: ["bedrock"] };
+  const source = `
+    import { item } from "@dec-development/rimeweave/item";
+    import { block as makeBlock } from "@dec-development/rimeweave/block";
+    import * as mobs from "@dec-development/rimeweave/entity";
+    import { itemRef } from "@dec-development/rimeweave/resource";
+    const base = {name: "Ore", texture: "textures/ore"};
+    const seed = itemRef("seed");
+    item(seed, { base, name: "Seed" });
+    mobs.entity("bird", { base: { health: 10, size: {width:1, height:1} }, health: 12 });
+    const sizes = [[2,3], [4,6], [6,8]];
+    function center(w,h) { return {from:[8-w/2,0,8-w/2],to:[8+w/2,h,8+w/2]}; }
+    makeBlock("crop", {
+      name: "Crop", state: {age: [0,1,2]},
+      render(self) {
+        const age = self.state.age;
+        const [w,h] = sizes[age];
+        return {texture: \`textures/stage_\${age}\`, light: age * 4,
+          selection: center(w,h),
+          drop: age === 2 ? "block" : "none"};
+      },
+      tickRanges: [{when: self => self.state.age === 1, range:[2,5]}],
+      variants: [{when: self => self.state.age > 0 && self.state.age < 2, light: 7}],
+      onRandomTick() { ["seed"].map(name => itemRef(name)); throw Error("must not run");}
+    });`;
+  const { items, blocks, entities } = await discoverDeclarations(c, source);
+  const dataBlock = await discoverDeclarations(c, source + `
+    makeBlock("mixed", {texture:"textures/mixed", state:{power:[false,true]}, data:{on:false},
+      render(self) { return self.data.on ? {light: 9} : {light: 0}; }
+    });`);
+  assert.ok(dataBlock.blocks[1].states?.rw_view);
+  assert.equal(items[0].id, "seed");
+  assert.equal(items[0].texture, "textures/ore");
+  assert.equal(items[0].displayName, "Seed");
+  assert.equal(entities[0].health, 12);
+  assert.deepEqual(blocks[0].states, { age: [0, 1, 2] });
+  assert.equal(blocks[0].texture, "textures/stage_0");
+  assert.deepEqual(blocks[0].tickRanges, [{ when: {age: 1}, range: [2,5] }]);
+  assert.deepEqual(blocks[0].variants?.map(v => [v.when.age, v.light, v.drop]), [
+    [0, 0, "none"], [1, 4, "none"], [2, 8, "block"], [1, 7, undefined],
+  ]);
+  assert.deepEqual(blocks[0].variants?.[2].selection?.to, [11, 8, 11]);
+  await assert.rejects(discoverDeclarations(c, source.replace("age * 4", "Math.random()")), /static data/);
+});

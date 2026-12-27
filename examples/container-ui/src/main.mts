@@ -1,11 +1,10 @@
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import { world } from "@dec-development/rimeweave/runtime";
 import { storageScreen } from "./screen.mts";
 import "./brewing.mts";
 
-export const storage = defineBlock({
-  id: "expedition_cache",
-  displayName: "Expedition Cache",
+export const storage = block("expedition_cache", {
+  name: "Expedition Cache",
   texture: "textures/block/cache",
   container: { rows: 3, title: "Expedition Cache", screen: storageScreen },
   onContainerChange(self, { slot, previous, current, player }) {

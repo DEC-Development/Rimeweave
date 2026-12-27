@@ -1,8 +1,7 @@
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 
-export const pickaxe = defineItem({
-  id: "frost_pickaxe",
-  displayName: "Frost Pickaxe",
+export const pickaxe = item("frost_pickaxe", {
+  name: "Frost Pickaxe",
   texture: "textures/item/pickaxe",
   tool: { kind: "pickaxe", tier: "iron", miningSpeed: 9, enchantability: 18 },
   weapon: { attackDamage: 5 },
@@ -10,28 +9,24 @@ export const pickaxe = defineItem({
   repair: { items: ["minecraft:iron_ingot"] },
 });
 
-export const sword = defineItem({
-  id: "frost_sword",
-  displayName: "Frost Sword",
+export const sword = item("frost_sword", {
+  name: "Frost Sword",
   texture: "textures/item/sword",
   tool: { kind: "sword", tier: "diamond" },
   weapon: { attackDamage: 9 },
   durability: 800,
   repair: { items: ["minecraft:diamond"] },
 });
-export const axe = defineItem({
-  id: "frost_axe",
+export const axe = item("frost_axe", {
   texture: "textures/item/axe",
   tool: { kind: "axe", tier: "iron" },
   weapon: { attackDamage: 8 },
 });
-export const shovel = defineItem({
-  id: "frost_shovel",
+export const shovel = item("frost_shovel", {
   texture: "textures/item/shovel",
   tool: { kind: "shovel", tier: "stone", miningSpeed: 6 },
 });
-export const hoe = defineItem({
-  id: "frost_hoe",
+export const hoe = item("frost_hoe", {
   texture: "textures/item/hoe",
   tool: { kind: "hoe", tier: "iron" },
 });

@@ -1,5 +1,5 @@
 import { At, Stack, Rect, Text, type Color } from "@dec-development/rimeweave/ui";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 import { guide, mark, forget, disconnected } from "./gate-preview.mts";
 import { framed, placed, ratio, settings, options, factors, type Gate } from "./gate-tools.mts";
@@ -14,9 +14,8 @@ import {
   type Vector3,
 } from "@dec-development/rimeweave/runtime";
 
-export const key = defineItem({
-  id: "fold_key",
-  displayName: "折界器",
+export const key = item("fold_key", {
+  name: "折界器",
   texture: "textures/item/fold_key",
   creative: "tools",
   maxStackSize: 1,

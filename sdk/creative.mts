@@ -67,15 +67,13 @@ export type CreativePlacement =
   | { readonly kind: "rank"; readonly destination: CreativeDestination; readonly order: number }
   | { readonly kind: "before" | "after"; readonly anchor: string };
 
+type CreativeMember = import("./object.mts").GameObject<"item" | "block"> | { readonly id: string; readonly texture: string };
 type Member = string | { readonly id: string };
 export const creative = {
   /** Place registered items and blocks together in the order given, from a separate catalog module. */
   arrange(
     destination: CreativeDestination,
-    ...members: readonly [
-      { readonly id: string; readonly texture: string },
-      ...{ readonly id: string; readonly texture: string }[],
-    ]
+    ...members: readonly [CreativeMember, ...CreativeMember[]]
   ) {
     return { destination, ids: members.map((member) => member.id) };
   },

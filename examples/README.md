@@ -45,7 +45,7 @@ Java 示例的 JAR 放入对应加载器的 `mods/`，使用 JNI 的包需要与
 | --- | --- |
 | [rules](rules/README.md) | [首次进入、标签和定时规则](rules/src/main.mts) |
 | [workshop-data](workshop-data/README.md) | [配方与容器](workshop-data/src/main.mts) · [工具](workshop-data/src/tools.mts) · [远程武器](workshop-data/src/ranged-weapons.mts) · [状态效果](workshop-data/src/status.mts) |
-| [dungeon](dungeon/README.md) | [遗物、战利品和召唤](dungeon/src/main.mts) · [条件行为、繁殖和昼夜决策](dungeon/src/behaviors.mts) |
+| [dungeon](dungeon/README.md) | [遗物、战利品和召唤](dungeon/src/main.mts) · [实体模板、条件行为、繁殖和昼夜决策](dungeon/src/behaviors.mts) |
 | [winter-crossbows](winter-crossbows/README.md) | [多种弹药、拉弦帧与飞行增伤](winter-crossbows/src/main.mts) |
 | [ui-data](ui-data/README.md) | [Forge、国际基岩、LeviLamina 与网易共用 HUD 和容器布局](ui-data/src/main.mts) |
 

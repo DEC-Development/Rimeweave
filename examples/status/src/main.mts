@@ -1,7 +1,7 @@
 import { defineAttribute, nativeAttributes } from "@dec-development/rimeweave/attributes";
 import { defineEffect } from "@dec-development/rimeweave/effects";
 import { defineEnchantment } from "@dec-development/rimeweave/enchantments";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { attributes, effects, enchantments, world } from "@dec-development/rimeweave/runtime";
 
 export const focus = defineAttribute({ id: "focus", defaultValue: 10, min: 0, max: 100 });
@@ -46,9 +46,8 @@ export const frostEdge = defineEnchantment({
   },
 });
 
-defineItem({
-  id: "frost_rune",
-  displayName: "Frost Rune",
+item("frost_rune", {
+  name: "Frost Rune",
   texture: "textures/item/wand",
   onUse(self, entity) {
     effects.apply(entity, winterHaste);
@@ -56,9 +55,8 @@ defineItem({
   },
 });
 
-defineItem({
-  id: "frost_blade",
-  displayName: "Frost Blade",
+item("frost_blade", {
+  name: "Frost Blade",
   texture: "textures/item/wand",
   tool: { kind: "sword", tier: "iron" },
   weapon: { attackDamage: 6 },

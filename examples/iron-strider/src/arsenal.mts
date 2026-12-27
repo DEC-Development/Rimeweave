@@ -1,12 +1,11 @@
-import { defineItem } from "@dec-development/rimeweave/item";
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { item } from "@dec-development/rimeweave/item";
+import { block } from "@dec-development/rimeweave/block";
 import { defineParticle } from "@dec-development/rimeweave/particles";
 import { fights, Grip } from "./duel.mts";
 
 export const grips = new Map<string, Grip>();
-export const breaker = defineItem({
-  id: "breaker",
-  displayName: "沉星 · 蓄力锤",
+export const breaker = item("breaker", {
+  name: "沉星 · 蓄力锤",
   texture: "textures/item/breaker",
   maxStackSize: 1,
   weapon: { attackDamage: 7 },
@@ -14,9 +13,8 @@ export const breaker = defineItem({
     fights.get(target.id)?.clash(player, "breaker", grips.get(player.id));
   },
 });
-export const sabre = defineItem({
-  id: "sabre",
-  displayName: "流光 · 反刃",
+export const sabre = item("sabre", {
+  name: "流光 · 反刃",
   texture: "textures/item/sabre",
   maxStackSize: 1,
   weapon: { attackDamage: 8 },
@@ -24,9 +22,8 @@ export const sabre = defineItem({
     fights.get(target.id)?.clash(player, "sabre");
   },
 });
-export const fault = defineBlock({
-  id: "fault",
-  displayName: "断层 · 演武台",
+export const fault = block("fault", {
+  name: "断层 · 演武台",
   texture: "textures/block/fault",
   destroyTime: 1,
   light: 4,

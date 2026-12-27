@@ -1,6 +1,6 @@
 import type { BlockPlan } from "../../../sdk/content-plan.mts";
 import type { BlockStateValue, BlockBox } from "../../../sdk/block.mts";
-export function validateBlockStates(block: BlockPlan) {
+function checkedStates(block: Pick<BlockPlan, "id" | "states">) {
   const states = Object.entries(block.states ?? {});
   let combinations = 1;
   for (const [key, values] of states) {
@@ -24,6 +24,10 @@ export function validateBlockStates(block: BlockPlan) {
     combinations *= values.length;
   }
   if (combinations > 256) throw Error("Block state combinations exceed 256: " + block.id);
+  return states;
+}
+export function validateBlockStates(block: BlockPlan) {
+  checkedStates(block);
   for (const variant of block.variants ?? []) {
     if (!Object.keys(variant.when).length)
       throw Error("Variant must select a block state: " + block.id);
@@ -56,13 +60,16 @@ function validBox(box: BlockBox) {
     box.from.every((v, i) => Number.isFinite(v) && v >= 0 && box.to[i] <= 16 && box.to[i] > v)
   );
 }
-export function blockCombinations(block: BlockPlan) {
+export function stateCombinations(block: Pick<BlockPlan, "id" | "states">) {
   let combinations: Record<string, BlockStateValue>[] = [{}];
-  for (const [key, values] of Object.entries(block.states ?? {}))
+  for (const [key, values] of checkedStates(block))
     combinations = combinations.flatMap((state) =>
       values.map((value) => ({ ...state, [key]: value })),
     );
-  return combinations.map((state) => {
+  return combinations;
+}
+export function blockCombinations(block: BlockPlan) {
+  return stateCombinations(block).map((state) => {
     const properties = {
       texture: block.texture,
       materials: { ...(block.materials === "variants" ? {} : block.materials) },

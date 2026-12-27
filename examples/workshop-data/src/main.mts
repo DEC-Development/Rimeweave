@@ -1,23 +1,21 @@
 import { pickaxe as frostPickaxe } from "./tools.mts";
 import "./ranged-weapons.mts";
 import "./status.mts";
-import { defineEntity } from "@dec-development/rimeweave/entity";
-import { defineBlock } from "@dec-development/rimeweave/block";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { entity } from "@dec-development/rimeweave/entity";
+import { block } from "@dec-development/rimeweave/block";
+import { item } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 import { defineMod } from "@dec-development/rimeweave";
 
-export const frostStorage = defineBlock({
-  id: "frost_storage",
+export const frostStorage = block("frost_storage", {
   texture: "textures/block/frost",
   container: { rows: 3, title: "Frost Storage" },
 });
-export const frostTable = defineBlock({
-  id: "frost_table",
+export const frostTable = block("frost_table", {
   texture: "textures/block/crystal",
   craftingTable: { title: "Frost Workshop" },
 });
-export const frostShard = defineItem({ id: "frost_shard", texture: "textures/item/shard" });
+export const frostShard = item("frost_shard", { texture: "textures/item/shard" });
 export const frostStorageRecipe = defineRecipe({
   id: "storage",
   kind: "shaped",
@@ -67,8 +65,7 @@ export const smith = defineRecipe({
   addition: "minecraft:netherite_ingot",
   result: { item: frostPickaxe.id },
 });
-export const frostDummy = defineEntity({
-  id: "frost_dummy",
+export const frostDummy = entity("frost_dummy", {
   health: 40,
   size: { width: 0.8, height: 0.9 },
   damageResistance: { fire: 1, projectile: 0.5 },

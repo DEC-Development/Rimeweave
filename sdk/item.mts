@@ -1,3 +1,4 @@
+import { objectDefinition, type GameObject, type ObjectId, type ObjectOptions, type RequiredOption } from "./object.mts";
 import type { Resource, ItemRef, BlockRef, EntityRef, ProjectileRef } from "./resource.mts";
 import type { BlockSnapshot, PlayerSnapshot, EventListener, CancelableEvent } from "./events.mts";
 import type { EffectDefinition } from "./effects.mts";
@@ -312,8 +313,7 @@ export type ItemScript<D extends ScriptData> = {
   ) => ScriptResult;
 };
 export type ItemDefinition<D extends ScriptData = {}> = ItemProperties & ItemScript<D>;
-export function defineItem<const Id extends string, D extends ScriptData = {}>(
-  definition: Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair" | "tool"> & {
+type ItemInput<Id extends string, D extends ScriptData> = Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair" | "tool"> & {
     readonly id: Id;
     readonly repair?: ItemRepairDefinition<ItemId | ItemRef>;
     readonly blockPlacer?: BlockRef | ItemId;
@@ -327,7 +327,18 @@ export function defineItem<const Id extends string, D extends ScriptData = {}>(
         | readonly (readonly [BlockRef | ItemId, number])[];
     };
     readonly projectile?: ProjectileRef;
-  },
+  };
+
+export function item<const Id extends string, D extends ScriptData = {}>(
+  id: ObjectId<"item", Id>,
+  options: ObjectOptions<Omit<ItemInput<Id, D>, "texture"> & { readonly texture?: ItemProperties["texture"] }> &
+    RequiredOption<ItemProperties, "texture">,
+) {
+  return objectDefinition("item", id, options) as unknown as ItemInput<Id, D> & GameObject<"item", Id>;
+}
+
+export function defineItem<const Id extends string, D extends ScriptData = {}>(
+  definition: ItemInput<Id, D>,
 ) {
   return definition as typeof definition & Resource<"item">;
 }

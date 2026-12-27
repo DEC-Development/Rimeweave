@@ -1,4 +1,4 @@
-import { ai, defineEntity } from "@dec-development/rimeweave/entity";
+import { ai, entity } from "@dec-development/rimeweave/entity";
 import { frostCast, model, visibleThreats } from "./frost.mts";
 import { frostAura, frostPulse } from "./particles.mts";
 
@@ -9,8 +9,7 @@ const patrol = [
   ai.randomLook(5),
 ];
 
-export const sentinel = defineEntity({
-  id: "sentinel",
+export const sentinel = entity("sentinel", {
   health: 40,
   size: { width: 1, height: 1.8 },
   movement: 0.22,
@@ -35,8 +34,7 @@ export const sentinel = defineEntity({
 
 const guardianHealth = 200;
 
-export const frostGuardian = defineEntity({
-  id: "frost_guardian",
+export const frostGuardian = entity("frost_guardian", {
   health: guardianHealth,
   size: { width: 1, height: 1.8 },
   movement: 0.22,

@@ -1,4 +1,5 @@
 import type { BlockPlan } from "../../sdk/content-plan.mts";
+import { fileURLToPath } from "node:url";
 import { nativeAttributes } from "../../sdk/attributes.mts";
 import type { Plugin } from "esbuild";
 
@@ -17,11 +18,16 @@ ${path === "attributes" ? "export const nativeAttributes=" + JSON.stringify(nati
   }
   if (path === "combat")
     return 'import {combat} from "@dec-development/rimeweave/runtime";export function defineDamageType(definition){combat.register(definition);return definition;}';
+  const shared = JSON.stringify(fileURLToPath(new URL("../../sdk/object.mts", import.meta.url)));
   if (path === "block")
     return `import {__content,__scripts} from "@dec-development/rimeweave/runtime";
+import {objectDefinition} from ${shared};
+export function block(id, options){return defineBlock(objectDefinition("block",id,options));}
 const views=${views};
 export function defineBlock(definition){__content.block(__scripts.block(definition,views[definition.id]));return definition;}`;
   return `import {__content, __scripts, world, effects} from "@dec-development/rimeweave/runtime";
+import {objectDefinition} from ${shared};
+export function item(id, options){return defineItem(objectDefinition("item",id,options));}
 export function defineItem(input){
   const definition=__scripts.item(input);
   if(!definition.food?.effects?.length){__content.item(definition);return input;}

@@ -20,6 +20,8 @@ export function entityEntry(c: Config, nativeEntityIds?: string[], rigs?: import
             contents: `export {ai} from ${path(fileURLToPath(new URL("../../../sdk/entity-ai.mts",import.meta.url)))};
 export {surface} from ${path(fileURLToPath(new URL("../../../sdk/surface.mts",import.meta.url)))};
 export {motion,definePlayerAnimation} from ${path(fileURLToPath(new URL("../../../sdk/motion.mts",import.meta.url)))};
+import {objectDefinition} from ${path(fileURLToPath(new URL("../../../sdk/object.mts",import.meta.url)))};
+export function entity(id,options){return defineEntity(objectDefinition("entity",id,options));}
 import {bindEntityDefinitions} from ${path(entityRuntimePath)};
 import {lowerEntityActions} from ${path(fileURLToPath(new URL("../../../sdk/entity-actions.mts",import.meta.url)))};
 import {entities,events} from "@dec-development/rimeweave/runtime";

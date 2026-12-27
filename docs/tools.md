@@ -3,11 +3,10 @@
 工具类别、材料等级、挖掘效率、攻击伤害、耐久、修复及事件由同一个 TS 物品定义声明。
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { items, world } from "@dec-development/rimeweave/runtime";
 
-export const frostPickaxe = defineItem({
-  id: "frost_pickaxe",
+export const frostPickaxe = item("frost_pickaxe", {
   texture: "textures/item/pickaxe",
   tool: {
     kind: "pickaxe",
@@ -21,7 +20,7 @@ export const frostPickaxe = defineItem({
   beforeMine(event) {
     if (event.block.y < -32) event.cancel();
   },
-  onMineBlock(item, player, { block }) {
+  onMineBlock(self, player, { block }) {
     world.sendMessage(block.typeId);
   },
   onDurabilityChange(self, player, { previousRemaining, remaining }) {

@@ -82,10 +82,10 @@ export function designInput(c: Config) {
     // Keep the common runtime contract. Domain declarations are retrieved for relevant edits.
     const domains: [RegExp, RegExp][] = [
       [/界面|面板|按钮|屏幕|布局|表单|hud|ui|screen|menu/i, /^ui\//],
-      [/实体|生物|怪物|模型|动画|entity|mob|spawn/i, /^entity/],
+      [/实体|生物|怪物|模型|动画|entity|mob|spawn/i, /^(entity|object)/],
       [/粒子|特效|particle/i, /^particles/],
-      [/装备|物品|道具|武器|盔甲|弹射|合成|配方|item|armor|recipe|weapon/i, /^(item|recipe)/],
-      [/方块|注册|block/i, /^block/],
+      [/装备|物品|道具|武器|盔甲|弹射|合成|配方|item|armor|recipe|weapon/i, /^(item|recipe|object)/],
+      [/方块|注册|block/i, /^(block|object)/],
       [
         /战斗|属性|状态|效果|附魔|伤害|攻击|attack|effect|damage|enchant/i,
         /^(combat|attributes|effects|enchantments)/,

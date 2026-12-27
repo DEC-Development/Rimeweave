@@ -1,9 +1,9 @@
 # 容器 UI 与动画
 
-在 `defineBlock` 的 `container.screen` 上绑定界面。方块负责[库存和配方](containers.md)，界面用 `Slot` 指定可操作的位置，再用 HUD 里的 `Text`、`Rect`、`Image`、`Row`、`Column`、`Stack` 组件绘制文字、图标和进度条。
+在 `block` 的 `container.screen` 上绑定界面。方块负责[库存和配方](containers.md)，界面用 `Slot` 指定可操作的位置，再用 HUD 里的 `Text`、`Rect`、`Image`、`Row`、`Column`、`Stack` 组件绘制文字、图标和进度条。
 
 ```ts
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import {
   defineContainerScreen, SlotGrid, Column, Text,
   Animate, FadeIn, SlideIn, EaseOut,
@@ -17,8 +17,7 @@ const screen = defineContainerScreen({
   animation: Animate(12, FadeIn(), SlideIn(0, -4), EaseOut()),
 });
 
-export const storage = defineBlock({
-  id: "supply_cache",
+export const storage = block("supply_cache", {
   texture: "textures/block/cache",
   container: { rows: 3, screen },
   onContainerChange(self, { slot, previous, current, player }) {
@@ -62,7 +61,7 @@ export const storage = defineBlock({
 | `−`、`+` | 每次减少或增加 1 件 |
 | `All` | 选中整叠 |
 
-例如，点选一叠 3 个玻璃瓶，按 `1`，再依次点击下方三个瓶位，就能一次装满。数量大于 1 时，数字独立显示在格子右下角。悬浮提示优先显示物品自定义名称，其次使用 SDK 声明的 `displayName`，最后使用整理后的物品 ID。
+例如，点选一叠 3 个玻璃瓶，按 `1`，再依次点击下方三个瓶位，就能一次装满。数量大于 1 时，数字独立显示在格子右下角。悬浮提示优先显示物品自定义名称，其次使用物品或方块定义中的 `name`，最后使用整理后的物品 ID。
 
 ## 在容器里读取方块数据
 
@@ -81,7 +80,7 @@ const screen = defineContainerScreen({
 });
 ```
 
-动态界面需要 `runtime` 模式。给上面的方块设置 `data: { ticks: 0 }`，在回调里修改 `self.data.ticks`。界面 `state` 中的每个字段都要在方块 `data` 中声明，默认值也要相同。`rw_screen_values` 由 SDK 保留。
+动态界面需要 `runtime` 模式。给上面的方块设置 `data: { ticks: 0 }`，在回调里修改 `self.data.ticks`。界面 `state` 的字段和默认值要与方块 `data` 中的对应字段一致。方块定义里的 `state` 则用于声明原生状态。`rw_screen_values` 由 SDK 保留。
 
 布局在编译期固定。需要按条件显示组件时使用 `When` 或 `Visible`。每帧动态数据序列化后的 JSON 最多 512 个 UTF-16 码元。只需固定装饰时使用 `decoration`，不要和 `state`、`render` 混用。
 
@@ -96,7 +95,7 @@ const screen = defineContainerScreen({
 
 若需要在窗口打开期间自动更新，可在动态界面的 `defineContainerScreen` 中显式设置 `bedrockLayout: "flow"`。当前示例的 1.26.32、1.26.50、1.26.70 构建目标支持该模式。用 `Slot` 的第四个参数为槽位提供名称，客户端会自行排版。该模式不保留自由坐标和管线装饰。
 
-模型展开贴图不适合作为平面图标。可在 `defineBlock` 设置 `inventoryIcon: "textures/item/frost_alembic"`，表单和预览器会使用这个图标，世界中的模型仍用 `texture`。
+模型展开贴图不适合作为平面图标。可在 `block` 设置 `inventoryIcon: "textures/item/frost_alembic"`，表单和预览器会使用这个图标，世界中的模型仍用 `texture`。
 
 ## 动画
 

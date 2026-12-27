@@ -4,11 +4,12 @@
 
 ## 集中排列
 
-在入口中导入目录模块。把已有的 `defineItem` 和 `defineBlock` 返回值按显示顺序传给 `creative.arrange`，不用改注册顺序。模块顶层的目录声明在编译时解析。
+在入口中导入目录模块。把 `content.mts` 中尚未指定位置的物品和方块定义按显示顺序传给 `creative.arrange`，不用改注册顺序。下例把霜晶矿排在碎片和宝珠之间。模块顶层的目录声明在编译时解析。
 
 ```ts
 import { creative } from "@dec-development/rimeweave/creative";
-import { ore, shard, orb, axe, pick } from "./content.mts";
+import { block } from "@dec-development/rimeweave/block";
+import { shard, orb, axe, pick } from "./content.mts";
 
 const winter = creative.tab("winter", "冬境远征", {
   fallback: "materials",
@@ -16,6 +17,10 @@ const winter = creative.tab("winter", "冬境远征", {
 });
 const crystals = creative.group("crystals", "霜晶", { in: winter, order: 10 });
 const tools = creative.group("tools", "远征工具", { in: winter, order: 20 });
+export const ore = block("frost_ore", {
+  name: "霜晶矿",
+  texture: "textures/block/crystal",
+});
 creative.arrange(crystals, shard, ore, orb);
 creative.arrange(tools, pick, axe);
 ```
@@ -25,17 +30,15 @@ creative.arrange(tools, pick, axe);
 ## 在定义旁指定位置
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { creative } from "@dec-development/rimeweave/creative";
 
 const gear = creative.group("gear", "探险装备", { in: "tools" });
-const pick = defineItem({
-  id: "ice_pick",
+const pick = item("ice_pick", {
   texture: "textures/item/pickaxe",
   creative: creative.at(gear, 10),
 });
-defineItem({
-  id: "ice_axe",
+item("ice_axe", {
   texture: "textures/item/axe",
   creative: creative.after(pick),
 });

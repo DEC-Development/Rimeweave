@@ -3,12 +3,11 @@
 通过 `ai` 的类型化函数直接声明行为。优先级数字越小，行为越优先。每种原生行为负责特定控制资源，控制资源不冲突时可以并行。
 
 ```ts
-import { defineEntity, ai } from "@dec-development/rimeweave/entity";
+import { entity, ai } from "@dec-development/rimeweave/entity";
 
 const retreatHealth = 10;
 
-export const guardian = defineEntity({
-  id: "guardian",
+export const guardian = entity("guardian", {
   health: 32,
   size: { width: 0.8, height: 0.9 },
   movement: 0.25,
@@ -76,9 +75,9 @@ ai.meleeAttack(2, {
 
 ## 自定义行为与骑乘
 
-用 `ai.custom(priority, { id, controls, create })` 定义可执行 TS 行为。`create(entity)` 为每个生物创建独立控制器，提供 `canStart`、`canContinue`、`onStart`、`onTick`、`onStop`。Java 由原生 GoalSelector 调度，国际基岩由 SDK 根据优先级和控制资源调度，并在自定义行为运行时禁用低优先级冲突组件。基岩会在构建期间报告无法一致协调的高优先级原生行为。
+用 `ai.custom(priority, { id, controls, create })` 定义可执行 TS 行为。`create(self)` 为每个生物创建独立控制器，提供 `canStart`、`canContinue`、`onStart`、`onTick`、`onStop`。Java 由原生 GoalSelector 调度，国际基岩由 SDK 根据优先级和控制资源调度，并在自定义行为运行时禁用低优先级冲突组件。基岩会在构建期间报告无法一致协调的高优先级原生行为。
 
-`rideable: { seat: [0, 0.95, 0], control: true }` 声明可骑乘生物及其座位。运行时通过 `entity.ride(vehicle)`、`entity.dismount()`、`entity.vehicle` 和 `entity.passengers` 操作乘骑关系。完整代码参见 [自定义目标与骑乘](../examples/custom-entity/src/goals.mts)。网易支持原生骑乘声明，TS 自定义 Goal 需要进一步接入网易运行时。
+`rideable: { seat: [0, 0.95, 0], control: true }` 声明可骑乘生物及其座位。运行时通过 `self.ride(vehicle)`、`self.dismount()`、`self.vehicle` 和 `self.passengers` 操作乘骑关系。完整代码参见 [自定义目标与骑乘](../examples/custom-entity/src/goals.mts)。网易支持原生骑乘声明，TS 自定义 Goal 需要进一步接入网易运行时。
 
 ## 示例
 

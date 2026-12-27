@@ -1,5 +1,5 @@
 import "./dragon.mts";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import {
   particles,
   vec,
@@ -13,10 +13,9 @@ import { connect, halo } from "./starlight.mts";
 const compassRange = 32;
 particles.setLimits({ maxParticles: 1600, maxEmittersPerTick: 96 });
 
-export const compass = defineItem({
-  id: "compass",
+export const compass = item("compass", {
   wiki: { intent: "召唤夜航鲸，并通过模型上的部位引导它启航。", notes: "瞄准鲸鳍或星核，距离不超过 32 格。" },
-  displayName: "星潮罗盘",
+  name: "星潮罗盘",
   texture: "textures/item/compass",
   maxStackSize: 1,
   cooldown: 6,

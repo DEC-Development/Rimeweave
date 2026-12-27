@@ -1,6 +1,6 @@
 import { Reveal } from "../../shared/reveal.mts";
-import { defineBlock, type ScriptBlock } from "@dec-development/rimeweave/block";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { block, type ScriptBlock } from "@dec-development/rimeweave/block";
+import { item } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 import { component, At, defineContainerScreen, Image, Progress, Rect, Slot, Stack, Text, When } from "@dec-development/rimeweave/ui";
 
@@ -39,9 +39,8 @@ const brewingScreen = defineContainerScreen({
   },
 });
 
-export const frostDraught = defineItem({
-  id: "frost_draught",
-  displayName: "Frost Draught",
+export const frostDraught = item("frost_draught", {
+  name: "Frost Draught",
   texture: "textures/item/frost_draught",
   maxStackSize: 1,
   food: { nutrition: 0, alwaysEdible: true, convertsTo: "minecraft:glass_bottle" },
@@ -77,9 +76,8 @@ function updateBatch(self: ScriptBlock<{ batch: string; ticks: number }>) {
   return bottles;
 }
 
-export const frostAlembic = defineBlock({
-  id: "frost_alembic",
-  displayName: "Frost Alembic",
+export const frostAlembic = block("frost_alembic", {
+  name: "Frost Alembic",
   texture: "textures/block/frost_alembic",
   inventoryIcon: "textures/item/frost_alembic",
   model: { geometry: "models/block/frost_alembic.geo.json" },

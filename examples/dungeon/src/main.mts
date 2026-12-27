@@ -1,8 +1,8 @@
-import "./behaviors.mts";
+import { frostlingAppearance } from "./behaviors.mts";
 import { defineMod } from "@dec-development/rimeweave";
 import { defineLootTable } from "@dec-development/rimeweave/loot";
-import { defineBlock } from "@dec-development/rimeweave/block";
-import { ai, defineEntity } from "@dec-development/rimeweave/entity";
+import { block } from "@dec-development/rimeweave/block";
+import { ai, entity } from "@dec-development/rimeweave/entity";
 
 const gems = defineLootTable({
   id: "gems",
@@ -33,9 +33,8 @@ const guardianDrops = defineLootTable({
     { killedByPlayer: true, chance: 0.5, entries: [{ table: gems }] },
   ],
 });
-export const relic = defineBlock({
-  id: "relic",
-  displayName: "Frozen Relic",
+export const relic = block("relic", {
+  name: "Frozen Relic",
   texture: "textures/block/frost",
   model: { geometry: "models/block/relic.geo.json" },
   collision: { from: [2, 0, 2], to: [14, 12, 14] },
@@ -43,13 +42,9 @@ export const relic = defineBlock({
   loot: relicDrops,
   light: 9,
 });
-const appearance = {
-  appearance: { model: "pig" as const },
-  client: { texture: "textures/entity/frostling", geometry: "geometry.frostling" },
-};
-export const wraith = defineEntity({
-  ...appearance,
-  id: "wraith",
+
+export const wraith = entity("wraith", {
+  base: frostlingAppearance,
   health: 20,
   size: { width: 0.7, height: 1.5 },
   movement: 0.24,
@@ -63,9 +58,8 @@ export const wraith = defineEntity({
     ai.randomLook(6),
   ],
 });
-export const guardian = defineEntity({
-  ...appearance,
-  id: "guardian",
+export const guardian = entity("guardian", {
+  base: frostlingAppearance,
   health: 60,
   size: { width: 0.9, height: 1.4 },
   movement: 0.3,
@@ -87,9 +81,8 @@ export const guardian = defineEntity({
     ai.wander(5),
   ],
 });
-export const summoner = defineEntity({
-  ...appearance,
-  id: "summoner",
+export const summoner = entity("summoner", {
+  base: frostlingAppearance,
   health: 35,
   size: { width: 0.8, height: 1.4 },
   movement: 0.2,

@@ -1,4 +1,4 @@
-import { defineEntity, motion, surface } from "@dec-development/rimeweave/entity";
+import { entity, motion, surface } from "@dec-development/rimeweave/entity";
 import { vec, type Entity } from "@dec-development/rimeweave/runtime";
 import { connect, halo, light, trail } from "./starlight.mts";
 
@@ -25,8 +25,7 @@ export function markFin(whale: Entity, state: Fin | "both") {
   whale.data.set("lit", finStates.indexOf(state));
 }
 
-export const whale = defineEntity({
-  id: "whale",
+export const whale = entity("whale", {
   wiki: {
     title: "夜航鲸",
     intent: "一座会游向星空的灯塔。玩家用罗盘点亮双鳍，在鲸背上找到通往夜空的航线。",

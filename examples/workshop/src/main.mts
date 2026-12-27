@@ -1,12 +1,11 @@
-import { defineEntity } from "@dec-development/rimeweave/entity";
-import { defineBlock } from "@dec-development/rimeweave/block";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { entity } from "@dec-development/rimeweave/entity";
+import { block } from "@dec-development/rimeweave/block";
+import { item } from "@dec-development/rimeweave/item";
 import { defineRecipe } from "@dec-development/rimeweave/recipe";
 import { defineDamageType } from "@dec-development/rimeweave/combat";
 import { combat, world, events } from "@dec-development/rimeweave/runtime";
 
-export const frostStorage = defineBlock({
-  id: "frost_storage",
+export const frostStorage = block("frost_storage", {
   texture: "textures/block/frost",
   container: { rows: 3, title: "Frost Storage" },
   onInteract(block, owner) {
@@ -14,14 +13,12 @@ export const frostStorage = defineBlock({
     if (inventory) owner.data.set("storageSlots", inventory.size);
   },
 });
-export const frostTable = defineBlock({
-  id: "frost_table",
+export const frostTable = block("frost_table", {
   texture: "textures/block/crystal",
   craftingTable: { title: "Frost Workshop" },
 });
-export const frostShard = defineItem({ id: "frost_shard", texture: "textures/item/shard" });
-export const frostPickaxe = defineItem({
-  id: "frost_pickaxe",
+export const frostShard = item("frost_shard", { texture: "textures/item/shard" });
+export const frostPickaxe = item("frost_pickaxe", {
   texture: "textures/item/shard",
   tool: { kind: "pickaxe", tier: "diamond" },
 });
@@ -74,8 +71,7 @@ export const smith = defineRecipe({
   addition: "minecraft:netherite_ingot",
   result: { item: frostPickaxe.id },
 });
-export const frostDummy = defineEntity({
-  id: "frost_dummy",
+export const frostDummy = entity("frost_dummy", {
   health: 40,
   size: { width: 0.8, height: 0.9 },
   damageResistance: { fire: 1, projectile: 0.5 },
@@ -94,8 +90,7 @@ combat.afterDamage.subscribe((event) => {
       `Frost damage ${event.healthLost ?? event.amount}${event.critical ? " (critical)" : ""}`,
     );
 });
-export const frostWand = defineItem({
-  id: "frost_wand",
+export const frostWand = item("frost_wand", {
   texture: "textures/item/wand",
   maxStackSize: 1,
   cooldown: 20,

@@ -1,6 +1,6 @@
 import { defineEffect } from "@dec-development/rimeweave/effects";
 import { defineEnchantment } from "@dec-development/rimeweave/enchantments";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 
 export const frostHaste = defineEffect({
   id: "frost_haste",
@@ -22,9 +22,8 @@ export const frostStride = defineEnchantment({
   modifiers: [{ attribute: "movementSpeed", operation: "multiplyBase", amount: 0.08 }],
 });
 
-defineItem({
-  id: "frost_berry",
-  displayName: "Frost Berry",
+item("frost_berry", {
+  name: "Frost Berry",
   texture: "textures/item/shard",
   food: { nutrition: 2, alwaysEdible: true, effects: [{ effect: frostHaste }] },
 });

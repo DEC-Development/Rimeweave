@@ -27,8 +27,9 @@ const result = combat.deal(target, {
 自定义生物也可直接定义原生抗性。
 
 ```ts
-const frostDummy = defineEntity({
-  id: "frost_dummy",
+import { entity } from "@dec-development/rimeweave/entity";
+
+const frostDummy = entity("frost_dummy", {
   health: 40,
   size: { width: 0.8, height: 0.9 },
   damageResistance: { fire: 1, projectile: 0.5 },

@@ -32,4 +32,6 @@ node lib/cli.mts build bedrock -p examples/dungeon
 
 ## 从哪里改
 
+想给六种生物一起换贴图，修改 [behaviors.mts](src/behaviors.mts) 中的 `frostlingAppearance.client.texture`。六个 `entity(id, options)` 定义通过 `base: frostlingAppearance` 共用模型、贴图和默认体型，各自设置生命值和行为。体型不同的生物直接覆盖 `size`。这个[只读模板](../../docs/game-objects.md#共同的定义)不会注册额外的实体。
+
 [遗物与召唤](src/main.mts) 共用一个宝石池。[行为定义](src/behaviors.mts) 还包含 `sentinel` 的低血量避战和 `nightwatch` 的昼夜切换。

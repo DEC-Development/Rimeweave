@@ -1,5 +1,5 @@
-import { defineEntity } from "@dec-development/rimeweave/entity";
-import { defineItem } from "@dec-development/rimeweave/item";
+import { entity } from "@dec-development/rimeweave/entity";
+import { item } from "@dec-development/rimeweave/item";
 import { vec, world, type Entity, type Player } from "@dec-development/rimeweave/runtime";
 import { Chassis, Turret } from "./drive.mts";
 import { Cannon } from "./cannon.mts";
@@ -50,8 +50,7 @@ class Tank {
 
 const tanks = new Map<string, Tank>();
 
-export const tank = defineEntity({
-  id: "tank",
+export const tank = entity("tank", {
   health: 180,
   knockbackResistance: 1,
   size: { width: 3, height: 2.15 },
@@ -73,9 +72,8 @@ export const tank = defineEntity({
   },
 });
 
-export const key = defineItem({
-  id: "tank_key",
-  displayName: "霜牙 · 战车钥匙",
+export const key = item("tank_key", {
+  name: "霜牙 · 战车钥匙",
   texture: "textures/item/tank_key",
   maxStackSize: 1,
   cooldown: 6,

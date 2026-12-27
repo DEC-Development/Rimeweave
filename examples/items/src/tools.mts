@@ -1,9 +1,8 @@
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { items, world } from "@dec-development/rimeweave/runtime";
 
-export const frostPickaxe = defineItem({
-  id: "frost_pickaxe",
-  displayName: "Frost Pickaxe",
+export const frostPickaxe = item("frost_pickaxe", {
+  name: "Frost Pickaxe",
   texture: "textures/item/pickaxe",
   tool: { kind: "pickaxe", tier: "iron", miningSpeed: 9, enchantability: 18 },
   weapon: { attackDamage: 5 },
@@ -27,9 +26,8 @@ export const frostPickaxe = defineItem({
   },
 });
 
-export const frostSword = defineItem({
-  id: "frost_sword",
-  displayName: "Frost Sword",
+export const frostSword = item("frost_sword", {
+  name: "Frost Sword",
   texture: "textures/item/sword",
   tool: { kind: "sword", tier: "diamond" },
   weapon: { attackDamage: 9 },
@@ -44,32 +42,28 @@ export const frostSword = defineItem({
   },
 });
 
-export const frostAxe = defineItem({
-  id: "frost_axe",
-  displayName: "Frost Axe",
+export const frostAxe = item("frost_axe", {
+  name: "Frost Axe",
   texture: "textures/item/axe",
   tool: { kind: "axe", tier: "iron", miningSpeed: 8 },
   weapon: { attackDamage: 8 },
 });
 
-export const frostShovel = defineItem({
-  id: "frost_shovel",
-  displayName: "Frost Shovel",
+export const frostShovel = item("frost_shovel", {
+  name: "Frost Shovel",
   texture: "textures/item/shovel",
   tool: { kind: "shovel", tier: "stone", miningSpeed: 6 },
 });
 
-export const frostHoe = defineItem({
-  id: "frost_hoe",
-  displayName: "Frost Hoe",
+export const frostHoe = item("frost_hoe", {
+  name: "Frost Hoe",
   texture: "textures/item/hoe",
   tool: { kind: "hoe", tier: "iron" },
 });
 
 // A demonstration repair wand. Right-click while your damaged tool is in the offhand.
-export const repairWand = defineItem({
-  id: "repair_wand",
-  displayName: "Repair Wand",
+export const repairWand = item("repair_wand", {
+  name: "Repair Wand",
   texture: "textures/item/repair_wand",
   maxStackSize: 1,
   cooldown: 40,

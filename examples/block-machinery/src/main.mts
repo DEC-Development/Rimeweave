@@ -1,6 +1,6 @@
 import "./machines.mts";
 import "./control-block.mts";
-import { defineBlock } from "@dec-development/rimeweave/block";
+import { block } from "@dec-development/rimeweave/block";
 import { world } from "@dec-development/rimeweave/runtime";
 import { defineMultiblock } from "@dec-development/rimeweave/multiblock";
 
@@ -10,9 +10,8 @@ const gate = defineMultiblock([
   { offset: [1, -1, 0], typeId: "minecraft:packed_ice" },
 ]);
 
-export const beacon = defineBlock({
-  id: "beacon",
-  displayName: "Pulsing Frost Beacon",
+export const beacon = block("beacon", {
+  name: "Pulsing Frost Beacon",
   texture: "textures/block/frost",
   data: { manual: false, opened: false },
   render(self) {

@@ -1,4 +1,4 @@
-import { defineItem, defineProjectile } from "@dec-development/rimeweave/item";
+import { item, defineProjectile } from "@dec-development/rimeweave/item";
 
 export const shard = defineProjectile({
   id: "shard_projectile",
@@ -14,32 +14,27 @@ export const orb = defineProjectile({
   speed: 1.5,
   gravity: 0.03,
 });
-export const arrow = defineItem({
-  id: "frost_arrow",
+export const arrow = item("frost_arrow", {
   texture: "textures/item/arrow",
   projectile: shard,
   allowOffhand: true,
 });
-export const bow = defineItem({
-  id: "frost_bow",
+export const bow = item("frost_bow", {
   texture: "textures/item/bow",
   durability: 500,
   ranged: { kind: "bow", ammunition: arrow.id, chargeTicks: 20 },
 });
-export const crossbow = defineItem({
-  id: "frost_crossbow",
+export const crossbow = item("frost_crossbow", {
   texture: "textures/item/crossbow",
   ranged: { kind: "crossbow", ammunition: arrow.id, chargeTicks: 25 },
 });
-export const snowball = defineItem({
-  id: "frost_ball",
+export const snowball = item("frost_ball", {
   texture: "textures/item/orb",
   projectile: orb,
   throwable: {},
   maxStackSize: 16,
 });
-export const chargedBall = defineItem({
-  id: "charged_ball",
+export const chargedBall = item("charged_ball", {
   texture: "textures/item/orb",
   projectile: orb,
   throwable: { chargeTicks: 15 },

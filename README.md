@@ -77,6 +77,10 @@ events.block.break.before.subscribe((event) => {
 
 这段代码放在 `src/main.mts`。Rimeweave 负责接入各端的玩家和方块事件；在 `rimeweave.json` 的 `targets` 中选择 `fabric`、`neoforge`、`forge`、`bedrock` 或 `levilamina`，即可构建相应的游戏包。
 
+## 编写物品、方块与实体
+
+从 [统一的游戏对象定义](docs/game-objects.md) 开始。用 `item(id, options)`、`block(id, options)` 和 `entity(id, options)` 声明资源。首参指定局部 ID，`name` 设置显示名称，`base` 复用模板。配方和掉落可以直接引用定义，事件回调通过 `self` 操作实例。
+
 ## 你可以用它做什么
 
 | 能力 | 已实现的功能 | 源码与文档 |
@@ -101,11 +105,11 @@ events.block.break.before.subscribe((event) => {
 例如，为雪原冒险制作一件有独立模型的头盔。给它原生防御、耐久和附魔能力，再写一段穿戴回调。
 
 ```ts
-import { defineItem } from "@dec-development/rimeweave/item";
+import { item } from "@dec-development/rimeweave/item";
 import { world } from "@dec-development/rimeweave/runtime";
 
-export const frostHelmet = defineItem({
-  id: "frost_helmet",
+export const frostHelmet = item("frost_helmet", {
+  name: "冰霜头盔",
   texture: "textures/item/helmet",
   durability: 220,
   equipment: {
@@ -250,33 +254,31 @@ Java 目标使用 Minecraft 1.21.1、JDK 21，Fabric 需要 Fabric API 0.116.12+
 <details>
 <summary><strong>自定义实体、动作与动画（实验性）</strong></summary>
 
-在应用入口或入口导入的任意 TS 模块中调用 `defineEntity` 声明实体，构建器自动收集资源定义并接入运行时回调。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
+在入口或由入口静态导入的 TS 模块顶层调用 `entity(id, options)` 声明实体，构建器自动收集资源定义并接入运行时回调。当前可生成国际基岩版和网易版行为包实体文件，以及 Fabric、NeoForge 自定义实体。网易目标目前只能用于规则模式，网易 TypeScript 运行时仍未实现。
 
 ```ts
-import { defineEntity } from "@dec-development/rimeweave/entity";
-export const snowFox = defineEntity({
-  id: "snow_fox",
+import { ai, entity } from "@dec-development/rimeweave/entity";
+
+export const snowFox = entity("snow_fox", {
+  name: "雪狐",
   health: 12,
   size: { width: 0.7, height: 0.8 },
   movement: 0.25,
-  java: { model: "pig" },
+  appearance: { model: "pig" },
   client: { texture: "textures/entity/snow_fox", geometry: "geometry.snow_fox" },
-  behaviors: [
-    { kind: "wander", priority: 4 },
-    { kind: "lookAtPlayer", priority: 5 }
-  ]
+  behaviors: [ai.wander(4), ai.lookAtPlayer(5)],
 });
 ```
 
 框架生成服务端实体定义、生命值、碰撞和行为组件。共享 `client.geometry` 和 `client.texture` 同时用于 Java 原生骨骼渲染与基岩客户端声明，模型和贴图分别放在 `assets/models` 与 `assets/textures`。首次构建会使用 Gradle 下载依赖。
 
-普通实体与 Boss 都可以使用 `actions` 和 `on`。例如 `on: { hurt: "casting" }` 让哨兵受击就施法，Boss 可以在 `hurt(entity, current)` 中按血量和当前动作选择硬直、转阶段或连招。动作统一控制 AI、动画、材质层和时间轴，`client.locomotion` 负责待机与行走。见 [实体动作与动画](docs/entity-visuals.md) 和 [共用施法动作的两个实体](examples/entity-visuals/src/main.mts)。
+普通实体与 Boss 都可以使用 `actions` 和 `on`。例如 `on: { hurt: "casting" }` 让哨兵受击就施法，Boss 可以在 `hurt(self, current)` 中按血量和当前动作选择硬直、转阶段或连招。动作统一控制 AI、动画、材质层和时间轴，`client.locomotion` 负责待机与行走。见 [实体动作与动画](docs/entity-visuals.md) 和 [共用施法动作的两个实体](examples/entity-visuals/src/main.mts)。
 
-在游戏脚本中，可用 `world.spawnEntity("<项目ID>:snow_fox", { dimension: "overworld", x: 0, y: 64, z: 0 })` 创建已注册实体并获得 id 和 typeId。调用位置需处于已加载区块和游戏允许的执行时机。
+在运行时回调中，用 `world.getDimension("overworld").spawnEntity(snowFox, { x: 0, y: 64, z: 0 })` 在已加载的区块生成雪狐。返回的实体实例提供 `id` 和 `typeId`。
 
 简单生物可以直接写 `on.interact(self)` 和 `on.hurt(self)`。存在命名动作时，回调可以返回下一个动作名。通过 `on.change(self, previous, current)` 观察游戏已应用的动作。见[受惊的霜灵](examples/custom-entity/src/entities.mts)和[直接响应交互的生物](examples/custom-entity/src/listener.mts)。
 
-方块和物品同样把逻辑放在定义上。方块的 `onInteract(self, player)` 可以直接修改 `self.data`，`render(self)` 决定模型和亮度。物品的 `onUse(self, player)` 可以用 `player.raycast(20)` 瞄准，再用 `self.damage(1)` 消耗耐久。详见[方块与物品脚本](docs/blocks-items.md)。
+方块和物品同样把逻辑放在定义上。方块用 `state` 声明有限状态，在 `onInteract(self, player)` 中通过 `self.state` 修改当前值，`render(self)` 据此计算模型和亮度。自定义数据保存在 `self.data` 中。物品的 `onUse(self, player)` 可以用 `player.raycast(20)` 瞄准，再用 `self.damage(1)` 消耗耐久。详见[方块与物品脚本](docs/blocks-items.md)。
 
 </details>
 

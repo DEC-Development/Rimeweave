@@ -18,7 +18,7 @@ import type { PlayerSnapshot } from "./events.mts";
 type Owner = { key: string; valid(): boolean };
 type Task = { cancel(): void };
 type Location = { readonly position: Vector3; readonly dimension: Dimension };
-type Definition = { container?: { screen?: ContainerScreen }; data?: ScriptData; render?(self: { data: ScriptData }): BlockView };
+type Definition = { states?: import("./block.mts").BlockStates; container?: { screen?: ContainerScreen }; data?: ScriptData; render?(self: { data: ScriptData }): BlockView };
 type Use = ItemUseEvent & { hand?: ItemHand; token?: string };
 
 export function createScriptRuntime(
@@ -184,6 +184,27 @@ export function createScriptRuntime(
         const { dimension, position, typeId } = source;
         const self = locate(Object.create(source) as BlockSource);
         const current = () => dimension.getBlock(position);
+        if (def.states) {
+          const state = Object.create(null);
+          const read = () => {
+            const value = current();
+            if (value?.typeId !== typeId) throw Error("Block removed: " + typeId);
+            return value;
+          };
+          for (const [name, choices] of Object.entries(def.states)) {
+            Object.defineProperty(state, name, {
+              enumerable: true,
+              get: () => read().states[name] ?? choices[0],
+              set(value) {
+                if (!choices.includes(value)) throw RangeError("Invalid state: " + typeId + "." + name);
+                const cell = read();
+                if (cell.states[name] !== value)
+                  dimension.setBlock(position, cell, { ...cell.states, [name]: value });
+              },
+            });
+          }
+          Object.defineProperty(self, "state", { value: Object.preventExtensions(state) });
+        }
         function refreshScreen(field?: string, previous?: ScriptData[string]) {
           if (!draw || (field && !Object.hasOwn(screen!.state!, field))) return;
           const publish = (values: string[]) => source.data!.set("rw_screen_values", values);
