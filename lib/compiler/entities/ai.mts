@@ -6,6 +6,13 @@ import type {
   TargetFamily,
 } from "../../../sdk/entity-ai.mts";
 
+// Only admit native targets with a known Bedrock family. Java matches their registry IDs.
+export const nativeTargetFamilies = new Map([
+  ["minecraft:iron_golem", "irongolem"],
+  ["minecraft:snow_golem", "snowgolem"],
+  ["minecraft:wandering_trader", "wandering_trader"],
+]);
+
 export const nativeRangedProjectiles = new Set([
   "minecraft:arrow", "minecraft:fireball", "minecraft:small_fireball", "minecraft:snowball", "minecraft:tnt",
 ]);

@@ -98,6 +98,20 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
           int(v, -size / 2, size / 2 - 1) && (v & 15) === 8) && range(pt.uplift, -64, 64), "region " + pt.biome);
         centers.set(pt.biome, pt);
       }
+      for (const [paths, ridge] of [[t.regions.ridges, true], [t.regions.rivers, false]] as const) {
+        for (const path of paths ?? []) {
+          check(path.length >= 2, "landform path " + w.id);
+          for (const [i, point] of path.entries()) {
+            const [x, z, radius, rise] = point;
+            check(point.length === (ridge ? 4 : 3) && [x, z].every(v => range(v, -size / 2, size / 2)) &&
+              range(radius, 1, size / 2) && (!ridge || range(rise!, 0, 180)), "landform point " + w.id);
+            if (i) {
+              const [a, b] = path[i - 1];
+              check((x - a) % size !== 0 || (z - b) % size !== 0, "zero-length landform segment " + w.id);
+            }
+          }
+        }
+      }
     }
     const pads: { x: number; z: number; r: number }[] = w.portal ? [{ x: 8, z: 8, r: 14 }] : [];
     let randomSites = false;

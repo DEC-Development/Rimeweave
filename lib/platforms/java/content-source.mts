@@ -96,12 +96,27 @@ export function javaContentSources(
     classes.push(javaBlockSource(block,cls,index,neo));
   }
   const storage=javaStorageSource(c,content,neo);fields.push(...storage.fields);classes.push(...storage.classes,javaStationSource(c,content));
-  for (const [index, item] of content.items.entries()) {
-    const generated = javaItemSource(c.id, item, index, neo,c.mode==="runtime",target==="forge");
+  // Both immediate and deferred registration need the remainder first. Keep field indices stable.
+  const itemIndices = new Map(content.items.map((item, index) => [item.id, index]));
+  const registrationState = new Map<number, "visiting" | "registered">();
+  function registerItem(index: number) {
+    const item = content.items[index];
+    if (registrationState.get(index) === "registered") return;
+    if (registrationState.has(index)) throw Error("Cyclic craft remainder: " + item.id);
+    registrationState.set(index, "visiting");
+    let remainder: number | undefined;
+    if (item.craftRemainder !== undefined) {
+      remainder = itemIndices.get(item.craftRemainder);
+      if (remainder === undefined) throw Error("Unknown craft remainder: " + item.craftRemainder);
+      registerItem(remainder);
+    }
+    const generated = javaItemSource(c.id, item, index, neo, c.mode === "runtime", target === "forge", remainder);
     fields.push(...generated.fields);
     register("Item", "ITEM_" + index, item.id, generated.value);
     classes.push(generated.source);
+    registrationState.set(index, "registered");
   }
+  for (const index of content.items.keys()) registerItem(index);
   const groups=new Map<string,string[]>();
   if(c.mode==="runtime")for(const [i,item] of content.items.entries()){
     const key=item.cooldownCategory;

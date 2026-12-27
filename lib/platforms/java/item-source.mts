@@ -23,6 +23,7 @@ export function javaItemSource(
   neo: boolean,
   runtime = false,
   forge = false,
+  remainderIndex?: number,
 ) {
   const cls = "CustomItem" + index;
   const tool = toolProfile(item),
@@ -43,6 +44,8 @@ export function javaItemSource(
       ? ".durability(" + durability + ")"
       : ".stacksTo(" + (item.maxStackSize ?? (gear || tool ? 1 : 64)) + ")",
   ];
+  if (remainderIndex !== undefined)
+    props.push(`.craftRemainder(ITEM_${remainderIndex}${neo ? ".get()" : ""})`);
   const fields: string[] = [];
   let constructor = "super(props);",
     parent = "Item";

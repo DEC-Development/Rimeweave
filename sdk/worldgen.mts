@@ -10,6 +10,10 @@ export interface Regions {
   /** Search this far from each centre for a level site, in multiples of 16 blocks. */
   readonly searchRadius?: number;
   readonly centers: readonly { readonly biome: string; readonly x: number; readonly z: number; readonly uplift: number }[];
+  /** Cross sections along a crest, from the divide to the foot of the slope. */
+  readonly ridges?: readonly (readonly (readonly [x: number, z: number, radius: number, rise: number])[])[];
+  /** Bank-to-centre distance includes the floodplain and canyon walls. */
+  readonly rivers?: readonly (readonly (readonly [x: number, z: number, radius: number])[])[];
 }
 export interface Terrain {
   readonly regions?: Regions;

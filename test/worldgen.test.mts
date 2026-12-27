@@ -59,6 +59,23 @@ test("world declarations, region size and portal ambiguity", () => {
     /budget/,
   );
 });
+test("a river crosses the divide at the period boundary without cutting the interior", () => {
+  const regions = {
+    size: 512, centers: [{ biome: "snow", x: 8, z: 8, uplift: 0 }],
+    ridges: [[[140, 0, 100, 82], [-140, 0, 100, 82]]],
+    rivers: [[[256, -100, 40], [256, 100, 40]]],
+  } as const;
+  const w = defineDimension("pass", terrain({ sea: 64, regions }), flat);
+  validateWorlds("test", [w]);
+  const g = createGenerator(w, "divide");
+  const height = (x: number) => g.column(x, 0).height;
+  for (const x of [-256, 256]) {
+    assert.ok(height(x) < 64);
+    assert.ok(height(x - 48) > 115 && height(x + 48) > 115);
+    assert.ok(Math.abs(height(x - 1) - height(x)) <= 1);
+  }
+  assert.ok(height(0) < 90);
+});
 test("large climate regions and a reachable village across world seeds", () => {
   for (const seed of ["winter-01", "623", "-20974"]) {
     const g = createGenerator(winter, seed);

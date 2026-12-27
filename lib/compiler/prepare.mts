@@ -1,4 +1,4 @@
-import { nativeRangedProjectiles } from "./entities/ai.mts";
+import { nativeRangedProjectiles, nativeTargetFamilies } from "./entities/ai.mts";
 import { validateDamageType } from "../../sdk/combat.mts";
 import type { Action, Program } from "../../sdk/index.mts";
 import type { Config } from "../project/types.mts";
@@ -65,7 +65,7 @@ export async function prepareContent(c: Config, declarations: Declarations, rule
     for (const goal of goals) {
       if ("targets" in goal) {
         for (const target of goal.targets)
-          if (target.includes(":") && !entityIds.has(target))
+          if (target.includes(":") && !nativeTargetFamilies.has(target) && !entityIds.has(target))
             throw Error("Namespaced AI targets must be registered entities: " + target);
       }
       if (goal.kind === "openDoor" && entity.navigation && entity.navigation !== "walk")

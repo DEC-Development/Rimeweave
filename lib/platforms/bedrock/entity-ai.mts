@@ -1,5 +1,5 @@
 import type { EntityBehavior, EntityCondition } from "../../../sdk/entity-ai.mts";
-import { condition, controls, isTargetGoal } from "../../compiler/entities/ai.mts";
+import { condition, controls, isTargetGoal, nativeTargetFamilies } from "../../compiler/entities/ai.mts";
 import type { EntityPlan } from "../../../sdk/entity-plan.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
 
@@ -36,7 +36,7 @@ export function bedrockGoal(
     any_of: targets.map((value) => ({
       test: "is_family",
       subject: "other",
-      value: value.replace(":", "_"),
+      value: nativeTargetFamilies.get(value) ?? value.replace(":", "_"),
     })),
   });
   switch (b.kind) {

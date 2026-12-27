@@ -137,6 +137,27 @@ export function sampleRegion(regions: Regions, x: number, z: number) {
   return { biome: first.biome, adjacent: next.biome, gap: Math.sqrt(second) - Math.sqrt(best), uplift: height / total };
 }
 
+/** Unroll the shortest path across a period boundary once, for both samplers. */
+export function landformSegments(regions?: Regions) {
+  if (!regions) return [];
+  const { size, ridges = [], rivers = [] } = regions;
+  const wrap = (d: number) => d - size * Math.round(d / size);
+  const shifts = [-size, 0, size];
+  return [...ridges, ...rivers].flatMap(path => path.slice(1).flatMap(([x, z, width, rise], i) => {
+    const [a, b, radius, start] = path[i];
+    const dx = wrap(x - a), dz = wrap(z - b), reach = Math.max(width, radius);
+    const length2 = dx * dx + dz * dz;
+    return shifts.flatMap(sx => shifts.flatMap(sz => {
+      const x0 = a + sx, z0 = b + sz;
+      const left = Math.min(x0, x0 + dx) - reach, right = Math.max(x0, x0 + dx) + reach;
+      const top = Math.min(z0, z0 + dz) - reach, bottom = Math.max(z0, z0 + dz) + reach;
+      if (left > size / 2 || right < -size / 2 || top > size / 2 || bottom < -size / 2) return [];
+      return [{ x0, z0, dx, dz, length2, left, right, top, bottom, radius, width,
+        river: rise === undefined, start: start ?? 0, end: rise ?? 0 }];
+    }));
+  }));
+}
+
 /** Stateless world-coordinate sampling. Region planning never consults neighbouring chunks. */
 export function createGenerator(world: WorldDefinition, seed: string, hasBlock?: (id: string) => boolean) {
   const t = world.terrain,
@@ -158,8 +179,44 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
       mix(mix(dot(0, 0), dot(1, 0), fade(u)), mix(dot(0, 1), dot(1, 1), fade(u)), fade(v)) * 1.55
     );
   }
+  const segments = landformSegments(t.regions);
+  function relief(x: number, z: number, uplift: number) {
+    // Bend the whole drainage network together. Only the paths repeat, not the local detail.
+    const u = x + t.warp * (2 * noise(x, z, 253, 14) + 0.42 * noise(x, z, 68, 18) + 0.08 * noise(x, z, 19, 20));
+    const v = z + t.warp * (2 * noise(x, z, 253, 15) + 0.42 * noise(x, z, 68, 19) + 0.08 * noise(x, z, 19, 21));
+    const size = t.regions!.size, a = u - size * Math.round(u / size), b = v - size * Math.round(v / size);
+    let rise = 0, bank = 1;
+    for (const s of segments) {
+      if (a < s.left || a > s.right || b < s.top || b > s.bottom) continue;
+      const dx = a - s.x0, dz = b - s.z0;
+      const f = clamp((dx * s.dx + dz * s.dz) / s.length2);
+      const d = Math.sqrt((dx - f * s.dx) ** 2 + (dz - f * s.dz) ** 2) / mix(s.radius, s.width, f);
+      if (d >= 1) continue;
+      // Tributaries share a bed. Overlapping spurs never stack into a flat-topped peak.
+      if (s.river) bank = Math.min(bank, d);
+      else rise = Math.max(rise, mix(s.start, s.end, f) * (1 - d) * (1 - d * d));
+    }
+    const detail = noise(x, z, 13, 6);
+    const hills = 11 * noise(u, v, 363, 1) + 5 * noise(u, v, 113, 2) + 2.6 * noise(u, v, 41, 5) + detail;
+    if (rise > 0) {
+      const spur = 1 - Math.abs(noise(u, v, 82, 3));
+      rise = rise * (0.93 + 0.2 * noise(u, v, 97, 22)) + clamp(rise / 24) *
+        (14 * spur ** 3 + 5 * noise(x, z, 33, 23) + 1.6 * detail);
+    }
+    let h = t.sea + 8 + uplift + t.relief * (hills + rise);
+    if (bank < 1) {
+      // A narrow bed, a walkable bench and two breaks of slope. Low ground opens into floodplain.
+      bank += 0.55 * bank * (1 - bank) * noise(x, z, 63, 28);
+      const bed = t.sea - 5 + 10 * fade(clamp(bank / 0.32)) + 2.4 * noise(u, v, 88, 4) + detail;
+      const ledge = 0.48 + 0.12 * noise(x, z, 57, 24);
+      const wall = ledge * fade(clamp((bank - 0.27) / 0.21)) + (1 - ledge) * fade(clamp((bank - 0.49) / 0.51));
+      h = mix(Math.min(h, bed), h, wall);
+    }
+    return h > 158 ? 158 + 22 * (h - 158) / (h - 136) : Math.max(6, h);
+  }
   function raw(x: number, z: number) {
     const uplift = t.regions ? sampleRegion(t.regions, x, z).uplift : 0;
+    if (segments.length) return relief(x, z, uplift);
     if (t.warp) {
       const u = x;
       x += noise(x, z, 86, 14) * t.warp;
@@ -182,10 +239,20 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
     return Math.max(6, Math.min(180, mix(h, Math.min(bed, h), river)));
   }
   const climates = new Map(world.biomes.map(b => [b.id, b]));
-  function biome(x: number, z: number, y: number) {
-    if (t.regions) {
-      const zone = sampleRegion(t.regions, x, z);
-      // Interleave patches on the seam without breaking up the interior.
+  function biome(x: number, z: number, y: number, zone = t.regions && sampleRegion(t.regions, x, z)) {
+    if (zone) {
+      if (segments.length) {
+        const here = climates.get(zone.biome)!;
+        if (zone.gap >= 300) return here;
+        const there = climates.get(zone.adjacent)!;
+        // Let snow and rock follow high spurs, and floodplain vegetation follow the river.
+        const elevation = (y - t.sea - 8) / 32;
+        const bias = Math.abs(elevation - here.elevation) - Math.abs(elevation - there.elevation);
+        // Keep one signed offset on both sides, even when the nearest centres swap order.
+        const patch = 102 * noise(x, z, 44, 16) + 54 * noise(x, z, 11, 25) + 21 * noise(x, z, 3, 26);
+        const offset = 55 * Math.max(-2, Math.min(2, bias)) + (here.id < there.id ? patch : -patch);
+        return zone.gap < offset ? there : here;
+      }
       return climates.get(zone.gap < noise(x, z, 7, 16) * 13 ? zone.adjacent : zone.biome)!;
     }
     const elevation = (y - t.sea - 8) / 32;
@@ -315,7 +382,8 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
     z: number,
     nearby = sites(Math.floor(x / 16), Math.floor(z / 16)),
   ): Column {
-    let y = raw(x, z);
+    const zone = t.regions && sampleRegion(t.regions, x, z);
+    let y = segments.length ? relief(x, z, zone!.uplift) : raw(x, z);
     if (world.portal) {
       const d = t.regions ? Math.hypot(x - 8, z - 8) : Math.max(Math.abs(x - 8), Math.abs(z - 8));
       y = mix(t.sea + 6, y, fade(clamp((d - 4) / (t.regions ? 28 : 10))));
@@ -329,7 +397,7 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
       }
     }
     y = Math.round(y);
-    const b = biome(x, z, y);
+    const b = biome(x, z, y, zone);
     let caveTop = Math.min(y - 4, t.sea - 6), entrance = false, slope = 0;
     let upland = false;
     if ((t.caverns ?? 0) > 0 && t.caves > 0) {
@@ -353,9 +421,11 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
           tunnel(x, caveTop, z) && tunnel(x, caveTop - 1, z);
       }
     }
-    const steep = b.cliff && slope > 5;
-    const surface = steep ? b.cliff! : b.beach && Math.abs(y - t.sea) <= 2 ? b.beach : b.surface;
-    return { height: y, caveTop, entrance, biome: b.id, surface, soil: steep ? surface : b.soil, ice: b.ice };
+    const scree = segments.length > 0 && zone!.gap < 120 && y > t.sea + 2 &&
+      slope + noise(x, z, 14, 27) > 0.55 + zone!.gap / 55;
+    const steep = b.cliff && slope > (segments.length ? 1.65 : 5);
+    const surface = scree ? t.rock : steep ? b.cliff! : b.beach && Math.abs(y - t.sea) <= 2 ? b.beach : b.surface;
+    return { height: y, caveTop, entrance, biome: b.id, surface, soil: scree || steep ? surface : b.soil, ice: b.ice };
   }
   function opening(x: number, z: number, k: number) {
     return t.caverns ? t.caverns * fade(clamp((noise(x + 17, z - 13, 61, 600 + k) - 0.05) / 0.64)) : 0;

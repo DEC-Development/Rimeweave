@@ -80,6 +80,13 @@ export function bedrockProjectileEntities(
       uncertainty_multiplier: 0,
       ...(p.igniteTicks ? { catch_fire: true, on_fire_time: p.igniteTicks / 20 } : {}),
       on_hit: {
+        ...(p.hitEffect ? { mob_effect: {
+          effect: p.hitEffect.id.replace(/^minecraft:/, ""),
+          durationeasy: p.hitEffect.duration[0],
+          durationnormal: p.hitEffect.duration[1],
+          durationhard: p.hitEffect.duration[2],
+          amplifier: p.hitEffect.amplifier,
+        } } : {}),
         impact_damage: {
           damage: p.damageMax === undefined ? damage : [damage, p.damageMax],
           knockback: true,

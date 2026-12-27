@@ -1,5 +1,5 @@
 import type { WorldDefinition } from "../../../sdk/worldgen.mts";
-import { assetChunks, foundation, footprint, piece, rotate } from "../../../sdk/worldgen/terrain.mts";
+import { assetChunks, foundation, footprint, landformSegments, piece, rotate } from "../../../sdk/worldgen/terrain.mts";
 import type { Files } from "../../build/artifacts.mts";
 
 export function javaDimensions(id: string, worlds: WorldDefinition[], files: Files) {
@@ -17,6 +17,7 @@ export function javaDimensions(id: string, worlds: WorldDefinition[], files: Fil
 export function javaWorldgen(id: string, worlds: WorldDefinition[], neo: boolean) {
   const definitions = worlds.map((w) => ({
     ...w,
+    segments: landformSegments(w.terrain.regions),
     groves: w.groves.map((g) => ({
       ...g,
       variants: g.variants.map((v) => ({
@@ -87,7 +88,8 @@ public final class ContentTerrain extends ChunkGenerator {
  record Feature(String kind,String block,int attempts,int minY,int maxY,int size,List<String> biomes){}
  record Tree(int r,Box[][] boxes){}
  record Grove(int attempts,int maxSlope,double chance,List<String> biomes,Tree[] variants){}
- record Realm(String id,Terrain terrain,Climate[] biomes,boolean hasAssets,Layer[] structures,Grove[] groves,Feature[] features,Gate portal){}
+ record Segment(double x0,double z0,double dx,double dz,double length2,double left,double right,double top,double bottom,double radius,double width,boolean river,double start,double end){}
+ record Realm(String id,Terrain terrain,Segment[] segments,Climate[] biomes,boolean hasAssets,Layer[] structures,Grove[] groves,Feature[] features,Gate portal){}
  record Site(int x,int z,int h,int depth,int r,int blend,Variant variant){
     double margin(int wx,int wz){
       int a=wx-x,b=wz-z;int[] o=variant.outline;
@@ -96,7 +98,7 @@ public final class ContentTerrain extends ChunkGenerator {
       return Math.max(Math.max(Math.max(-a-o[0],a-o[1]),Math.max(-b-o[2],b-o[3])),diagonal*Math.sqrt(.5));
     }
  }
- record Column(int h,Climate b,int caveTop,boolean entrance,boolean steep){}
+ record Column(int h,Climate b,int caveTop,boolean entrance,String exposed){}
  static final Realm[] worlds=new Gson().fromJson(String.join("",${literal}),Realm[].class);
  static final MapCodec<ContentTerrain> CODEC=RecordCodecBuilder.mapCodec(i->i.group(
     BiomeSource.CODEC.fieldOf("biome_source").forGetter(ContentTerrain::getBiomeSource),
@@ -204,19 +206,60 @@ public final class ContentTerrain extends ChunkGenerator {
       }
       return new Region(first.biome,next.biome,Math.sqrt(second)-Math.sqrt(best),height/total);
     }
+    // Same segment list and cross sections as createGenerator in sdk/worldgen/terrain.mts.
+    double relief(double x,double z,double uplift){
+      double u=x+t.warp*(2*noise(x,z,253,14)+.42*noise(x,z,68,18)+.08*noise(x,z,19,20));
+      double v=z+t.warp*(2*noise(x,z,253,15)+.42*noise(x,z,68,19)+.08*noise(x,z,19,21));
+      double size=t.regions.size,a=u-size*Math.round(u/size),b=v-size*Math.round(v/size),rise=0,bank=1;
+      for(Segment s:w.segments){
+        if(a<s.left||a>s.right||b<s.top||b>s.bottom)continue;
+        double dx=a-s.x0,dz=b-s.z0,f=clamp((dx*s.dx+dz*s.dz)/s.length2);
+        dx-=f*s.dx;dz-=f*s.dz;
+        double d=Math.sqrt(dx*dx+dz*dz)/mix(s.radius,s.width,f);
+        if(d>=1)continue;
+        if(s.river)bank=Math.min(bank,d);
+        else rise=Math.max(rise,mix(s.start,s.end,f)*(1-d)*(1-d*d));
+      }
+      double detail=noise(x,z,13,6);
+      double hills=11*noise(u,v,363,1)+5*noise(u,v,113,2)+2.6*noise(u,v,41,5)+detail;
+      if(rise>0){
+        double spur=1-Math.abs(noise(u,v,82,3));
+        rise=rise*(.93+.2*noise(u,v,97,22))+clamp(rise/24)*(14*spur*spur*spur+5*noise(x,z,33,23)+1.6*detail);
+      }
+      double h=t.sea+8+uplift+t.relief*(hills+rise);
+      if(bank<1){
+        bank+=.55*bank*(1-bank)*noise(x,z,63,28);
+        double bed=t.sea-5+10*fade(clamp(bank/.32))+2.4*noise(u,v,88,4)+detail;
+        double ledge=.48+.12*noise(x,z,57,24);
+        double wall=ledge*fade(clamp((bank-.27)/.21))+(1-ledge)*fade(clamp((bank-.49)/.51));
+        h=mix(Math.min(h,bed),h,wall);
+      }
+      return h>158?158+22*(h-158)/(h-136):Math.max(6,h);
+    }
     double raw(double x,double z){
       double uplift=t.regions==null?0:region(x,z).uplift;
+      if(w.segments.length!=0)return relief(x,z,uplift);
       if(t.warp!=0){double u=x;x+=noise(x,z,86,14)*t.warp;z+=noise(u,z,86,15)*t.warp;}
       double ridge=1-Math.abs(noise(x,z,102,3)),river=1-fade(clamp(Math.abs(noise(x,z,160,4))/(t.regions==null?.075:.16)));
       double h=t.sea+8+uplift+t.relief*(noise(x,z,205,1)*26+ridge*ridge*ridge*clamp(.46-noise(x,z,125,2))*32+noise(x,z,36,5)*5+noise(x,z,12,6)*1.7);
       double bed=t.regions==null?t.sea-3:Math.max(t.sea-3,h-15);
       return Math.max(6,Math.min(180,mix(h,Math.min(bed,h),river)));
     }
-    Climate biome(int x,int z,int y){
-      if(t.regions!=null){
-        Region reg=region(x,z);
-        String name=reg.gap<noise(x,z,7,16)*13?reg.adjacent:reg.biome;
-        for(Climate c:w.biomes)if(c.id.equals(name))return c;
+    Climate biome(int x,int z,int y){return biome(x,z,y,t.regions==null?null:region(x,z));}
+    Climate biome(int x,int z,int y,Region reg){
+      if(reg!=null){
+        Climate here=null,there=null;
+        for(Climate c:w.biomes){
+          if(c.id.equals(reg.biome))here=c;
+          if(c.id.equals(reg.adjacent))there=c;
+        }
+        if(w.segments.length==0)return reg.gap<noise(x,z,7,16)*13?there:here;
+        if(reg.gap>=300)return here;
+        double elevation=(y-t.sea-8)/32.;
+        double bias=Math.abs(elevation-here.elevation)-Math.abs(elevation-there.elevation);
+        double patch=102*noise(x,z,44,16)+54*noise(x,z,11,25)+21*noise(x,z,3,26);
+        double offset=55*Math.max(-2,Math.min(2,bias))+(here.id.compareTo(there.id)<0?patch:-patch);
+        return reg.gap<offset?there:here;
       }
       double e=(y-t.sea-8)/32.,a=noise(x,z,147,11)-e*.48,b=noise(x,z,123,12),best=Double.POSITIVE_INFINITY;
       Climate winner=null;
@@ -298,7 +341,8 @@ public final class ContentTerrain extends ChunkGenerator {
       return out;
     }
     Column column(int x,int z,List<Site> sites){
-      double h=raw(x,z);
+      Region reg=t.regions==null?null:region(x,z);
+      double h=w.segments.length==0?raw(x,z):relief(x,z,reg.uplift);
       if(w.portal!=null){
         double d=t.regions==null?dist(x,z,8,8):Math.hypot(x-8,z-8);
         h=mix(t.sea+6,h,fade(clamp((d-4)/(t.regions==null?10.:28.))));
@@ -311,7 +355,7 @@ public final class ContentTerrain extends ChunkGenerator {
         }
       }
       int y=(int)Math.round(h),caveTop=Math.min(y-4,t.sea-6);
-      Climate b=biome(x,z,y);
+      Climate b=biome(x,z,y,reg);
       boolean upland=false,entrance=false;
       double slope=0;
       if(t.caverns>0&&t.caves>0){
@@ -331,7 +375,9 @@ public final class ContentTerrain extends ChunkGenerator {
           entrance=noise(x+31,z-23,19,650)>.52-.24*clamp(slope/4)&&tunnel(x,caveTop,z)&&tunnel(x,caveTop-1,z);
         }
       }
-      return new Column(y,b,caveTop,entrance,b.cliff!=null&&slope>5);
+      boolean scree=w.segments.length>0&&reg.gap<120&&y>t.sea+2&&slope+noise(x,z,14,27)>.55+reg.gap/55;
+      String exposed=scree?t.rock:slope>(w.segments.length>0?1.65:5)?b.cliff:null;
+      return new Column(y,b,caveTop,entrance,exposed);
     }
     double opening(int x,int z,int k){
       return t.caverns==0?0:t.caverns*fade(clamp((noise(x+17,z-13,61,600+k)-.05)/.64));
@@ -361,8 +407,8 @@ public final class ContentTerrain extends ChunkGenerator {
       }
       if(c.entrance)Arrays.fill(out,c.caveTop+1,c.h+1,Blocks.AIR.defaultBlockState());
       else{
-        out[c.h-1]=out[c.h-2]=state(c.steep?c.b.cliff:c.b.soil);
-        out[c.h]=state(c.steep?c.b.cliff:c.b.beach!=null&&Math.abs(c.h-t.sea)<=2?c.b.beach:c.b.surface);
+        out[c.h-1]=out[c.h-2]=state(c.exposed!=null?c.exposed:c.b.soil);
+        out[c.h]=state(c.exposed!=null?c.exposed:c.b.beach!=null&&Math.abs(c.h-t.sea)<=2?c.b.beach:c.b.surface);
       }
       if(c.h<t.sea){Arrays.fill(out,c.h+1,t.sea+1,state(t.liquid));if(c.b.ice!=null)out[t.sea]=state(c.b.ice);}
       return out;

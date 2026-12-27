@@ -634,6 +634,10 @@ export async function discoverDeclarations(c: Config, previewSource?: string, in
               items: item.repair.items.map(qualify),
               rates: item.repair.rates?.map(rate => ({ ...rate, items: rate.items.map(qualify) })),
             };
+            if (item.craftRemainder !== undefined) {
+              value.craftRemainder = item.craftRemainder.id;
+              references.push({ kind: "itemRef", id: item.craftRemainder.id });
+            }
             if (typeof item.blockPlacer === "object") value.blockPlacer = qualify(item.blockPlacer);
             if (item.entityPlacer) {
               const { entity, useOn, dispenseOn } = item.entityPlacer;

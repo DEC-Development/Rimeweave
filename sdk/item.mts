@@ -264,6 +264,8 @@ export interface ItemProperties {
   readonly displayName?: string;
   readonly texture: `textures/${string}`;
   readonly maxStackSize?: number;
+  /** Local item returned in the Java crafting grid when this ingredient is consumed. */
+  readonly craftRemainder?: string;
   /** Bedrock stack separation by auxiliary item data. */
   readonly stackedByData?: boolean;
   /** Native Bedrock placement. Other platforms may implement the equivalent in onUseOnBlock. */
@@ -313,8 +315,9 @@ export type ItemScript<D extends ScriptData> = {
   ) => ScriptResult;
 };
 export type ItemDefinition<D extends ScriptData = {}> = ItemProperties & ItemScript<D>;
-type ItemInput<Id extends string, D extends ScriptData> = Omit<ItemDefinition<D>, "blockPlacer" | "entityPlacer" | "projectile" | "repair" | "tool"> & {
+type ItemInput<Id extends string, D extends ScriptData> = Omit<ItemDefinition<D>, "craftRemainder" | "blockPlacer" | "entityPlacer" | "projectile" | "repair" | "tool"> & {
     readonly id: Id;
+    readonly craftRemainder?: Resource<"item">;
     readonly repair?: ItemRepairDefinition<ItemId | ItemRef>;
     readonly blockPlacer?: BlockRef | ItemId;
     readonly entityPlacer?: {

@@ -64,7 +64,7 @@ export function compileGameplay(c: Config, js: string) {
         "-o",
         join("dev/rimeweave", library),
       ],
-      { cwd: classes, timeout: 600000, stdio: "inherit" },
+      { cwd: classes, timeout: 60 * 60 * 1000, stdio: "inherit" },
     );
     writeFileSync(join(classes, "complete"), "");
   }
