@@ -1,6 +1,7 @@
 package dev.rimeweave;
 
 import java.io.IOException;
+import java.lang.ref.Cleaner;
 import java.nio.file.Files;
 import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -48,18 +49,33 @@ public final class Runtime implements AutoCloseable {
     }
   }
 
+  private static final Cleaner CLEANER = Cleaner.create();
+  private final Cleaner.Cleanable cleanable;
   private final Host host;
   private final Set<String> watchedEvents = new HashSet<>();
+  // Host queues are keyed by entity type, with null for the content queue.
+  private final Set<String> watchedQueues = new HashSet<>();
+  private boolean closed;
   private long handle;
 
   private native long nativeInit();
   private native boolean nativeDispatch(long handle, byte[] name, byte[] payload);
   private native void nativeTick(long handle, boolean dispatchTick);
   private native void nativeClose(long handle);
+  private static native void nativeRelease(long handle);
 
   public Runtime(Host host) {
     this.host = Objects.requireNonNull(host);
-    handle = nativeInit();
+    try {
+      long allocated = nativeInit();
+      handle = allocated;
+      // Capture only the pointer. A forgotten Runtime must never run host code on the cleaner thread.
+      cleanable = CLEANER.register(this, () -> nativeRelease(allocated));
+    } catch (Throwable failure) {
+      if (handle != 0) nativeRelease(handle);
+      clearWatches(failure);
+      throw failure;
+    }
   }
 
   public synchronized boolean watches(String name) { return watchedEvents.contains(name); }
@@ -73,8 +89,29 @@ public final class Runtime implements AutoCloseable {
     if (handle == 0) return;
     long closing = handle;
     handle = 0;
+    closed = true;
+    Throwable failure = null;
     try { nativeClose(closing); }
-    finally { watchedEvents.clear(); }
+    catch (Throwable error) { failure = error; throw error; }
+    finally {
+      cleanable.clean();
+      clearWatches(failure);
+    }
+  }
+
+  // Initialization or disposal can fail partway through registering or removing queues.
+  private void clearWatches(Throwable failure) {
+    watchedEvents.clear();
+    Throwable first = failure;
+    for (String type : watchedQueues) {
+      try { setHostWatch(type, false); }
+      catch (Throwable error) {
+        if (first == null) first = error;
+        else if (first != error) first.addSuppressed(error);
+      }
+    }
+    watchedQueues.clear();
+    if (failure == null && first != null) throw new IllegalStateException("Failed to disable host watches", first);
   }
 
   // V uses standard UTF-8, whereas JNI's string helpers use modified UTF-8.
@@ -92,7 +129,9 @@ public final class Runtime implements AutoCloseable {
 
   private boolean supportsEvent(byte[] name) { return host.supportsEvent(text(name)); }
   private void watchEvent(byte[] name, boolean enabled) {
-    if (enabled) watchedEvents.add(text(name)); else watchedEvents.remove(text(name));
+    if (enabled) {
+      if (!closed) watchedEvents.add(text(name));
+    } else watchedEvents.remove(text(name));
   }
   private byte[] game(byte[] operation, byte[] args) { return utf8(host.game(text(operation), text(args))); }
   private void sendMessage(byte[] message) { host.sendMessage(text(message)); }
@@ -114,9 +153,20 @@ public final class Runtime implements AutoCloseable {
   private void sendHud(byte[] player, byte[] frame) { host.sendHud(text(player), text(frame)); }
   private byte[][] equipment(byte[] slots) { return strings(host.equipment(text(slots))); }
   private byte[][] contentEvents() { return strings(host.contentEvents()); }
-  private void watchContentEvents(boolean enabled) { host.watchContentEvents(enabled); }
+  private void setHostWatch(String type, boolean enabled) {
+    if (type == null) host.watchContentEvents(enabled);
+    else host.watchEntityEvents(type, enabled);
+  }
+  private void watchQueue(String type, boolean enabled) {
+    if (closed && enabled) return;
+    setHostWatch(type, enabled);
+    if (!enabled) watchedQueues.remove(type);
+    else if (closed) setHostWatch(type, false); // The host reentered close() while enabling.
+    else watchedQueues.add(type);
+  }
+  private void watchContentEvents(boolean enabled) { watchQueue(null, enabled); }
   private byte[][] entityEvents(byte[] id) { return strings(host.entityEvents(text(id))); }
-  private void watchEntityEvents(byte[] type, boolean enabled) { host.watchEntityEvents(text(type), enabled); }
+  private void watchEntityEvents(byte[] type, boolean enabled) { watchQueue(text(type), enabled); }
   private void entityEvent(byte[] id, byte[] event) { host.triggerEntityEvent(text(id), text(event)); }
   private byte[][] players() {
     List<? extends Player> players = host.players();

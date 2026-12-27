@@ -37,9 +37,16 @@ public final class ForgeServerAdapter {
       }catch(Exception e){throw new IllegalStateException("Cannot start "+id,e);}
     });
   }
+  private void stop(MinecraftServer server){
+    stopping.add(server);
+    pendingBreaks.remove(server);
+    var runtime=runtimes.remove(server);
+    if(runtime!=null)try{runtime.close();}catch(Exception error){throw new IllegalStateException(error);}
+  }
   private boolean event(ServerPlayer player,String name,Map<String,Object> fields){
     if(stopping.contains(player.server))return false;
-    return get(player.server).dispatch(name, snapshot(player, fields));
+    var runtime=name.equals("player.leave")?runtimes.get(player.server):get(player.server);
+    return runtime!=null&&runtime.dispatch(name, snapshot(player, fields));
   }
   private String snapshot(ServerPlayer player,Map<String,Object> fields){
     Map<String,Object> data=new HashMap<>(fields);
@@ -56,8 +63,12 @@ public final class ForgeServerAdapter {
       get(server).tick();
     });
     // Dispose entity controllers while their native entities are still loaded.
-    bus.addListener((ServerStoppingEvent e)->{stopping.add(e.getServer());pendingBreaks.remove(e.getServer());var runtime=runtimes.remove(e.getServer());if(runtime!=null)try{runtime.close();}catch(Exception error){throw new IllegalStateException(error);}});
-    bus.addListener((ServerStoppedEvent e)->stopping.remove(e.getServer()));
+    bus.addListener((ServerStoppingEvent e)->stop(e.getServer()));
+    // Forge skips ServerStoppingEvent if the server loop throws.
+    bus.addListener((ServerStoppedEvent e)->{
+      var server=e.getServer();
+      try{stop(server);}finally{stopping.remove(server);}
+    });
     bus.addListener((PlayerEvent.PlayerLoggedInEvent e)->{if(e.getEntity() instanceof ServerPlayer p)event(p,"player.join",Map.of());});
     bus.addListener((PlayerEvent.PlayerLoggedOutEvent e)->{if(e.getEntity() instanceof ServerPlayer p)event(p,"player.leave",Map.of());});
     bus.addListener((BlockEvent.BreakEvent e)->{

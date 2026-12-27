@@ -40,6 +40,7 @@ static void check() {
 }
 
 static jmethodID method(const char* name, const char* signature) {
+  check();
   jclass type = env->GetObjectClass(runtime);
   check();
   jmethodID id = env->GetMethodID(type, name, signature);
@@ -88,6 +89,8 @@ static void checkHost() {
 struct Callback {
   const Args& args;
   explicit Callback(const Args& a) : args(a) {
+    // A generated finally block may run while a JNI exception is pending.
+    check();
     if (env->PushLocalFrame(12) < 0) throw PendingException{};
   }
   ~Callback() { env->PopLocalFrame(nullptr); }
@@ -217,7 +220,27 @@ static V makeBridge() {
   set(bridge, "players", fn([](V, V, const Args& a) -> V {
     static const auto id = method("players", "()[[B");
     Callback j(a);
-    return j.list(id);
+    V snapshots = j.list(id);
+    const auto& fields = snapshots.p->elements;
+    Args players;
+    players.reserve(fields.size()/2);
+    for(size_t i=0; i+1<fields.size(); i+=2){
+      V player=obj();
+      set(player,"id",fields[i]);
+      set(player,"name",fields[i+1]);
+      set(player,"sendMessage",fn([](V key,V,const Args& args)->V {
+        static const auto send=method("playerMessage","([B[B)V");
+        Callback callback(args);
+        return callback.run(send,bytes(key.text),callback.str(0));
+      },fields[i]));
+      set(player,"runCommand",fn([](V key,V,const Args& args)->V {
+        static const auto run=method("playerCommand","([B[B)V");
+        Callback callback(args);
+        return callback.run(run,bytes(key.text),callback.str(0));
+      },fields[i]));
+      players.push_back(player);
+    }
+    return arr(std::move(players));
   }));
   set(bridge, "playerMessage", fn([](V, V, const Args& a) -> V {
     static const auto id = method("playerMessage", "([B[B)V");
@@ -264,8 +287,8 @@ template<class F> static void invoke(JNIEnv* jni, jobject receiver, State* state
   protect([&] { action(state->heap); if (state->depth == 1) drainJobs(); });
   // A host callback can re-enter this heap, even via a different Runtime, or close it.
   if (--state->depth == 0) {
-    protect([&] { state->heap.collect(); });
     if (state->closing) delete state;
+    else protect([&] { state->heap.collect(); });
   }
 }
 } // namespace rw_jni
@@ -311,10 +334,16 @@ extern "C" JNIEXPORT void JNICALL Java_dev_rimeweave_Runtime_nativeTick(
 
 extern "C" JNIEXPORT void JNICALL Java_dev_rimeweave_Runtime_nativeClose(
     JNIEnv* jni, jobject receiver, jlong handle) noexcept {
-  auto* state = reinterpret_cast<rw_jni::State*>(handle);
-  state->closing = true;
-  rw_jni::invoke(jni, receiver, state, [](Heap& heap) {
+  rw_jni::invoke(jni, receiver, reinterpret_cast<rw_jni::State*>(handle), [](Heap& heap) {
     V dispose = get(heap.global, "__rimeweaveDispose");
     if (!dispose.nil()) call(dispose, heap.global, {});
   });
+}
+
+// No host calls here. Only an explicit, reentrant close can find an active frame.
+extern "C" JNIEXPORT void JNICALL Java_dev_rimeweave_Runtime_nativeRelease(
+    JNIEnv*, jclass, jlong handle) noexcept {
+  auto* state = reinterpret_cast<rw_jni::State*>(handle);
+  if (state->depth) state->closing = true;
+  else delete state;
 }

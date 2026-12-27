@@ -54,21 +54,7 @@
       __entityEvents: (id) => __bridge.entityEvents(id),
       __watchEntityEvents: (type, enabled) => __bridge.watchEntityEvents(type, enabled),
       sendMessage: (s) => __bridge.sendMessage(s),
-      getPlayers: () => {
-        const snapshots = __bridge.players(),
-          a = [];
-        for (let i = 0; i < snapshots.length; i += 2) {
-          const id = snapshots[i],
-            name = snapshots[i + 1];
-          a.push({
-            id,
-            name,
-            sendMessage: (s) => __bridge.playerMessage(id, s),
-            runCommand: (s) => __bridge.playerCommand(id, s),
-          });
-        }
-        return a;
-      },
+      getPlayers: () => __bridge.players(),
     },
     system: {
       runInterval: (f, n) => {

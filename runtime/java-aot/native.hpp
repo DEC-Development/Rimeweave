@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -36,7 +37,8 @@ struct V {
   bool truth() const {
     return p || !text.empty() || (n != 0 && !std::isnan(n));
   }
-  double num() const;
+  double num() const { return tag == Number ? n : convertNumber(); }
+  double convertNumber() const;
   std::string str() const;
 };
 using Args = std::vector<V>;
@@ -49,6 +51,10 @@ struct Node {
   Code code = nullptr;
   std::unordered_map<std::string, V> fields, getters, setters;
   std::vector<std::string> order;
+  // Plain numeric {x,y,z} literals keep object identity without a property
+  // table.
+  std::array<double, 3> xyz{};
+  bool vector3 = false;
   bool marked = false;
 };
 // Native callbacks are the only persistent roots. Collect between outer JNI
@@ -57,8 +63,22 @@ struct Node {
 struct Heap {
   V global;
   Args jobs;
-  std::vector<std::unique_ptr<Node>> nodes;
+  // Stable node addresses; recycle short-lived nodes rather than allocating
+  // three hash tables and their sentinel nodes for every call frame.
+  std::vector<std::unique_ptr<Node>> nodes, freeNodes;
+  static constexpr size_t poolLimit = 2048;
+
+  Node *allocate() {
+    if (freeNodes.empty())
+      return nodes.emplace_back(std::make_unique<Node>()).get();
+    auto *node = nodes.emplace_back(std::move(freeNodes.back())).get();
+    freeNodes.pop_back();
+    return node;
+  }
   void collect() {
+    // Dropping a root can free a large graph without allocating another node.
+    // Collect after the outermost call, even if it only removed some roots.
+
     std::vector<Node *> todo, weak;
     auto mark = [&](const V &v) {
       if (v.p && !v.p->marked) {
@@ -93,12 +113,48 @@ struct Heap {
           if (k.p && k.p->marked)
             mark(v);
     } while (!todo.empty());
-    for (auto p : weak)
+    auto trim = [](auto &v, size_t limit) {
+      if (v.capacity() > limit && v.size() <= v.capacity() / 4)
+        v.shrink_to_fit();
+    };
+    for (auto p : weak) {
       std::erase_if(p->entries,
                     [](auto &e) { return !e.first.p || !e.first.p->marked; });
-    std::erase_if(nodes, [](auto &p) { return !p->marked; });
-    for (auto &p : nodes)
-      p->marked = false;
+      trim(p->entries, 32);
+    }
+    size_t live = 0;
+    for (auto &p : nodes) {
+      if (p->marked) {
+        p->marked = false;
+        if (&nodes[live] != &p)
+          nodes[live] = std::move(p);
+        ++live;
+        continue;
+      }
+      if (freeNodes.size() < poolLimit && p->kind.capacity() <= 64 &&
+          p->env.text.capacity() <= 64 && p->proto.text.capacity() <= 64 &&
+          p->elements.capacity() <= 64 &&
+          p->entries.capacity() <= 32 && p->fields.bucket_count() <= 64 &&
+          p->getters.bucket_count() <= 64 && p->setters.bucket_count() <= 64 &&
+          p->order.capacity() <= 64) {
+        p->vector3 = false;
+        p->xyz = {};
+        p->kind = {};
+        p->code = nullptr;
+        p->env = {};
+        p->proto = {};
+        p->order.clear();
+        p->elements.clear();
+        p->entries.clear();
+        p->fields.clear();
+        p->getters.clear();
+        p->setters.clear();
+        freeNodes.emplace_back(std::move(p));
+      }
+    }
+    nodes.resize(live);
+    trim(nodes, poolLimit);
+    trim(jobs, 64);
   }
 };
 thread_local Heap *current = nullptr;
@@ -146,7 +202,7 @@ std::string V::str() const {
     return m->second.text;
   return "[object Object]";
 }
-double V::num() const {
+double V::convertNumber() const {
   if (isUndefined())
     return NAN;
   if (isArray())
@@ -168,7 +224,7 @@ V arg(const Args &a, size_t i) { return i < a.size() ? a[i] : V(); }
 V obj() {
   V v;
   v.tag = V::Object;
-  v.p = current->nodes.emplace_back(std::make_unique<Node>()).get();
+  v.p = current->allocate();
   return v;
 }
 V arr(Args a) {
@@ -202,14 +258,42 @@ size_t indexOfKey(const std::string &k) {
   auto r = std::from_chars(k.data(), k.data() + k.size(), i);
   return r.ec == std::errc() && r.ptr == k.data() + k.size() ? i : SIZE_MAX;
 }
+int axisIndex(const std::string &k) {
+  return k.size() == 1 && k[0] >= 'x' && k[0] <= 'z' ? k[0] - 'x' : -1;
+}
+void expandVector(Node *p) {
+  if (!p || !p->vector3)
+    return;
+  p->vector3 = false;
+  for (int i = 0; i < 3; i++) {
+    p->order.emplace_back(1, char('x' + i));
+    p->fields.emplace(p->order.back(), p->xyz[i]);
+  }
+}
+V makeVector(const V &x, const V &y, const V &z) {
+  V v = obj();
+  if (x.isNumber() && y.isNumber() && z.isNumber()) {
+    v.p->vector3 = true;
+    v.p->xyz = {x.n, y.n, z.n};
+  } else {
+    set(v, "x", x);
+    set(v, "y", y);
+    set(v, "z", z);
+  }
+  return v;
+}
 bool own(V v, V key) {
   auto k = key.str();
+  if (v.p && v.p->vector3 && axisIndex(k) >= 0)
+    return true;
   return v.p && (v.p->fields.contains(k) || v.p->getters.contains(k) ||
                  v.p->setters.contains(k) ||
                  (v.isArray() &&
                   (k == "length" || indexOfKey(k) < v.p->elements.size())));
 }
 Args keys(V v) {
+  if (v.p && v.p->vector3)
+    return {"x", "y", "z"};
   Args a;
   if (v.isArray())
     for (size_t i = 0; i < v.p->elements.size(); ++i)
@@ -236,6 +320,11 @@ V get(V v, V key) {
       return arg(v.p->elements, i);
   }
   for (Node *p = v.p; p; p = p->proto.p) {
+    if (p->vector3) {
+      int i = axisIndex(k);
+      if (i >= 0)
+        return p->xyz[i];
+    }
     if (auto it = p->getters.find(k); it != p->getters.end())
       return call(it->second, v, {});
     if (auto it = p->fields.find(k); it != p->fields.end())
@@ -282,11 +371,21 @@ V set(V v, V key, V x) {
       return x;
     }
   }
-  for (Node *p = v.p; p; p = p->proto.p)
+  if (v.p->vector3) {
+    int i = axisIndex(k);
+    if (i >= 0 && x.isNumber()) {
+      v.p->xyz[i] = x.n;
+      return x;
+    }
+    expandVector(v.p);
+  }
+  for (Node *p = v.p; p; p = p->proto.p) {
     if (auto it = p->setters.find(k); it != p->setters.end()) {
       call(it->second, v, {x});
       return x;
     }
+    if (p->fields.contains(k)) break;
+  }
   if (!v.p->fields.contains(k))
     v.p->order.push_back(k);
   return v.p->fields[k] = x;
@@ -295,6 +394,7 @@ V eraseKey(V v, V key) {
   if (!v.p)
     return true;
   auto k = key.str();
+  expandVector(v.p);
   v.p->fields.erase(k);
   v.p->getters.erase(k);
   v.p->setters.erase(k);
@@ -316,7 +416,9 @@ V typeOf(V v) {
          : v.isBool()                 ? "boolean"
                                       : "object";
 }
-V addValues(V a, V b) {
+V addValues(const V &a, const V &b) {
+  if (a.isNumber() && b.isNumber())
+    return a.n + b.n;
   if (a.isString() || b.isString() || a.p || b.p)
     return a.str() + b.str();
   return a.num() + b.num();
@@ -374,6 +476,8 @@ void install(V g) {
           value.p->kind = "Symbol";
           return value;
         }));
+  set(get(g,"Symbol"),"iterator","@@iterator");
+  set(get(g,"Symbol"),"asyncIterator","@@asyncIterator");
   for (const char *name : {"Int32Array", "Float32Array"})
     set(g, name,
         fn(
@@ -422,5 +526,57 @@ template <class F> struct Finally {
         run();
       } catch (...) {
       }
+  }
+};
+
+// A generator may be infinite. Advance it only when another loop iteration is
+// requested and execute its cleanup on a break or return.
+struct NativeIteration {
+  V source, iterator, next, value;
+  Args snapshot;
+  size_t cursor = 0;
+  double last = 0;
+  bool closing = false;
+
+  explicit NativeIteration(V input) {
+    if (hasKey(input, "@@iterator")) {
+      iterator = call(get(input, "@@iterator"), input, {});
+      if (!iterator.p) throw V("TypeError: Invalid iterator");
+      next = get(iterator, "next");
+    } else if (input.p && aot_collections::iterable(input)) source = input;
+    else snapshot = items(input);
+  }
+  bool advance() {
+    if (iterator.p) {
+      closing = false;
+      V step = call(next, iterator, {});
+      if (!step.p) throw V("TypeError: Invalid iterator result");
+      if (get(step, "done").truth()) return false;
+      value = get(step, "value");
+      closing = true;
+    } else if (source.isArray()) {
+      if (cursor >= source.p->elements.size()) return false;
+      value = source.p->elements[cursor++];
+    } else if (source.p) {
+      using namespace aot_collections;
+      if (source.p->kind == "CollectionIterator") return aot_collections::advance(source, value);
+      cursor = nextEntry(*source.p, cursor, last);
+      if (cursor >= source.p->entries.size()) return false;
+      last = source.p->elements[cursor + 1].n;
+      value = read(source, cursor++, isMap(source) ? View::Entries : View::Values);
+    } else {
+      if (cursor == snapshot.size()) return false;
+      value = std::move(snapshot[cursor++]);
+    }
+    return true;
+  }
+  ~NativeIteration() noexcept(false) {
+    if (!closing) return;
+    auto close = [&]() {
+      V finish = get(iterator, "return");
+      if (!finish.nil() && !call(finish, iterator, {}).p) throw V("TypeError: Invalid iterator return");
+    };
+    if (!std::uncaught_exceptions()) close();
+    else try { close(); } catch (...) {}
   }
 };

@@ -54,53 +54,150 @@ inline bool objectKey(V value) {
     return value.p && !value.nil() && !value.isString() && !value.isNumber() && !value.isBool();
 }
 
+// Large Map/Set instances own a private index in env. Its fields contain only
+// slot numbers. Object addresses are stable while entries keep the keys alive.
+// The GC prunes weak collections independently, so they stay dense and unindexed.
+inline std::string indexKey(const V& key) {
+    std::string token(1, static_cast<char>(key.tag));
+    if (key.isString()) token += key.text;
+    else if (key.p) token.append(reinterpret_cast<const char*>(&key.p), sizeof(key.p));
+    else if (!std::isnan(key.n)) {
+        // SameValueZero gives both zeros one representation and all NaNs the tag alone.
+        double n = key.n == 0 ? 0 : key.n;
+        token.append(reinterpret_cast<const char*>(&n), sizeof(n));
+    }
+    return token;
+}
+
 inline size_t lookup(V self, V key) {
     const auto& entries = self.p->entries;
+    if (auto* index = self.p->env.p) {
+        auto it = index->fields.find(indexKey(key));
+        return it == index->fields.end() ? entries.size() : static_cast<size_t>(it->second.n);
+    }
     for (size_t i = 0; i < entries.size(); ++i)
         if (sameValueZero(entries[i].first, key)) return i;
     return entries.size();
 }
 
+// elements[0] is the last insertion number, preserved across clear(). The
+// remaining numbers parallel entries, with a negative sign for deleted slots.
 inline void put(V self, V key, V value) {
-    if (weak(self) && !objectKey(key)) throw V("TypeError: Invalid weak collection key");
+    const bool isWeak = weak(self);
+    if (isWeak && !objectKey(key)) throw V("TypeError: Invalid weak collection key");
     if (key.isNumber() && key.num() == 0) key = V(0);
-    auto& entries = self.p->entries;
+    auto& node = *self.p;
     size_t i = lookup(self, key);
-    if (i == entries.size()) entries.emplace_back(key, value);
-    else if (isMap(self)) entries[i].second = value;
+    if (i < node.entries.size()) {
+        if (isMap(self)) node.entries[i].second = std::move(value);
+        return;
+    }
+    if (!isWeak) {
+        if (i == 16 && !node.env.p) {
+            node.env = obj();
+            for (size_t j = 0; j < i; ++j)
+                node.env.p->fields.emplace(indexKey(node.entries[j].first), number(j));
+        }
+        if (node.env.p) node.env.p->fields.emplace(indexKey(key), number(i));
+        if (node.elements.empty()) node.elements.emplace_back(0);
+        node.elements.push_back(V(++node.elements[0].n));
+    }
+    node.entries.emplace_back(std::move(key), std::move(value));
+}
+
+inline void clearEntries(Node& node) {
+    decltype(node.entries){}.swap(node.entries);
+    if (!node.elements.empty()) node.elements = Args{node.elements[0]};
+    if (node.env.p) decltype(node.fields){}.swap(node.env.p->fields);
+}
+
+inline void removeEntry(Node& node, size_t i) {
+    auto& entries = node.entries;
+    auto& ids = node.elements;
+    if (!node.env.p) {
+        entries.erase(entries.begin() + i);
+        if (!ids.empty()) ids.erase(ids.begin() + i + 1);
+        return;
+    }
+    auto& index = node.env.p->fields;
+    index.erase(indexKey(entries[i].first));
+    entries[i] = {};
+    ids[i + 1].n = -ids[i + 1].n;
+    if (index.empty()) return clearEntries(node);
+    if (index.size() * 2 > entries.size()) return;
+
+    // Compact in insertion order once half the slots are dead. Release excess
+    // capacity on sustained shrinkage without reallocating on every rotation.
+    size_t out = 0;
+    for (size_t j = 0; j < entries.size(); ++j) {
+        if (ids[j + 1].n < 0) continue;
+        if (out != j) {
+            entries[out] = std::move(entries[j]);
+            ids[out + 1] = ids[j + 1];
+            index.at(indexKey(entries[out].first)) = number(out);
+        }
+        ++out;
+    }
+    entries.resize(out);
+    ids.resize(out + 1);
+    if (entries.capacity() > 4 * out) {
+        entries.shrink_to_fit();
+        ids.shrink_to_fit();
+    }
+    if (index.bucket_count() > 4 * out) {
+        decltype(node.fields) smaller;
+        smaller.reserve(out);
+        smaller.merge(index);
+        index.swap(smaller);
+    }
 }
 
 enum class View { Keys, Values, Entries };
 
 inline size_t count(V source) {
-    return source.isArray() ? source.p->elements.size() : source.p->entries.size();
+    if (source.isArray()) return source.p->elements.size();
+    return source.p->env.p ? source.p->env.p->fields.size() : source.p->entries.size();
 }
 
 inline V read(V source, size_t i, View view) {
-    V key, value;
     if (source.isArray()) {
-        key = number(i);
-        value = source.p->elements[i];
-    } else {
-        const auto& entry = source.p->entries[i];
-        key = entry.first;
-        value = isMap(source) ? entry.second : key;
+        if (view == View::Entries) return arr({number(i), source.p->elements[i]});
+        return view == View::Keys ? number(i) : source.p->elements[i];
     }
-    if (view == View::Entries) return arr({key, value});
-    return view == View::Keys ? key : value;
+    const auto& [key, stored] = source.p->entries[i];
+    if (view == View::Keys) return key;
+    const V& value = isMap(source) ? stored : key;
+    return view == View::Entries ? arr({key, value}) : value;
+}
+
+// A cursor holds no key or value. Usually the slot still matches the last
+// insertion number. After an erase, compaction or clear, resume by number.
+inline size_t nextEntry(const Node& node, size_t i, double last) {
+    const auto& ids = node.elements;
+    if (i && (i >= ids.size() || std::abs(ids[i].n) != last)) {
+        auto begin = ids.begin() + 1;
+        i = std::upper_bound(begin, ids.end(), last,
+            [](double n, const V& id) { return n < std::abs(id.n); }) - begin;
+    }
+    while (i < node.entries.size() && ids[i + 1].n < 0) ++i;
+    return i;
 }
 
 // Keep the source and cursor in the iterator so next() and spread consume the same sequence.
 inline bool advance(V iterator, V& value) {
     auto& state = iterator.p->elements;
-    V source = state[0];
-    size_t i = static_cast<size_t>(state[1].num());
-    if (source.isUndefined() || i >= count(source)) {
+    const V& source = state[0];
+    if (source.isUndefined()) return false;
+    size_t i = static_cast<size_t>(state[1].n);
+    const bool array = source.isArray();
+    if (!array) i = nextEntry(*source.p, i, state[3].n);
+    if (i >= (array ? source.p->elements.size() : source.p->entries.size())) {
         state[0] = V();
         return false;
     }
     state[1] = number(i + 1);
-    value = read(source, i, static_cast<View>(static_cast<int>(state[2].num())));
+    if (!array) state[3] = source.p->elements[i + 1];
+    value = read(source, i, static_cast<View>(static_cast<int>(state[2].n)));
     return true;
 }
 
@@ -108,7 +205,7 @@ inline V iterator(V source, const std::string& name) {
     View view = name == "keys" ? View::Keys : name == "entries" ? View::Entries : View::Values;
     V it = obj();
     it.p->kind = "CollectionIterator";
-    it.p->elements = {source, V(0), V(static_cast<int>(view))};
+    it.p->elements = {source, V(0), V(static_cast<int>(view)), V(0)};
     set(it, "next", fn([](V, V self, const Args&) -> V {
         if (!self.p || self.p->kind != "CollectionIterator") throw V("TypeError: Invalid iterator");
         V value, result = obj();
@@ -122,7 +219,7 @@ inline V iterator(V source, const std::string& name) {
 
 inline bool iterable(V value) {
     return value.isArray() || value.isString() || (value.p && (value.p->kind == "Map" ||
-        value.p->kind == "Set" || value.p->kind == "CollectionIterator"));
+        value.p->kind == "Set" || value.p->kind == "CollectionIterator" || own(value,"@@iterator")));
 }
 
 inline Args collect(V value) {
@@ -136,14 +233,24 @@ inline Args collect(V value) {
             result.emplace_back(text.substr(start, i - start));
         }
     } else if (value.p && value.p->kind == "CollectionIterator") {
+        const auto& state = value.p->elements;
+        if (!state[0].isUndefined() && state[1].n == 0) result.reserve(count(state[0]));
         V item;
-        while (advance(value, item)) result.push_back(item);
+        while (advance(value, item)) result.push_back(std::move(item));
     } else if (value.p && (value.p->kind == "Map" || value.p->kind == "Set")) {
         View view = isMap(value) ? View::Entries : View::Values;
         result.reserve(count(value));
-        for (size_t i = 0; i < count(value); ++i) result.push_back(read(value, i, view));
+        for (size_t i = 0; i < value.p->entries.size(); ++i)
+            if (value.p->elements[i + 1].n > 0) result.push_back(read(value, i, view));
     } else {
-        throw V("TypeError: Value is not iterable");
+        if (!value.p || !own(value, "@@iterator")) throw V("TypeError: Value is not iterable");
+        V it = call(get(value, "@@iterator"), value, {});
+        V next = get(it,"next");
+        for (;;) {
+            V step = call(next,it,{});
+            if(get(step,"done").truth()) break;
+            result.push_back(get(step,"value"));
+        }
     }
     return result;
 }
@@ -156,15 +263,18 @@ inline V associative(V self, const std::string& name, const Args& a) {
         return self;
     }
     if (name == "clear") {
-        entries.clear();
+        clearEntries(*self.p);
         return V();
     }
     if (name == "forEach") {
         requireCallback(key);
-        for (size_t i = 0; i < entries.size();) {
-            auto [k, v] = entries[i];
-            call(key, arg(a, 1), {isMap(self) ? v : k, k, self});
-            if (i < entries.size() && sameValueZero(entries[i].first, k)) ++i;
+        const bool map = isMap(self);
+        V receiver = arg(a, 1);
+        double last = 0;
+        for (size_t i = 0; (i = nextEntry(*self.p, i, last)) < entries.size();) {
+            const auto& [k, v] = entries[i++];
+            last = self.p->elements[i].n;
+            call(key, receiver, {map ? v : k, k, self});
         }
         return V();
     }
@@ -172,7 +282,7 @@ inline V associative(V self, const std::string& name, const Args& a) {
     size_t i = lookup(self, key);
     bool found = i < entries.size();
     if (name == "get") return found ? entries[i].second : V();
-    if (name == "delete" && found) entries.erase(entries.begin() + i);
+    if (name == "delete" && found) removeEntry(*self.p, i);
     return V(found);
 }
 
@@ -361,7 +471,7 @@ inline V from(const Args& a) {
     if (mapping) requireCallback(mapper);
     if (source.nil()) throw V("TypeError: Array.from requires a source");
     Args result;
-    if (source.isString() || (!mapping && iterable(source))) {
+    if (source.isString() || own(source,"@@iterator") || (!mapping && iterable(source))) {
         result = collect(source);
         if (mapping) {
             for (size_t i = 0; i < result.size(); ++i)
@@ -449,8 +559,12 @@ inline Args items(V value) {
 inline V collectionMethod(V self, std::string key) {
     if (!self.p) return V();
     const auto& kind = self.p->kind;
+    if(key=="@@iterator") {
+        if(kind=="CollectionIterator") return fn([](V,V self,const Args&){return self;});
+        if(kind=="Map"||kind=="Set"||kind=="Array") return get(self,kind=="Map"?"entries":"values");
+    }
     if (key == "size" && (kind == "Map" || kind == "Set"))
-        return aot_collections::number(self.p->entries.size());
+        return aot_collections::number(aot_collections::count(self));
     for (const auto& builtin : aot_collections::builtins) {
         if (kind != builtin.kind) continue;
         for (const char* name : builtin.names)

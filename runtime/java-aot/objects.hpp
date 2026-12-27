@@ -81,6 +81,7 @@ inline Args names(V v) {
         return result;
     }
     if (!v.p) return result;
+    if (v.p->vector3) return {"x", "y", "z"};
     std::unordered_set<string> seen;
     if (v.isArray()) {
         for (size_t i = 0; i < v.p->elements.size(); ++i) result.emplace_back(std::to_string(i));
@@ -98,7 +99,7 @@ inline Args names(V v) {
     }
     // Integer indices precede ordinary strings in ECMAScript own-key order.
     std::stable_sort(result.begin(), result.end(), [](const V& a, const V& b) {
-        auto i = indexOfKey(a.str()), j = indexOfKey(b.str());
+        auto i = indexOfKey(a.text), j = indexOfKey(b.text);
         return i < UINT32_MAX && i < j;
     });
     return result;
@@ -186,6 +187,7 @@ inline Definition definition(V source) {
 }
 
 inline void store(V v, const string& key, const Property& p) {
+    expandVector(v.p);
     auto& node = *v.p;
     if (v.isArray() && (key == "length" || indexOfKey(key) < UINT32_MAX)) {
         if (p.accessor) throw V("TypeError: Native array indices require data properties");
@@ -231,14 +233,46 @@ inline void define(V v, const string& key, const Definition& d) {
     store(v, key, p);
 }
 
-inline V defineMany(V v, V source) {
+// A complete descriptor includes both accessor slots, even when one is undefined.
+inline Definition definition(Property p) {
+    Definition d;
+    d.flags = p.flags;
+    if (p.accessor) {
+        d.mask = enumerable | configurable;
+        d.getter = std::move(p.getter);
+        d.setter = std::move(p.setter);
+    } else {
+        d.mask = ordinary;
+        d.value = std::move(p.value);
+    }
+    return d;
+}
+
+inline V defineMany(V v, V source, bool copyOwn = false) {
     requireObject(v);
+    auto keys = names(source);
     std::vector<std::pair<string, Definition>> definitions;
-    for (V key : names(source)) {
-        if (visible(source, key.str())) definitions.emplace_back(key.str(), definition(get(source, key)));
+    definitions.reserve(keys.size());
+    for (const V& key : keys) {
+        if (copyOwn) {
+            if (hasOwn(source, key.text)) definitions.emplace_back(key.text, definition(property(source, key.text)));
+        } else if (visible(source, key.text)) {
+            definitions.emplace_back(key.text, definition(get(source, key)));
+        }
     }
     for (const auto& [key, d] : definitions) define(v, key, d);
     return v;
+}
+
+// definition(V) can observe inherited members missing from a descriptor.
+// Inspect the ordinary prototype without calling a replaced prototype getter.
+inline bool plainDescriptorPrototype() {
+    if (!current->global.p) return true;
+    V object = member(current->global.p->fields, "Object");
+    if (!object.isFunction() || object.p->getters.contains("prototype")) return false;
+    V proto = member(object.p->fields, "prototype");
+    return proto.p && proto.p->proto.tag == V::Null && !own(proto, "get") && !own(proto, "set") &&
+           !own(proto, "value") && !own(proto, "writable");
 }
 
 inline V box(V x) {
@@ -530,7 +564,7 @@ inline V chain(V source, V success, V failure) {
     subscribe(source, fn([](V env, V, const Args&) -> V {
         const auto& state = env.p->elements;
         const auto& slots = state[0].p->elements;
-        bool failed = slots[0].num() == rejected;
+        bool failed = slots[0].num() == int(rejected);
         V next = state[1], handler = state[failed ? 3 : 2], value = slots[1];
         if (!handler.isFunction()) settle(next, failed ? rejected : fulfilled, value);
         else {
@@ -586,7 +620,7 @@ inline V combine(V proto, const string& op, V iterable) {
                 if (result.p->elements[0].truth()) return {};
                 string op = group[1].str();
                 const auto& source = state[1].p->elements;
-                bool failed = source[0].num() == rejected;
+                bool failed = source[0].num() == int(rejected);
                 V value = source[1];
                 if (op == "race" || (op == "all" && failed) || (op == "any" && !failed)) {
                     settle(result, failed ? rejected : fulfilled, value);
@@ -659,6 +693,18 @@ inline void installConsole(V global) {
     set(global, "console", console);
 }
 } // namespace aot_objects
+
+inline V copyOwnDescriptors(V receiver, V define, V target, V sourceReceiver, V describe, V source) {
+    auto original = [](const V& f, const char* name) {
+        return f.isFunction() && f.p->code == aot_objects::objectStatic && f.p->env.text == name;
+    };
+    if (original(define, "defineProperties") && original(describe, "getOwnPropertyDescriptors") &&
+        target.p && aot_objects::plainDescriptorPrototype()) {
+        return aot_objects::defineMany(target, source, true);
+    }
+    V descriptors = call(describe, sourceReceiver, {source});
+    return call(define, receiver, {target, descriptors});
+}
 
 inline V objectMethod(V self, std::string key) {
     if (self.nil()) return {};

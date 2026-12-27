@@ -415,33 +415,40 @@ inline wstring fillString(wstring_view pattern, double length) {
     while (result.size() < size_t(length)) result.append(pattern.substr(0, size_t(length) - result.size()));
     return result;
 }
-// The data store alternates length and charCodeAt on the same large payload.
-inline const wstring& indexedUnits(const V& value) {
-    static thread_local string last;
-    static thread_local wstring decoded;
-    string s = value.str();
-    if (s != last) {
-        decoded = units(s);
-        last = std::move(s);
-    }
-    return decoded;
+// The data store alternates length and charCodeAt on the same payload. Allow
+// up to 1 Mi UTF-16 units at three WTF-8 bytes per unit in the thread cache.
+inline wstring_view indexedUnits(const V& value, wstring& scratch) {
+    if (!value.isString()) return scratch = units(value.str());
+    const string& s = value.text;
+    if (s.size() > 3 * 1024 * 1024) return scratch = units(s);
+
+    struct Cache { string source; wstring decoded; };
+    static thread_local Cache cache;
+    // Build both parts before replacing either, in case allocation fails.
+    if (s != cache.source) cache = {s, units(s)};
+    return cache.decoded;
 }
 inline V stringMethod(const V& self, const string& key) {
-    if (key == "length") return double(indexedUnits(self).size());
+    if (key == "length") {
+        wstring scratch;
+        return double(indexedUnits(self, scratch).size());
+    }
     if (!key.empty() && digit(key[0]) < 10) {
         if (key.size() > 1 && key[0] == '0') return V();
         size_t index = 0;
         auto r = std::from_chars(key.data(), key.data() + key.size(), index);
         if (r.ec != std::errc() || r.ptr != key.data() + key.size()) return V();
-        const auto& s = indexedUnits(self);
-        if (index < s.size()) return utf8(wstring_view(s).substr(index, 1));
+        wstring scratch;
+        auto s = indexedUnits(self, scratch);
+        if (index < s.size()) return utf8(s.substr(index, 1));
         return V();
     }
     if (key == "at" || key == "charAt" || key == "charCodeAt" || key == "codePointAt") {
         return fn([](V env, V self, const Args& a) -> V {
             string op = env.str();
             double pos = integer(arg(a, 0));
-            const auto& s = indexedUnits(self);
+            wstring scratch;
+            auto s = indexedUnits(self, scratch);
             if (op == "at" && pos < 0) pos += double(s.size());
             if (pos < 0 || pos >= double(s.size())) {
                 if (op == "charCodeAt") return nanValue;
@@ -449,7 +456,7 @@ inline V stringMethod(const V& self, const string& key) {
                 return V();
             }
             size_t i = size_t(pos);
-            if (op == "at" || op == "charAt") return utf8(wstring_view(s).substr(i, 1));
+            if (op == "at" || op == "charAt") return utf8(s.substr(i, 1));
             if (op == "codePointAt" && high(s[i]) && i + 1 < s.size() && low(s[i+1]))
                 return int(combine(s[i], s[i+1]));
             return int(s[i]);

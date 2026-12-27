@@ -15,16 +15,187 @@ const K = ts.SyntaxKind;
 const member = (n: ts.Node): n is ts.PropertyAccessExpression | ts.ElementAccessExpression =>
   ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n);
 
-export function nativeCpp(js: string) {
-  // Normalize optional chains and logical assignment while preserving getters in object literals.
-  const code = transformSync(js, { target: "es2019", legalComments: "none", charset: "utf8" }).code;
-  const root = ts.createSourceFile(
-    "bundle.js",
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.JS,
+// Resolve by declaration identity, not spelling. A nested function accessing a
+// binding forces heap storage, including reads through shorthand properties.
+function localBindings(root: ts.SourceFile) {
+  const options: ts.CompilerOptions = {
+    noLib: true,
+    noResolve: true,
+    allowJs: true,
+    types: [],
+    target: ts.ScriptTarget.Latest,
+  };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = () => root;
+  const checker = ts.createProgram([root.fileName], options, host).getTypeChecker();
+  const refs = new Map<ts.Identifier, ts.NamedDeclaration>();
+  const captured = new Set<ts.Declaration>();
+  const writes = new Map<ts.Declaration, ts.Expression[]>();
+  const owner = (n: ts.Node) => ts.findAncestor(n.parent, ts.isFunctionLike);
+  const needsThis = new Set<ts.Node>(),
+    needsArguments = new Set<ts.Node>();
+  function walk(n: ts.Node) {
+    if (n.kind === K.ThisKeyword) {
+      const method = ts.findAncestor(
+        n.parent,
+        (x) => ts.isFunctionLike(x) && !ts.isArrowFunction(x),
+      );
+      if (method) needsThis.add(method);
+    }
+    if (ts.isIdentifier(n)) {
+      const parent = n.parent;
+      if (n.text === "arguments" && !ts.isPropertyAccessExpression(parent)) {
+        const method = ts.findAncestor(
+          parent,
+          (x) => ts.isFunctionLike(x) && !ts.isArrowFunction(x),
+        );
+        if (method) needsArguments.add(method);
+      }
+      const sym = ts.isShorthandPropertyAssignment(parent)
+        ? checker.getShorthandAssignmentValueSymbol(parent)
+        : checker.getSymbolAtLocation(n);
+      const d = sym?.valueDeclaration;
+      if (
+        d &&
+        sym?.declarations?.length === 1 &&
+        (ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d)) &&
+        owner(d)
+      ) {
+        if (owner(d) !== owner(n) || n.pos < d.pos) captured.add(d);
+        refs.set(n, d);
+        let lhs: ts.Node = n;
+        while (ts.isParenthesizedExpression(lhs.parent)) lhs = lhs.parent;
+        const op = lhs.parent;
+        if (
+          ts.isBinaryExpression(op) &&
+          op.left === lhs &&
+          op.operatorToken.kind >= K.FirstAssignment &&
+          op.operatorToken.kind <= K.LastAssignment
+        ) {
+          const list = writes.get(d) ?? [];
+          list.push(op.right);
+          writes.set(d, list);
+        } else if (
+          ts.isArrayLiteralExpression(op) ||
+          ts.isForOfStatement(op) ||
+          ts.isForInStatement(op)
+        )
+          writes.set(d, [n]);
+      }
+    }
+    ts.forEachChild(n, walk);
+  }
+  walk(root);
+  const names = new Map<ts.Declaration, string>(),
+    numbers = new Set<ts.Declaration>();
+  for (const [node, d] of refs) {
+    if (captured.has(d) || d.name !== node) continue;
+    if (
+      ts.isVariableDeclaration(d) &&
+      ts.isVariableDeclarationList(d.parent) &&
+      !(d.parent.flags & ts.NodeFlags.BlockScoped)
+    )
+      continue;
+    names.set(d, `l${names.size}`);
+  }
+  function number(n: ts.Expression): boolean {
+    if (ts.isNumericLiteral(n)) return true;
+    if (ts.isParenthesizedExpression(n)) return number(n.expression);
+    if (ts.isIdentifier(n)) return numbers.has(refs.get(n)!);
+    if (ts.isBinaryExpression(n))
+      return (
+        ["-", "*", "/", "%", "**"].includes(n.operatorToken.getText()) ||
+        (n.operatorToken.kind === K.PlusToken && number(n.left) && number(n.right))
+      );
+    return (
+      ts.isPrefixUnaryExpression(n) &&
+      [K.MinusToken, K.PlusToken, K.TildeToken].includes(n.operator)
+    );
+  }
+  for (const d of names.keys())
+    if (
+      ts.isVariableDeclaration(d) &&
+      d.initializer &&
+      number(d.initializer) &&
+      (writes.get(d) ?? []).every(number)
+    )
+      numbers.add(d);
+  return {
+    needsThis,
+    needsArguments,
+    name: (n: ts.Identifier) => names.get(refs.get(n)!),
+    numeric: (n: ts.Identifier) => numbers.has(refs.get(n)!),
+  };
+}
+
+function parse(code: string) {
+  return ts.createSourceFile("bundle.js", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+}
+
+// esbuild lowers async functions to generator calls. Lower only those generators
+// with TypeScript so unrelated SDK getters, lexical bindings and classes stay intact.
+function lowerSuspensions(code: string) {
+  const input = parse(code);
+  const generators: (ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration)[] = [];
+  function visit(n: ts.Node) {
+    if (
+      (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) &&
+      n.asteriskToken
+    ) {
+      generators.push(n);
+      return;
+    }
+    ts.forEachChild(n, visit);
+  }
+  visit(input);
+  if (!generators.length) return input;
+  const declarations = generators.map((g, i) => {
+    const text = ts.isMethodDeclaration(g)
+      ? `function*(${g.parameters.map((p) => p.getText()).join(",")})${g.body!.getText()}`
+      : g.getText();
+    return `var __rwSuspend${i} = (${text});`;
+  });
+  const lowered = parse(
+    ts.transpileModule(declarations.join("\n"), {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES5,
+        downlevelIteration: true,
+        removeComments: true,
+      },
+    }).outputText,
   );
+  const split = lowered.statements.length - generators.length;
+  const result = lowered.statements.slice(0, split).map((s) => s.getText());
+  let offset = 0;
+  generators.forEach((g, i) => {
+    const statement = lowered.statements[split + i];
+    if (!ts.isVariableStatement(statement)) throw Error("Invalid generator transform");
+    const d = statement.declarationList.declarations[0];
+    if (d.name.getText() !== `__rwSuspend${i}` || !d.initializer)
+      throw Error("Missing generator body");
+    let value = d.initializer;
+    while (ts.isParenthesizedExpression(value)) value = value.expression;
+    if (!ts.isFunctionExpression(value)) throw Error("Expected a lowered function");
+    result.push(code.slice(offset, g.getStart()));
+    if (ts.isMethodDeclaration(g))
+      result.push(
+        `${g.modifiers?.some((m) => m.kind === K.StaticKeyword) ? "static " : ""}${g.name.getText()}(${value.parameters.map((p) => p.getText()).join(",")})${value.body.getText()}`,
+      );
+    else result.push(value.getText());
+    offset = g.end;
+  });
+  result.push(code.slice(offset));
+  return parse(result.join(""));
+}
+export function nativeCpp(js: string) {
+  const code = transformSync(js, {
+    target: "es2019",
+    supported: { "async-await": false },
+    legalComments: "none",
+    charset: "utf8",
+  }).code;
+  const root = lowerSuspensions(code);
+  const locals = localBindings(root);
   let serial = 0,
     env = "global",
     out: string[] = [];
@@ -43,11 +214,17 @@ export function nativeCpp(js: string) {
       `Unsupported native syntax ${ts.SyntaxKind[n.kind]} at bundle.js:${root.getLineAndCharacterOfPosition(n.getStart()).line + 1} ${n.getText().slice(0, 100)}`,
     );
   }
+  let needsFrame = false;
   function scope(body: () => void) {
+    const previous = needsFrame;
+    needsFrame = false;
     const outer = env;
     emit("{");
+    const start = out.length;
     env = temp(`frame(${outer})`);
     body();
+    if (!needsFrame) out[start] = `const V& ${env}=${outer};`;
+    needsFrame = previous;
     env = outer;
     emit("}");
   }
@@ -69,7 +246,13 @@ export function nativeCpp(js: string) {
       emit(`${x}=${expr(init)};}`);
     }
     if (ts.isIdentifier(n)) {
-      emit(`bindLocal(${env},${quote(n.text)},${x});`);
+      const local = locals.name(n);
+      if (local)
+        emit(locals.numeric(n) ? `double ${local}=${x}.num();` : `V ${local}=std::move(${x});`);
+      else {
+        needsFrame = true;
+        emit(`bindLocal(${env},${quote(n.text)},${x});`);
+      }
       return;
     }
     const excluded: string[] = [];
@@ -106,8 +289,14 @@ export function nativeCpp(js: string) {
       name = id();
     out = [];
     env = "local";
-    emit(`static V ${name}(V parent,V self,const Args& args){V local=frame(parent);`);
-    if (!ts.isArrowFunction(n)) emit('bindLocal(local,"this",self);');
+    const previous = needsFrame;
+    needsFrame = locals.needsThis.has(n) || !!(ts.isFunctionExpression(n) && n.name);
+    emit("");
+    if (locals.needsArguments.has(n)) {
+      needsFrame = true;
+      emit('bindLocal(local,"arguments",arr(args));');
+    }
+    if (locals.needsThis.has(n)) emit('bindLocal(local,"this",self);');
     if (ts.isFunctionExpression(n) && n.name)
       emit(`bindLocal(local,${quote(n.name.text)},fn(${name},parent));`);
     n.parameters.forEach((p, i) =>
@@ -116,6 +305,8 @@ export function nativeCpp(js: string) {
     if (ts.isBlock(n.body)) statements(n.body.statements);
     else emit(`return ${expr(n.body)};`);
     emit("return V();}");
+    out[0] = `static V ${name}(V parent,V self,const Args& args){V local=${needsFrame ? "frame(parent)" : "parent"};`;
+    needsFrame = previous;
     functions.push(out.join("\n"));
     out = prev;
     env = outer;
@@ -143,17 +334,35 @@ export function nativeCpp(js: string) {
           : unsupported(p);
     emit(`set(${o},${k},${v});`);
   }
+  // A bundled data table can emit tens of thousands of temporaries into one
+  // initializer. Keep each batch in a separate native stack frame, capturing
+  // its destination and lexical bindings by reference in evaluation order.
+  function batches<T>(nodes: readonly T[], emitItem: (item: T) => void) {
+    let start = out.length;
+    for (const item of nodes) {
+      emitItem(item);
+      if (out.length - start >= 256) {
+        out.splice(start, 0, "[&]() __attribute__((noinline)) {");
+        emit("}();");
+        start = out.length;
+      }
+    }
+  }
   function argsOf(list: readonly ts.Expression[]) {
     const a = temp("{}", "Args");
-    for (const n of list) {
+    if (list.length > 1) emit(`${a}.reserve(${list.length});`);
+    batches(list, (n) => {
       if (ts.isSpreadElement(n)) emit(`spread(${a},${expr(n.expression)});`);
       else emit(`${a}.push_back(${expr(n)});`);
-    }
+    });
     return a;
   }
   function reference(n: ts.Expression) {
     if (ts.isIdentifier(n)) {
-      const v = `slot(${env},${quote(n.text)})`;
+      const local = locals.name(n);
+      if (local && locals.numeric(n))
+        return { read: `V(${local})`, write: (value: string) => `V(${local}=V(${value}).num())` };
+      const v = local ?? `slot(${env},${quote(n.text)})`;
       return { read: v, write: (s: string) => `(${v}=${s})` };
     }
     if (member(n)) {
@@ -200,9 +409,29 @@ export function nativeCpp(js: string) {
         return unsupported(n);
     }
   }
+  // Only fuse pure numeric trees. Other expressions must retain evaluation
+  // order, getters, string concatenation and coercion at the dynamic boundary.
+  function arithmetic(n: ts.Expression): string | undefined {
+    if (ts.isNumericLiteral(n))
+      return Number.isFinite(+n.text) ? Number(n.text).toExponential() : undefined;
+    if (ts.isIdentifier(n) && locals.numeric(n)) return locals.name(n);
+    if (ts.isParenthesizedExpression(n)) return arithmetic(n.expression);
+    if (!ts.isBinaryExpression(n)) return;
+    const op = n.operatorToken.getText();
+    if (!["+", "-", "*", "/", "%"].includes(op)) return;
+    const a = arithmetic(n.left),
+      b = arithmetic(n.right);
+    if (!a || !b) return;
+    if (op === "%") return `std::fmod(${a},${b})`;
+    return `(${a}${op}${b})`;
+  }
   function expr(n: ts.Expression): string {
     if (ts.isParenthesizedExpression(n)) return expr(n.expression);
-    if (ts.isIdentifier(n)) return temp(`slot(${env},${quote(n.text)})`);
+    if (ts.isBinaryExpression(n)) {
+      const raw = arithmetic(n);
+      if (raw !== undefined) return temp(`V(${raw})`);
+    }
+    if (ts.isIdentifier(n)) return temp(locals.name(n) ?? `slot(${env},${quote(n.text)})`);
     if (ts.isNumericLiteral(n)) {
       const value = Number(n.text);
       return `V(${Number.isFinite(value) ? value.toExponential() : "INFINITY"})`;
@@ -225,15 +454,34 @@ export function nativeCpp(js: string) {
     if (ts.isOmittedExpression(n)) return "V()";
     if (ts.isArrayLiteralExpression(n)) return temp(`arr(std::move(${argsOf(n.elements)}))`);
     if (ts.isObjectLiteralExpression(n)) {
+      if (
+        n.properties.length === 3 &&
+        n.properties.every(
+          (p, i) =>
+            (ts.isShorthandPropertyAssignment(p) || ts.isPropertyAssignment(p)) &&
+            ts.isIdentifier(p.name) &&
+            p.name.text === "xyz"[i],
+        )
+      ) {
+        const values = n.properties.map((p) =>
+          expr(
+            ts.isPropertyAssignment(p) ? p.initializer : (p as ts.ShorthandPropertyAssignment).name,
+          ),
+        );
+        return temp(`makeVector(${values.join(",")})`);
+      }
       const o = temp("obj()");
-      for (const p of n.properties) property(o, p);
+      batches(n.properties, (p) => property(o, p));
       return o;
     }
     if (ts.isClassExpression(n)) {
       if (n.heritageClauses) return unsupported(n);
+      const outer = env;
+      if (n.name) env = temp(`frame(${outer})`);
       const ctor = n.members.find(ts.isConstructorDeclaration),
         f = ctor ? closure(ctor) : temp("fn(emptyCtor)"),
         proto = temp(`get(${f},"prototype")`);
+      if (n.name) emit(`bindLocal(${env},${quote(n.name.text)},${f});`);
       for (const p of n.members)
         if (!ts.isConstructorDeclaration(p))
           property(
@@ -242,6 +490,7 @@ export function nativeCpp(js: string) {
               : proto,
             p,
           );
+      env = outer;
       return f;
     }
     if (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) return closure(n);
@@ -258,15 +507,30 @@ export function nativeCpp(js: string) {
         const [o, k] = access(n.expression);
         self = o;
         f = temp(`get(${o},${k})`);
-        emit(
-          `if(!${f}.isFunction())throw V("Missing method at line ${root.getLineAndCharacterOfPosition(n.getStart()).line + 1}: "+${k}.str());`,
-        );
       } else f = expr(n.expression);
+      const nested = n.arguments[1];
+      if (
+        ts.isPropertyAccessExpression(n.expression) &&
+        n.expression.name.text === "defineProperties" &&
+        n.arguments.length === 2 &&
+        !ts.isSpreadElement(n.arguments[0]) &&
+        ts.isCallExpression(nested) &&
+        nested.arguments.length === 1 &&
+        !ts.isSpreadElement(nested.arguments[0]) &&
+        ts.isPropertyAccessExpression(nested.expression) &&
+        nested.expression.name.text === "getOwnPropertyDescriptors"
+      ) {
+        const target = expr(n.arguments[0]),
+          [receiver, k] = access(nested.expression),
+          describe = temp(`get(${receiver},${k})`),
+          source = expr(nested.arguments[0]);
+        return temp(`copyOwnDescriptors(${self},${f},${target},${receiver},${describe},${source})`);
+      }
       return temp(`call(${f},${self},${argsOf(n.arguments)})`);
     }
     if (ts.isTypeOfExpression(n))
       return temp(
-        `typeOf(${ts.isIdentifier(n.expression) ? `lookup(${env},${quote(n.expression.text)})` : expr(n.expression)})`,
+        `typeOf(${ts.isIdentifier(n.expression) && !locals.name(n.expression) ? `lookup(${env},${quote(n.expression.text)})` : expr(n.expression)})`,
       );
     if (ts.isVoidExpression(n)) {
       expr(n.expression);
@@ -330,8 +594,29 @@ export function nativeCpp(js: string) {
     return unsupported(n);
   }
   function statements(nodes: readonly ts.Statement[]) {
-    for (const n of nodes) if (ts.isFunctionDeclaration(n) && n.name) bind(n.name, closure(n));
-    for (const n of nodes) if (!ts.isFunctionDeclaration(n)) stmt(n);
+    batches(nodes.filter(ts.isFunctionDeclaration), (n) => {
+      if (n.name) bind(n.name, closure(n));
+    });
+    // Only group statements whose bindings live in the enclosing environment.
+    // Stack locals and control transfers must remain in their original scope.
+    let pending: ts.Statement[] = [];
+    for (const n of nodes) {
+      if (ts.isFunctionDeclaration(n)) continue;
+      if (
+        ts.isExpressionStatement(n) ||
+        (ts.isVariableStatement(n) &&
+          n.declarationList.declarations.every(
+            (d) => ts.isIdentifier(d.name) && !locals.name(d.name),
+          ))
+      ) {
+        pending.push(n);
+      } else {
+        batches(pending, stmt);
+        pending = [];
+        stmt(n);
+      }
+    }
+    batches(pending, stmt);
   }
   function declarations(list: ts.VariableDeclarationList) {
     for (const d of list.declarations) bind(d.name, d.initializer ? expr(d.initializer) : "V()");
@@ -368,7 +653,13 @@ export function nativeCpp(js: string) {
     if (ts.isForOfStatement(n) || ts.isForInStatement(n)) {
       const x = id(),
         init = n.initializer;
-      emit(`for(V ${x}:${ts.isForOfStatement(n) ? "items" : "keys"}(${expr(n.expression)})){`);
+      if (ts.isForOfStatement(n)) {
+        const source = expr(n.expression),
+          iterator = id();
+        emit(
+          `for(NativeIteration ${iterator}(${source});${iterator}.advance();){V ${x}=${iterator}.value;`,
+        );
+      } else emit(`for(V ${x}:keys(${expr(n.expression)})){`);
       scope(() => {
         if (ts.isVariableDeclarationList(init)) bind(init.declarations[0].name, x);
         else emit(reference(init).write(x) + ";");
@@ -386,6 +677,11 @@ export function nativeCpp(js: string) {
         stmt(n.statement);
         emit("}");
       });
+    if (ts.isDoStatement(n)) {
+      emit("do{");
+      stmt(n.statement);
+      return emit(`}while(${loopPart(n.expression)});`);
+    }
     if (ts.isWhileStatement(n)) {
       emit(`while(${loopPart(n.expression)}){`);
       stmt(n.statement);
@@ -437,7 +733,7 @@ export function nativeCpp(js: string) {
   return [
     '#include "native.hpp"',
     ...functions,
-    "void gameplay(V global){",
+    'void gameplay(V global){bindLocal(global,"this",V());',
     ...out,
     "}",
     '#include "jni.hpp"',
