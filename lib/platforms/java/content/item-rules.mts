@@ -105,8 +105,31 @@ public abstract class ContentAnvilMixin{
  }
 }`;
   }
+  // Fabric 1.21.1 scales both axes by 0.2 during use. Adjust only repeated uses with a declared modifier.
+  const movementCases = fabric ? content.items.flatMap(item => {
+    const use = item.use;
+    return use?.repeatTicks && typeof use.movementModifier === "number"
+      ? [`case ${id(ns + ":" + item.id)} -> ${use.movementModifier}f;`] : [];
+  }) : [];
+  const useMovement = movementCases.length ? header + `
+import net.minecraft.client.player.LocalPlayer;
+import org.objectweb.asm.Opcodes;
+@Mixin(LocalPlayer.class)
+public abstract class ContentUseMovementMixin {
+  @Inject(method="aiStep",at=@At(value="FIELD",target="Lnet/minecraft/client/player/Input;forwardImpulse:F",opcode=Opcodes.PUTFIELD,shift=At.Shift.AFTER))
+  private void ${ns}$useMovement(CallbackInfo ci) {
+    var player=(LocalPlayer)(Object)this;
+    float modifier=switch(BuiltInRegistries.ITEM.getKey(player.getUseItem().getItem()).toString()){
+      ${movementCases.join("\n")}
+      default -> 0.2f;
+    };
+    player.input.leftImpulse*=modifier/0.2f;
+    player.input.forwardImpulse*=modifier/0.2f;
+  }
+}` : undefined;
   return {
     sources,
+    useMovement,
     name,
     config: {
       required: true,
@@ -114,6 +137,7 @@ public abstract class ContentAnvilMixin{
       package: pkg + ".rules",
       compatibilityLevel: "JAVA_21",
       mixins: Object.keys(sources),
+      ...(useMovement ? { client: ["ContentUseMovementMixin"] } : {}),
       injectors: { defaultRequire: 1 },
     },
   };

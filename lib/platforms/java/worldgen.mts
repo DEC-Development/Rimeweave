@@ -1,3 +1,4 @@
+import { javaGrowth } from "./worldgen/growth.mts";
 import type { WorldDefinition } from "../../../sdk/worldgen.mts";
 import { assetChunks, foundation, footprint, landformSegments, piece, rotate } from "../../../sdk/worldgen/terrain.mts";
 import type { Files } from "../../build/artifacts.mts";
@@ -18,10 +19,15 @@ export function javaWorldgen(id: string, worlds: WorldDefinition[], neo: boolean
   const definitions = worlds.map((w) => ({
     ...w,
     segments: landformSegments(w.terrain.regions),
+    shaped: w.terrain.regions?.centers.some(c => c.landform !== undefined) ?? false,
+    growth: w.groves.some(g => g.form),
     groves: w.groves.map((g) => ({
       ...g,
       variants: g.variants.map((v) => ({
         r: footprint(v),
+        height: 1 + Math.max(...v.boxes.map(b => b.to[1])),
+        stem: v.boxes.map(b => b.block).find(id => typeof id === "string" && (id.endsWith("_log") || id.endsWith("_stem"))),
+        leaves: [...new Set(v.boxes.map(b => b.block).filter(id => typeof id === "string" && (id.endsWith("_leaves") || id.endsWith("_wart_block"))))],
         boxes: [0, 1, 2, 3].map((n) => v.boxes.map((b) => rotate(b, n))),
       })),
     })),
@@ -76,20 +82,20 @@ import java.util.concurrent.CompletableFuture;
 
 public final class ContentTerrain extends ChunkGenerator {
  static final String NS="${id}";
- record Center(String biome,int x,int z,double uplift){}
+ record Center(String biome,int x,int z,double uplift,String landform){}
  record Regions(int size,int searchRadius,Center[] centers){}
  record Region(String biome,String adjacent,double gap,double uplift){}
  record Terrain(int sea,double scale,double warp,double relief,double caves,double caverns,String floor,String rock,String liquid,String seed,Regions regions){}
- record Climate(String id,double temperature,double moisture,double elevation,String surface,String soil,String ice,String beach,String cliff){}
+ record Climate(String id,double temperature,double moisture,double elevation,String surface,String soil,String ice,String beach,String cliff,String[] patches){}
  record Box(String block,int[] from,int[] to){}
  record Variant(Box[] boxes,int[] outline,Map<String,String> pieces,String provider){}
  record Layer(boolean startingSite,Center center,Integer maxSurfaceY,int depth,int waterDepth,int spacing,int r,int blend,double chance,int maxSlope,List<String> biomes,Variant[][] variants){}
- record Gate(String frame,String key,int cooldown){}
+ record Gate(String frame,String key,int cooldown,String surface){}
  record Feature(String kind,String block,int attempts,int minY,int maxY,int size,List<String> biomes){}
- record Tree(int r,Box[][] boxes){}
- record Grove(int attempts,int maxSlope,double chance,List<String> biomes,Tree[] variants){}
+ record Tree(int r,int height,String stem,String[] leaves,Box[][] boxes){}
+ record Grove(String form,int attempts,int maxSlope,double chance,List<String> biomes,Tree[] variants){}
  record Segment(double x0,double z0,double dx,double dz,double length2,double left,double right,double top,double bottom,double radius,double width,boolean river,double start,double end){}
- record Realm(String id,Terrain terrain,Segment[] segments,Climate[] biomes,boolean hasAssets,Layer[] structures,Grove[] groves,Feature[] features,Gate portal){}
+ record Realm(String id,Terrain terrain,Segment[] segments,boolean shaped,Climate[] biomes,boolean hasAssets,Layer[] structures,boolean growth,Grove[] groves,Feature[] features,Gate portal){}
  record Site(int x,int z,int h,int depth,int r,int blend,Variant variant){
     double margin(int wx,int wz){
       int a=wx-x,b=wz-z;int[] o=variant.outline;
@@ -206,10 +212,54 @@ public final class ContentTerrain extends ChunkGenerator {
       }
       return new Region(first.biome,next.biome,Math.sqrt(second)-Math.sqrt(best),height/total);
     }
+    double caldera(double u,double v){
+      double span=318*t.scale,x=u/span,z=v/span,top=0;
+      for(int i=(int)Math.floor(x)-1;i<=Math.floor(x)+1;i++)for(int j=(int)Math.floor(z)-1;j<=Math.floor(z)+1;j++){
+        long n=hash(i,j,32);
+        double dx=x-i-.1-(n&1023)/1280.,dz=z-j-.1-((n>>>10)&1023)/1280.,strength=(n>>>20)/4096.;
+        double d=(dx*dx+dz*dz)/.36;
+        if(d>=1)continue;
+        double r=Math.sqrt(d),profile=(1-d)*(1-d)*(.36+.64*fade(clamp(r*2.6)));
+        top=Math.max(top,profile*(32+36*strength));
+      }
+      return top;
+    }
+    double regionalRelief(double x,double z,double u,double v,double rise){
+      double size=t.regions.size,mass=noise(u,v,166,29)+.16*noise(u,v,73,30),spine=1/(1+2*Math.pow(noise(u,v,147,31),2));
+      double sum=0,total=0;
+      for(Center c:t.regions.centers){
+        double dx=u-c.x,dz=v-c.z;
+        dx-=size*Math.round(dx/size);dz-=size*Math.round(dz/size);
+        double d=(dx*dx+dz*dz)/((size*.31)*(size*.31));
+        if(d>=1)continue;
+        double weight=Math.pow(1-d,6),height=rise;
+        if(c.landform!=null)switch(c.landform){
+          case "alpine" -> height=rise*(1.02+.12*spine)+9*mass;
+          case "mesa" -> {
+            double bench=rise+mass*14;
+            height=.59*rise+13*fade(clamp(bench/33))+16*fade(clamp((bench-38)/33));
+          }
+          case "karst" -> {
+            double shelf=noise(u,v,155,33)+.23*mass;
+            height=.72*rise+(32+9*spine)*fade(clamp((shelf+.12)/1.12));
+          }
+          case "caldera" -> height=rise*.71+caldera(mix(x,u,.45),mix(z,v,.45));
+          case "dunes" -> {
+            double wind=(.83*u+.47*v)/(27*t.scale)+1.6*mass;
+            height=rise*.45+(8+4*spine)*Math.pow(Math.cos(wind),2)+9*mass;
+          }
+          case "terraces" -> height=.74*rise+9*fade(clamp((mass+.45)/.64))+11*fade(clamp((mass-.22)/.69));
+          case "crags" -> height=.86*rise+21*spine*spine+12*mass;
+          case "basin" -> height=.63*rise+24*fade(clamp((rise+14*mass-9)/63));
+        }
+        sum+=weight*(height-rise);total+=weight;
+      }
+      return rise+sum/Math.max(.002,total);
+    }
     // Same segment list and cross sections as createGenerator in sdk/worldgen/terrain.mts.
     double relief(double x,double z,double uplift){
-      double u=x+t.warp*(2*noise(x,z,253,14)+.42*noise(x,z,68,18)+.08*noise(x,z,19,20));
-      double v=z+t.warp*(2*noise(x,z,253,15)+.42*noise(x,z,68,19)+.08*noise(x,z,19,21));
+      double u=x+t.warp*(2*noise(x,z,253,14)+.25*noise(x,z,96,18));
+      double v=z+t.warp*(2*noise(x,z,253,15)+.25*noise(x,z,96,19));
       double size=t.regions.size,a=u-size*Math.round(u/size),b=v-size*Math.round(v/size),rise=0,bank=1;
       for(Segment s:w.segments){
         if(a<s.left||a>s.right||b<s.top||b>s.bottom)continue;
@@ -218,27 +268,24 @@ public final class ContentTerrain extends ChunkGenerator {
         double d=Math.sqrt(dx*dx+dz*dz)/mix(s.radius,s.width,f);
         if(d>=1)continue;
         if(s.river)bank=Math.min(bank,d);
-        else rise=Math.max(rise,mix(s.start,s.end,f)*(1-d)*(1-d*d));
+        else rise=Math.max(rise,mix(s.start,s.end,f)*(1-d*d)*(1-d*d));
       }
-      double detail=noise(x,z,13,6);
-      double hills=11*noise(u,v,363,1)+5*noise(u,v,113,2)+2.6*noise(u,v,41,5)+detail;
-      if(rise>0){
-        double spur=1-Math.abs(noise(u,v,82,3));
-        rise=rise*(.93+.2*noise(u,v,97,22))+clamp(rise/24)*(14*spur*spur*spur+5*noise(x,z,33,23)+1.6*detail);
-      }
+      double detail=.55*noise(x,z,16,6);
+      double hills=11*noise(u,v,363,1)+5*noise(u,v,113,2)+2*noise(u,v,47,5)+detail;
+      if(rise>0)rise*=.96+.08*noise(u,v,184,22);
+      if(w.shaped)rise=regionalRelief(x,z,u,v,rise);
       double h=t.sea+8+uplift+t.relief*(hills+rise);
       if(bank<1){
-        bank+=.55*bank*(1-bank)*noise(x,z,63,28);
-        double bed=t.sea-5+10*fade(clamp(bank/.32))+2.4*noise(u,v,88,4)+detail;
-        double ledge=.48+.12*noise(x,z,57,24);
-        double wall=ledge*fade(clamp((bank-.27)/.21))+(1-ledge)*fade(clamp((bank-.49)/.51));
-        h=mix(Math.min(h,bed),h,wall);
+        double bed=t.sea-4+9*fade(clamp(bank/.3))+1.6*noise(u,v,88,4)+detail;
+        double slope=clamp((bank-.12)/.88);
+        h=mix(Math.min(h,bed),h,slope*slope*(3-2*slope));
       }
+      if(w.shaped)return h>220?220+32*(h-220)/(h-188):Math.max(6,h);
       return h>158?158+22*(h-158)/(h-136):Math.max(6,h);
     }
     double raw(double x,double z){
       double uplift=t.regions==null?0:region(x,z).uplift;
-      if(w.segments.length!=0)return relief(x,z,uplift);
+      if(w.shaped||w.segments.length!=0)return relief(x,z,uplift);
       if(t.warp!=0){double u=x;x+=noise(x,z,86,14)*t.warp;z+=noise(u,z,86,15)*t.warp;}
       double ridge=1-Math.abs(noise(x,z,102,3)),river=1-fade(clamp(Math.abs(noise(x,z,160,4))/(t.regions==null?.075:.16)));
       double h=t.sea+8+uplift+t.relief*(noise(x,z,205,1)*26+ridge*ridge*ridge*clamp(.46-noise(x,z,125,2))*32+noise(x,z,36,5)*5+noise(x,z,12,6)*1.7);
@@ -253,7 +300,7 @@ public final class ContentTerrain extends ChunkGenerator {
           if(c.id.equals(reg.biome))here=c;
           if(c.id.equals(reg.adjacent))there=c;
         }
-        if(w.segments.length==0)return reg.gap<noise(x,z,7,16)*13?there:here;
+        if(!w.shaped&&w.segments.length==0)return reg.gap<noise(x,z,7,16)*13?there:here;
         if(reg.gap>=300)return here;
         double elevation=(y-t.sea-8)/32.;
         double bias=Math.abs(elevation-here.elevation)-Math.abs(elevation-there.elevation);
@@ -296,7 +343,7 @@ public final class ContentTerrain extends ChunkGenerator {
           int h=(int)Math.round(raw(x,z));
           if(a!=0&&!biome(x,z,h).id.equals(s.center.biome))continue;
           int surface=s.waterDepth>0?t.sea-s.waterDepth:Math.max(t.sea+4,h);
-          if(s.maxSurfaceY!=null)surface=Math.min(surface,s.maxSurfaceY);
+          surface=Math.min(surface,s.maxSurfaceY==null?180:s.maxSurfaceY);
           double score=slope(x,z,s.r)+2*Math.abs(surface-h);
           if(score<best){
             result=new Site(x,z,surface,s.depth,s.r,s.blend,v);best=score;
@@ -306,7 +353,7 @@ public final class ContentTerrain extends ChunkGenerator {
       }
       if(s.startingSite&&rx==0&&rz==0){
         int c=(e+1)*16+8;
-        return new Site(c,c,Math.max(t.sea+4,(int)Math.round(raw(c,c))),s.depth,s.r,s.blend,s.variants[0][0]);
+        return new Site(c,c,Math.min(180,Math.max(t.sea+4,(int)Math.round(raw(c,c)))),s.depth,s.r,s.blend,s.variants[0][0]);
       }
       if(hash(rx,rz,k+2)/4294967296.>=s.chance)return null;
       for(int a=0;a<(t.regions==null?1:3);a++){
@@ -314,7 +361,7 @@ public final class ContentTerrain extends ChunkGenerator {
         int x=(rx*n+e+(int)(hash(rx,rz,salt)%(n-2*e)))*16+8,z=(rz*n+e+(int)(hash(rx,rz,salt+1)%(n-2*e)))*16+8;
         if(dist(x,z,8,8)<=s.r+s.blend+14)continue;
         int h=(int)Math.round(raw(x,z));
-        if(s.waterDepth>0?h>=t.sea:h<=t.sea)continue;
+        if(s.waterDepth>0?h>=t.sea:h<=t.sea||h>180)continue;
         if(!s.biomes.isEmpty()&&!s.biomes.contains(biome(x,z,h).id))continue;
         if(slope(x,z,s.r)>s.maxSlope)continue;
         return new Site(x,z,s.waterDepth>0?t.sea-s.waterDepth:h,s.depth,s.r,s.blend,v);
@@ -342,7 +389,7 @@ public final class ContentTerrain extends ChunkGenerator {
     }
     Column column(int x,int z,List<Site> sites){
       Region reg=t.regions==null?null:region(x,z);
-      double h=w.segments.length==0?raw(x,z):relief(x,z,reg.uplift);
+      double h=!w.shaped&&w.segments.length==0?raw(x,z):relief(x,z,reg.uplift);
       if(w.portal!=null){
         double d=t.regions==null?dist(x,z,8,8):Math.hypot(x-8,z-8);
         h=mix(t.sea+6,h,fade(clamp((d-4)/(t.regions==null?10.:28.))));
@@ -375,8 +422,14 @@ public final class ContentTerrain extends ChunkGenerator {
           entrance=noise(x+31,z-23,19,650)>.52-.24*clamp(slope/4)&&tunnel(x,caveTop,z)&&tunnel(x,caveTop-1,z);
         }
       }
-      boolean scree=w.segments.length>0&&reg.gap<120&&y>t.sea+2&&slope+noise(x,z,14,27)>.55+reg.gap/55;
-      String exposed=scree?t.rock:slope>(w.segments.length>0?1.65:5)?b.cliff:null;
+      boolean scree=(w.shaped||w.segments.length>0)&&reg.gap<(w.shaped?46:120)&&y>t.sea+2&&slope+noise(x,z,14,27)>.55+reg.gap/55;
+      boolean steep=b.cliff!=null&&slope>(w.shaped||w.segments.length>0?1.65:5);
+      String exposed=scree&&!(w.shaped&&steep)?t.rock:steep?b.cliff:null;
+      if(b.patches!=null&&b.patches.length>0&&exposed==null&&y>t.sea+2&&(w.portal==null||dist(x,z,8,8)>5)&&sites.stream().noneMatch(p->p.margin(x,z)<=0)){
+        double patch=noise(x,z,27,651)+.43*noise(x,z,9,652)+.17*noise(x,z,3,653);
+        if(patch>.29)exposed=b.patches[0];
+        else if(patch<-.52&&b.patches.length>1)exposed=b.patches[1];
+      }
       return new Column(y,b,caveTop,entrance,exposed);
     }
     double opening(int x,int z,int k){
@@ -390,6 +443,7 @@ public final class ContentTerrain extends ChunkGenerator {
       if(t.caves==0||y<4)return false;
       return y>c.caveTop?c.entrance&&y<=c.h:tunnel(x,y,z);
     }
+${javaGrowth}
     BlockState[] blocks(int x,int z,Column c){
       BlockState[] out=new BlockState[Math.max(t.sea,c.h)+1];
       Arrays.fill(out,state(t.rock));
@@ -452,9 +506,13 @@ public final class ContentTerrain extends ChunkGenerator {
        }
      }
    }
+   if(w.growth)for(var entry:s.growth(ox,oz,cols,sites).entrySet()){
+     int index=entry.getKey();
+     chunk.setBlockState(pos.set(ox+(index&15),index>>8,oz+((index>>4)&15)),state(entry.getValue()),false);
+   }
    List<Site> plants=new ArrayList<>();
    for(int i=0;i<w.groves.length;i++){
-     Grove g=w.groves[i];double density=clamp(.65+s.noise(ox+8,oz+8,74,300+i));
+     Grove g=w.groves[i];if(g.form!=null)continue;double density=clamp(.65+s.noise(ox+8,oz+8,74,300+i));
      attempt:for(int a=0;a<g.attempts;a++){
        int salt=-1000000-i*256-a*8,cx=ox>>4,cz=oz>>4;
        if(s.hash(cx,cz,salt)/4294967296.>=density*g.chance)continue;
@@ -462,6 +520,7 @@ public final class ContentTerrain extends ChunkGenerator {
        int r=v.r,x=r+(int)(s.hash(cx,cz,salt-2)%(16-2*r)),z=r+(int)(s.hash(cx,cz,salt-3)%(16-2*r)),wx=ox+x,wz=oz+z;
        Column col=cols[z*16+x];int h=col.h;
        if(h<=t.sea||!g.biomes.isEmpty()&&!g.biomes.contains(col.b.id)||w.portal!=null&&dist(wx,wz,8,8)<=r+5)continue;
+       if(h>190)for(Box box:v.boxes[0])if(h+1+box.to[1]>319)continue attempt;
        for(Site p:sites)if(p.margin(wx,wz)<=r)continue attempt;
        for(Site p:plants)if(p.margin(wx,wz)<=r)continue attempt;
        for(int u=-r;u<=r;u++)for(int b=-r;b<=r;b++){
@@ -481,7 +540,10 @@ public final class ContentTerrain extends ChunkGenerator {
    if(ox==0&&oz==0&&w.portal!=null){
      int y=t.sea+6;
      for(int x=6;x<=11;x++)for(int z=6;z<=10;z++)chunk.setBlockState(pos.set(x,y,z),state(t.rock),false);
-     for(int x=7;x<=10;x++)for(int j=0;j<=4;j++)if(x==7||x==10||j==0||j==4)chunk.setBlockState(pos.set(x,y+j,8),state(w.portal.frame),false);
+     for(int x=7;x<=10;x++)for(int j=0;j<=4;j++){
+       String block=x==7||x==10||j==0||j==4?w.portal.frame:w.portal.surface;
+       if(block!=null)chunk.setBlockState(pos.set(x,y+j,8),state(block),false);
+     }
    }
    return CompletableFuture.completedFuture(chunk);
  }
@@ -493,7 +555,7 @@ public final class ContentTerrain extends ChunkGenerator {
      boolean ok=true;
      for(int i=0;i<4;i++)for(int j=0;j<5;j++){
        var b=level.getBlockState(base.relative(dir,i).above(j));
-       if(!(i==0||i==3||j==0||j==4?b.is(frame):b.isAir()))ok=false;
+       if(!(i==0||i==3||j==0||j==4?b.is(frame):g.surface==null?b.isAir():b.is(state(g.surface).getBlock())))ok=false;
      }
      if(ok)return true;
    }
@@ -508,11 +570,11 @@ public final class ContentTerrain extends ChunkGenerator {
      returns.remove(player);
      if(player.isSpectator()||!player.isAlive()||cooldowns.getOrDefault(player,0)>now)continue;
      for(Realm realm:worlds){
-       Gate g=realm.portal;if(g==null||!BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString().equals(g.key))continue;
+       Gate g=realm.portal;if(g==null||g.surface==null&&!BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString().equals(g.key))continue;
        var dimension=ResourceKey.create(Registries.DIMENSION,ResourceLocation.fromNamespaceAndPath(NS,realm.id));
        var level=player.serverLevel();boolean back=level.dimension().equals(dimension);
        if(!back&&!level.dimension().equals(Level.OVERWORLD))continue;
-       BlockPos feet=player.blockPosition();if(!gate(level,feet,g))continue;
+       BlockPos feet=player.blockPosition();if(g.surface!=null&&!level.getBlockState(feet).is(state(g.surface).getBlock())||!gate(level,feet,g))continue;
        String prefix=NS+"."+realm.id+"=";
        String link=player.getTags().stream().filter(a->a.startsWith(prefix)).findFirst().orElse(null);
        ServerLevel dest=back?server.overworld():server.getLevel(dimension);
@@ -520,7 +582,8 @@ public final class ContentTerrain extends ChunkGenerator {
        BlockPos at=new BlockPos(8,realm.terrain.sea+7,7);
        if(back){try{at=BlockPos.of(Long.parseLong(link.substring(prefix.length())));}catch(NumberFormatException bad){continue;}}
        dest.getChunkAt(at);
-       if(!back&&!dest.getBlockState(at.below()).is(state(realm.terrain.rock).getBlock())||!dest.getBlockState(at).isAir()||!dest.getBlockState(at.above()).isAir()||!dest.getBlockState(at.below()).isFaceSturdy(dest,at.below(),Direction.UP)||back&&!gate(dest,at,g))continue;
+       if(!dest.getBlockState(at.below()).isFaceSturdy(dest,at.below(),Direction.UP))continue;
+       if(back?!gate(dest,at,g):!dest.getBlockState(at.below()).is(state(realm.terrain.rock).getBlock())||!dest.getBlockState(at).isAir()||!dest.getBlockState(at.above()).isAir())continue;
        if(!back){if(link!=null)player.removeTag(link);if(!player.addTag(prefix+feet.asLong()))continue;}
        player.teleportTo(dest,at.getX()+.5,at.getY(),at.getZ()+.5,player.getYRot(),player.getXRot());
        if(back)returns.put(player,at);cooldowns.put(player,now+g.cooldown);break;

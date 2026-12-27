@@ -9,6 +9,7 @@ import {
   defineDimension,
   terrain,
   landmark,
+  grove,
   box,
   template,
   stamp,
@@ -75,6 +76,32 @@ test("a river crosses the divide at the period boundary without cutting the inte
     assert.ok(Math.abs(height(x - 1) - height(x)) <= 1);
   }
   assert.ok(height(0) < 90);
+});
+test("regional profiles blend across a wrapped ridge and keep summit writes inside the world", () => {
+  const regions = {
+    size: 1024,
+    centers: [
+      { biome: "snow", x: -248, z: 8, uplift: 0, landform: "alpine" },
+      { biome: "sand", x: 248, z: 8, uplift: 0, landform: "mesa" },
+    ],
+    ridges: [[[272, 8, 160, 165], [-272, 8, 160, 165]]],
+  } as const;
+  const w = defineDimension("ridge", terrain({ sea: 64, regions }), flat, biome("sand", "minecraft:sand"),
+    grove("spire", { attempts: 16, chance: 1, maxSlope: 16 },
+      template("needle", box("minecraft:ice", [0, 0, 0], [0, 127, 0]))));
+  validateWorlds("test", [w]);
+  const g = createGenerator(w, "summit");
+  const height = (x: number) => g.column(x, 8).height;
+  assert.ok(height(-248) > 220 && height(-248) > height(248));
+  for (const x of [-512, 512]) {
+    assert.ok(height(x) > 180);
+    assert.ok(Math.abs(height(x - 1) - height(x + 1)) <= 4);
+  }
+  for (const op of g.plan(-16, 0)) {
+    assert.notEqual(op.kind, "structure");
+    if (op.kind === "fill") assert.ok(op.to.reduce((v, p, i) => v * (p - op.from[i] + 1), 1) <= 4096);
+  }
+  assert.ok([...g.plan(0, 0)].some(op => op.kind === "structure"));
 });
 test("large climate regions and a reachable village across world seeds", () => {
   for (const seed of ["winter-01", "623", "-20974"]) {
@@ -199,6 +226,24 @@ test("stable seed, negative boundaries, smooth ground and no double writes acros
     }
   assert.equal(labels.size, 7);
   assert.ok(found > 0);
+});
+test("a grove can cross a chunk edge and varies in height without depending on generation order", () => {
+  // A regional plane keeps the default river at the origin out of the test canopy.
+  const regions = { size: 512, centers: [{ x: 8, z: 8, uplift: 0, biome: "snow", landform: "terraces" }] } as const;
+  const w = defineDimension("forest", terrain({ regions, relief: 0 }), flat,
+    grove("oaks", { form: "tree", attempts: 12, chance: 1 }, template("oak",
+      box("minecraft:oak_log", [0, 0, 0], [0, 14, 0]),
+      box("minecraft:oak_leaves", [-4, 15, -4], [4, 17, 4]))));
+  const g = createGenerator(w, "woods"), other = createGenerator(w, "woods");
+  const points = (gen: typeof g, x: number) => [...gen.plan(x, 0)].flatMap(op =>
+    op.kind === "points" && op.block === "minecraft:oak_leaves" ? op.points : []);
+  const left = points(g, -1), right = points(g, 0);
+  assert.deepEqual(points(other, 0), right);
+  assert.deepEqual(points(other, -1), left);
+  assert.ok(left.every(([x]) => x >= -16 && x < 0) && right.every(([x]) => x >= 0 && x < 16));
+  const face = new Set(left.filter(([x]) => x === -1).map(([, y, z]) => y * 16 + z));
+  assert.ok(right.some(([x, y, z]) => x === 0 && face.has(y * 16 + z)));
+  assert.ok(new Set([...left, ...right].map(([, y]) => y)).size > 6);
 });
 test("noise is continuous at lattice borders and agrees with native ports", () => {
   const g = createGenerator(
@@ -562,6 +607,34 @@ test("portal waits for chunks, checks headroom, releases loads and round-trips",
   assert.equal(h.player.dimension, h.overworld);
   assert.equal(h.areas(), 0);
   assert.equal(h.writes(), n);
+});
+test("lit portals require an intact surface and take players both ways empty-handed", async () => {
+  const surface = "test:veil";
+  const h = harness({ ...tiny, portal: { ...tiny.portal!, surface } });
+  await h.run(8);
+  assert.equal(h.areas(), 0);
+  h.key(false);
+  for (let x = 8; x <= 9; x++) for (let y = 63; y <= 65; y++)
+    h.overworld.blocks.set([x, y, 8].join(), surface);
+  h.overworld.blocks.delete("9,65,8");
+  await h.run(8);
+  assert.equal(h.areas(), 0);
+  assert.equal(h.player.dimension, h.overworld);
+  h.overworld.blocks.set("9,65,8", surface);
+  h.load(false);
+  await h.run(4);
+  h.player.location.z += 2;
+  h.load(true);
+  await h.run(26);
+  assert.equal(h.player.dimension, h.dest);
+  assert.equal(h.dest.blocks.get("9,66,8"), surface);
+  assert.ok(h.dest.getBlock({ x: 8, y: 64, z: 7 }).isAir);
+  h.player.location.z = 8.5;
+  await h.run(14);
+  assert.equal(h.player.dimension, h.overworld);
+  await h.run(14);
+  assert.equal(h.player.dimension, h.overworld);
+  assert.equal(h.areas(), 0);
 });
 test("lost chunks regenerate after reload even when the saved cursor or completion survived", async () => {
   for (const ticks of [6, 32]) {

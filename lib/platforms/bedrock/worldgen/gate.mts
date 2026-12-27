@@ -1,6 +1,6 @@
 import type { Dimension, Vector3 as Pos } from "@minecraft/server";
 
-export function frame(d: Dimension, p: Pos, id: string) {
+export function frame(d: Dimension, p: Pos, id: string, surface?: string) {
   const { x, y, z } = p;
   if (d.getBlock({ x, y: y - 1, z })?.typeId !== id) return false;
   for (const axis of [0, 1])
@@ -13,7 +13,7 @@ export function frame(d: Dimension, p: Pos, id: string) {
             y: y - 1 + j,
             z: z + (1 - axis) * (i - offset),
           });
-          if (!b || !(i === 0 || i === 3 || j === 0 || j === 4 ? b.typeId === id : b.isAir)) {
+          if (!b || !(i === 0 || i === 3 || j === 0 || j === 4 ? b.typeId === id : surface ? b.typeId === surface : b.isAir)) {
             valid = false;
             break;
           }

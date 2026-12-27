@@ -68,6 +68,8 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
     if (t.seed !== undefined)
       check(typeof t.seed === "string" && /^[ -~]{1,80}$/.test(t.seed), "seed");
     if (t.floor !== undefined) resource(t.floor);
+    if (t.undergroundDepth !== undefined)
+      check(!!t.floor && int(t.undergroundDepth, 8, 252), "underground depth " + w.id);
     if (t.caverns !== undefined) check(range(t.caverns, 0, 0.4) && t.caves > 0, "caverns");
     resource(t.rock);
     resource(t.liquid);
@@ -82,7 +84,7 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
       biomes.add(b.id);
       resource(b.soil);
       resource(b.surface);
-      for (const v of [b.beach, b.cliff, b.ice]) if (v !== undefined) resource(v);
+      for (const v of [b.beach, b.cliff, b.ice, ...(b.patches ?? [])]) if (v !== undefined) resource(v);
       check(
         [b.temperature, b.moisture, b.elevation].every((v) => range(v, -10, 10)),
         "climate " + b.id,
@@ -96,6 +98,10 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
       for (const pt of points) {
         check(biomes.has(pt.biome) && !centers.has(pt.biome) && [pt.x, pt.z].every(v =>
           int(v, -size / 2, size / 2 - 1) && (v & 15) === 8) && range(pt.uplift, -64, 64), "region " + pt.biome);
+        if (pt.landform !== undefined) {
+          check(["alpine", "mesa", "karst", "caldera", "dunes", "terraces", "crags", "basin"].includes(pt.landform),
+            "landform " + pt.biome);
+        }
         centers.set(pt.biome, pt);
       }
       for (const [paths, ridge] of [[t.regions.ridges, true], [t.regions.rivers, false]] as const) {
@@ -115,13 +121,15 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
     }
     const pads: { x: number; z: number; r: number }[] = w.portal ? [{ x: 8, z: 8, r: 14 }] : [];
     let randomSites = false;
+    const habitats = ["bank", "shelter", "open", "slope", "ridge"];
     for (const f of w.features) {
+      if (f.habitat !== undefined) check(f.kind === "scatter" && habitats.includes(f.habitat), "habitat " + f.block);
       resource(f.block);
       check(
         int(f.attempts, 1, 128) &&
           int(f.size, 1, 64) &&
           int(f.minY, 0, 180) &&
-          int(f.maxY, f.minY, 180) &&
+          int(f.maxY, f.minY, f.kind === "scatter" ? 252 : 180) &&
           f.biomes.every((b) => biomes.has(b)),
         "distribution " + f.block,
       );
@@ -138,6 +146,10 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
           s.biomes.every((v) => biomes.has(v)),
         "structure " + s.id,
       );
+      if (s.kind === "grove" && s.habitat !== undefined)
+        check(!!s.form && habitats.includes(s.habitat), "habitat " + s.id);
+      if (s.kind === "grove" && s.form !== undefined)
+        check(["tree", "rock", "ground"].includes(s.form), "grove form " + s.id);
       if (s.kind === "landmark") {
         if (s.depth !== undefined) check(int(s.depth, 0, t.sea), "depth " + s.id);
         if (s.maxSurfaceY !== undefined)
@@ -202,7 +214,11 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
       }
     }
     if (w.portal) {
-      const { frame, key, cooldown, command } = w.portal;
+      const { frame, key, cooldown, command, surface } = w.portal;
+      if (surface !== undefined) {
+        resource(surface);
+        check(surface !== frame && surface !== "minecraft:air", "portal surface " + w.id);
+      }
       if (command !== undefined) {
         resource(command);
         check(

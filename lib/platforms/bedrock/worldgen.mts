@@ -35,7 +35,7 @@ export async function bedrockWorldgen(c: Config, worlds: WorldDefinition[], file
           },
         },
       });
-    for (const [name, data] of Object.entries(bakedStructures(c.root, w))) {
+    for (const [name, data] of Object.entries(bakedStructures(c.root, { ...w, groves: w.groves.filter(g => !g.form) }))) {
       files[root + "structures/" + c.id + "/" + w.id + "/" + name + ".mcstructure"] = data;
     }
   }

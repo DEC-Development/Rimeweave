@@ -79,15 +79,13 @@ export function portals(api: Native, ns: string, jobs: Job[]) {
         }
       }
       const now = player.location;
-      if (
-        player.dimension.id !== origin.id ||
-        (!command &&
-          (Math.floor(now.x) !== feet.x ||
-            Math.floor(now.y) !== feet.y ||
-            Math.floor(now.z) !== feet.z ||
-            !frame(origin, feet, gate.frame)))
-      )
-        return;
+      if (player.dimension.id !== origin.id) return;
+      if (!command) {
+        // Allow walking through the veil while the destination chunks are loading.
+        const moved = Math.max(Math.abs(Math.floor(now.x) - feet.x), Math.abs(Math.floor(now.y) - feet.y),
+          Math.abs(Math.floor(now.z) - feet.z));
+        if (moved > (gate.surface ? 5 : 0) || !frame(origin, feet, gate.frame, gate.surface)) return;
+      }
       if (directReturn) {
         const safe = landing(dest, at);
         if (
@@ -105,9 +103,8 @@ export function portals(api: Native, ns: string, jobs: Job[]) {
         !floor ||
         floor.isLiquid ||
         floor.typeId !== (back ? gate.frame : job.def.terrain.rock) ||
-        !dest.getBlock(at)?.isAir ||
-        !dest.getBlock({ ...at, y: at.y + 1 })?.isAir ||
-        (back && !frame(dest, at, gate.frame))
+        (back ? !frame(dest, at, gate.frame, gate.surface) :
+          !dest.getBlock(at)?.isAir || !dest.getBlock({ ...at, y: at.y + 1 })?.isAir)
       )
         throw Error("Destination obstructed or gate broken");
       if (!back) {
@@ -129,33 +126,31 @@ export function portals(api: Native, ns: string, jobs: Job[]) {
       const last = returns.get(player.id);
       if (last) {
         const p = player.location;
-        if (
-          player.dimension.id === "minecraft:overworld" &&
-          Math.floor(p.x) === last.x &&
-          Math.floor(p.y) === last.y &&
-          Math.floor(p.z) === last.z
-        )
-          continue;
+        if (player.dimension.id === "minecraft:overworld" && Math.floor(p.y) === last.y) {
+          const dx = Math.abs(Math.floor(p.x) - last.x), dz = Math.abs(Math.floor(p.z) - last.z);
+          if (dx + dz === 0 || (dx + dz === 1 && jobs.some(job => job.def.portal?.surface &&
+            player.dimension.getBlock(p)?.typeId === job.def.portal.surface))) continue;
+        }
         returns.delete(player.id);
       }
       if (waiting.has(player.id) || cooldown.has(player.id)) continue;
       const held = player
         .getComponent("minecraft:equippable")
         ?.getEquipment(api.EquipmentSlot.Mainhand)?.typeId;
-      if (!held) continue;
       for (const job of jobs) {
         const gate = job.def.portal,
           origin = player.dimension;
         if (
           !gate ||
-          held !== gate.key ||
+          (!gate.surface && held !== gate.key) ||
           !(origin.id === "minecraft:overworld" || origin.id === job.id)
         )
           continue;
         const p = player.location,
           feet = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
         try {
-          if (!origin.isChunkLoaded(feet) || !frame(origin, feet, gate.frame)) continue;
+          if (!origin.isChunkLoaded(feet) || (gate.surface && origin.getBlock(feet)?.typeId !== gate.surface) ||
+            !frame(origin, feet, gate.frame, gate.surface)) continue;
         } catch {
           continue;
         }

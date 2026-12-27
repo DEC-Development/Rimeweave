@@ -196,6 +196,19 @@ export function javaItemSource(
     methods.push(
       `@Override public UseAnim getUseAnimation(ItemStack stack){return UseAnim.${animation};}`,
     );
+    if (item.use?.repeatTicks && hooks?.onUse) {
+      methods.push(`@Override public void onUseTick(Level level,LivingEntity actor,ItemStack stack,int remaining){
+        int elapsed=${duration}-remaining;
+        if(actor instanceof ServerPlayer p && p.isAlive() && elapsed>0 && elapsed%${item.use.repeatTicks}==0){
+          ContentEvents.item(p,stack,"onUse",Map.of("hand",p.getUsedItemHand()==InteractionHand.OFF_HAND?"offhand":"mainhand"));
+        }
+      }`);
+      // Repeated durability syncs must not lower and re-equip the item while casting.
+      if (!neo && !forge)
+        methods.push(`@Override public boolean allowComponentsUpdateAnimation(Player player,InteractionHand hand,ItemStack oldStack,ItemStack newStack){
+          return !player.isUsingItem() || player.getUsedItemHand()!=hand;
+        }`);
+    }
     methods.push(`@Override public ItemStack finishUsingItem(ItemStack stack,Level level,LivingEntity actor){
       ${hooks?.onConsume || hooks?.onUseComplete ? "ItemStack before=stack.copy();" : ""}
       ItemStack result=${item.food ? "super.finishUsingItem(stack,level,actor)" : "stack"};

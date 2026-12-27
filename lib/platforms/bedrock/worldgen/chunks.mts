@@ -71,7 +71,8 @@ export function chunkStore(api: Native, ns: string, def: WorldDefinition) {
         op.kind === "fill"
           ? new api.BlockVolume(pos(op.from), pos(op.to))
           : new api.ListBlockVolume(op.points.map(pos)),
-        op.block,
+        op.block.startsWith("minecraft:") && op.block.endsWith("_leaves")
+          ? api.BlockPermutation.resolve(op.block, { persistent_bit: true }) : op.block,
       );
   }
 

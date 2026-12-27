@@ -56,6 +56,10 @@ export function validateItemUse(c: Config, item: ItemPlan, requireTexture: (path
       (!Number.isFinite(item.use.movementModifier) || item.use.movementModifier < 0)
     )
       throw Error("Invalid item use movement modifier: " + item.id);
+    const repeat = item.use.repeatTicks;
+    if (repeat !== undefined &&
+        (!Number.isInteger(repeat) || repeat < 1 || !item.use.durationTicks || repeat >= item.use.durationTicks || !item.events?.onUse))
+      throw Error("Invalid onUse repeat interval: " + item.id);
     for (const [ticks, limit] of [
       [item.use.durationTicks, 600000],
       [item.use.cooldownTicks, 72000],

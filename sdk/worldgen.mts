@@ -9,7 +9,14 @@ export interface Regions {
   readonly size: number;
   /** Search this far from each centre for a level site, in multiples of 16 blocks. */
   readonly searchRadius?: number;
-  readonly centers: readonly { readonly biome: string; readonly x: number; readonly z: number; readonly uplift: number }[];
+  readonly centers: readonly {
+    readonly biome: string;
+    readonly x: number;
+    readonly z: number;
+    readonly uplift: number;
+    /** Local relief between the mapped ridges and rivers. */
+    readonly landform?: "alpine" | "mesa" | "karst" | "caldera" | "dunes" | "terraces" | "crags" | "basin";
+  }[];
   /** Cross sections along a crest, from the divide to the foot of the slope. */
   readonly ridges?: readonly (readonly (readonly [x: number, z: number, radius: number, rise: number])[])[];
   /** Bank-to-centre distance includes the floodplain and canyon walls. */
@@ -18,6 +25,8 @@ export interface Regions {
 export interface Terrain {
   readonly regions?: Regions;
   readonly floor?: BlockId;
+  /** Keep this many layers below the surface. Ore heights are measured from the local floor. */
+  readonly undergroundDepth?: number;
   /** Widen sections of the tunnel network into chambers. */
   readonly caverns?: number;
   readonly kind: "terrain";
@@ -58,6 +67,8 @@ export interface Biome {
   readonly ice?: BlockId;
   readonly beach?: BlockId;
   readonly cliff?: BlockId;
+  /** Patch materials for exposed ground between groves. */
+  readonly patches?: readonly BlockId[];
   readonly temperature: number;
   readonly moisture: number;
   readonly elevation: number;
@@ -66,7 +77,7 @@ export function biome(
   id: string,
   surface: BlockId,
   climate: Partial<
-    Pick<Biome, "temperature" | "moisture" | "elevation" | "soil" | "ice" | "beach" | "cliff">
+    Pick<Biome, "temperature" | "moisture" | "elevation" | "soil" | "ice" | "beach" | "cliff" | "patches">
   > = {},
 ): Biome {
   return {
@@ -170,8 +181,13 @@ export function landmark(
     kind: "landmark",
   };
 }
+/** Local conditions within a biome, shared by the surface and its vegetation. */
+export type Habitat = "bank" | "shelter" | "open" | "slope" | "ridge";
 export interface Grove {
+  readonly habitat?: Habitat;
   readonly kind: "grove";
+  /** Grow each specimen at its world position, clipping the result into adjoining chunks. */
+  readonly form?: "tree" | "rock" | "ground";
   readonly id: string;
   readonly attempts: number;
   readonly maxSlope: number;
@@ -182,7 +198,7 @@ export interface Grove {
 /** Cluster small templates around a coherent moisture field, with per-chunk attempts. */
 export function grove(
   id: string,
-  options: Partial<Pick<Grove, "attempts" | "maxSlope" | "biomes" | "chance">>,
+  options: Partial<Pick<Grove, "attempts" | "maxSlope" | "biomes" | "chance" | "form" | "habitat">>,
   ...variants: Template[]
 ): Grove {
   return {
@@ -197,6 +213,7 @@ export function grove(
   };
 }
 export interface Feature {
+  readonly habitat?: Habitat;
   readonly kind: "scatter" | "ore";
   readonly block: BlockId | BlockRef;
   readonly attempts: number;
@@ -218,13 +235,15 @@ export function scatter(block: BlockId | BlockRef, options: Distribution = {}): 
     block,
   };
 }
-export function ore(block: BlockId | BlockRef, options: Distribution = {}): Feature {
+export function ore(block: BlockId | BlockRef, options: Omit<Distribution, "habitat"> = {}): Feature {
   return { attempts: 3, minY: 4, maxY: 48, size: 8, biomes: [], ...options, kind: "ore", block };
 }
 export interface Gate {
   readonly kind: "portal";
   readonly frame: BlockId;
   readonly key: BlockId;
+  /** Passable block filling a lit gate. The key is only used to ignite it. */
+  readonly surface?: BlockId;
   readonly cooldown: number;
   /** Optional Bedrock command for player-initiated round trips without a frame. */
   readonly command?: `${string}:${string}`;
@@ -232,10 +251,10 @@ export interface Gate {
 export function portal(
   frame: BlockId,
   key: BlockId,
-  options: number | { cooldown?: number; command?: Gate["command"] } = 60,
+  options: number | { cooldown?: number; command?: Gate["command"]; surface?: BlockId } = 60,
 ): Gate {
-  const { cooldown = 60, command } = typeof options === "number" ? { cooldown: options } : options;
-  return { kind: "portal", frame, key, cooldown, command };
+  const { cooldown = 60, command, surface } = typeof options === "number" ? { cooldown: options } : options;
+  return { kind: "portal", frame, key, cooldown, command, ...(surface !== undefined ? { surface } : {}) };
 }
 export interface WorldDefinition {
   readonly wiki?: import("./wiki.mts").WikiNotes;

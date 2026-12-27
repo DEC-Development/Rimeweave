@@ -58,7 +58,30 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   const rules=javaItemRules(c.id,content,true,!!gameEvents);
   const views = content.rendering ? worldViewSources(c.id) : undefined;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
-  const mixins = [playerMotion?.mixinName, rules?.name, views?.name, fog?.fabric?.name].filter(Boolean);
+  // On 1.21.1, shutdown passes an unlimited budget. An unload can requeue itself
+  // until generation releases its reference on the server thread between passes.
+  const shutdown = content.dimensions?.length ? {
+    name: c.id + ".chunk-unload.mixins.json",
+    config: { required: true, minVersion: "0.8", package: `rimeweave.mod_${c.id}.mixin.world`,
+      compatibilityLevel: "JAVA_21", mixins: ["ChunkUnloadMixin"], injectors: { defaultRequire: 1 } },
+    source: `package rimeweave.mod_${c.id}.mixin.world;
+import java.util.function.BooleanSupplier;
+import net.minecraft.server.MinecraftServer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+@Mixin(MinecraftServer.class)
+public abstract class ChunkUnloadMixin {
+  @ModifyArg(method="stopServer",at=@At(value="INVOKE",target="Lnet/minecraft/server/level/ServerChunkCache;tick(Ljava/util/function/BooleanSupplier;Z)V"),index=0)
+  private BooleanSupplier ${c.id}$unloadBudget(BooleanSupplier original) {
+    // One batch per level. ChunkMap also drains entries above its 2000-task threshold.
+    int[] left = {2000};
+    return () -> left[0]-- > 0 && original.getAsBoolean();
+  }
+}`,
+  } : undefined;
+  const mixins = [playerMotion?.mixinName, rules?.name, views?.name, fog?.fabric?.name, shutdown?.name].filter(Boolean);
   const hudSources=hud||content.rendering||content.choices?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses,content.choices):undefined;
   const containerSources=javaContainerSources(c,content,false);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
@@ -81,6 +104,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         gameSource,
         fog,
         worldgen,
+        shutdown,
         views,
         blockData:javaBlockDataSource(c.id),
         gameEvents,
@@ -148,9 +172,18 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     mkdirSync(bridge, { recursive: true });
     if(rules){
       for(const [name,source] of Object.entries(rules.sources))writeFileSync(join(bridge,name+".java"),source);
+      if (rules.useMovement) {
+        const clientBridge = join(dir, "src", "client", "java", "rimeweave", "mod_" + c.id);
+        mkdirSync(clientBridge, { recursive: true });
+        writeFileSync(join(clientBridge, "ContentUseMovementMixin.java"), rules.useMovement);
+      }
       writeFileSync(join(dir,"src","main","resources",rules.name),JSON.stringify(rules.config));
     }
     if (worldgen) writeFileSync(join(bridge, "ContentWorldgen.java"), worldgen);
+    if (shutdown) {
+      writeFileSync(join(bridge, "ChunkUnloadMixin.java"), shutdown.source);
+      writeFileSync(join(dir, "src", "main", "resources", shutdown.name), JSON.stringify(shutdown.config));
+    }
     if(gameSource)writeFileSync(join(bridge,"GameAccess.java"),gameSource);
     writeFileSync(join(bridge,"RWBlockData.java"),javaBlockDataSource(c.id));
     if(gameEvents)writeFileSync(join(bridge,"GameEvents.java"),gameEvents);
@@ -255,6 +288,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
         name.startsWith("rimeweave/mod_" + c.id + "/GameEvents") ||
         name.startsWith("rimeweave/mod_" + c.id + "/rules/Content") ||
         name.startsWith("rimeweave/mod_" + c.id + "/mixin/view/") ||
+        name === "rimeweave/mod_" + c.id + "/mixin/world/ChunkUnloadMixin.class" ||
         name.startsWith("rimeweave/mod_" + c.id + "/Hud") ||
         name.startsWith("rimeweave/mod_" + c.id + "/Fog") ||
         name.startsWith("rimeweave/mod_" + c.id + "/mixin/fog/") ||
@@ -269,6 +303,15 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
       name.endsWith(".class")
     )
       out[name] = bytes;
+  if (shutdown) {
+    const archive = unzipSync(readFileSync(artifact));
+    const entry = Object.entries(archive).find(([name, bytes]) =>
+      name.endsWith("refmap.json") && Buffer.from(bytes).toString().includes("ChunkUnloadMixin"));
+    if (!entry) throw Error("Fabric chunk unload mixin reference map is missing");
+    const refmap = c.id + ".chunk-unload.refmap.json";
+    out[refmap] = entry[1];
+    out[shutdown.name] = JSON.stringify({ ...shutdown.config, refmap });
+  }
   if (fog?.fabric) {
     const archive=unzipSync(readFileSync(artifact));
     const entry=Object.entries(archive).find(([name,bytes])=>name.endsWith("refmap.json")&&Buffer.from(bytes).toString().includes("FogRendererMixin"));
@@ -300,7 +343,19 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
     const entry=Object.entries(archive).find(([k,v])=>k.endsWith("refmap.json")&&Buffer.from(v).toString().includes(Object.keys(rules.sources)[0]));
     if(!entry)throw Error("Fabric item rules remapping failed");
     const refmap=c.id+".item-rules.refmap.json";
-    out[refmap]=entry[1];
+    if (rules.useMovement) {
+      // Loom writes client mappings separately from the shared item rules.
+      const key = `rimeweave/mod_${c.id}/rules/ContentUseMovementMixin`;
+      const client = Object.entries(archive).find(([name, bytes]) =>
+        name.endsWith("refmap.json") && Buffer.from(bytes).toString().includes(key));
+      if (!client) throw Error("Fabric item use movement remapping failed");
+      const commonMap = JSON.parse(Buffer.from(entry[1]).toString());
+      const clientMap = JSON.parse(Buffer.from(client[1]).toString());
+      commonMap.mappings[key] = clientMap.mappings[key];
+      for (const context of Object.keys(clientMap.data))
+        commonMap.data[context][key] = clientMap.data[context][key];
+      out[refmap] = JSON.stringify(commonMap);
+    } else out[refmap] = entry[1];
     out[rules.name]=JSON.stringify({...rules.config,refmap});
   }
   if (projectileClient && !out["rimeweave/mod_" + c.id + "/ProjectileClient.class"])
@@ -331,6 +386,7 @@ export function applyFabricEntities(
   metadata.entrypoints.client ??= [];
   metadata.entrypoints.client.push(`rimeweave.generated_${c.id}.EntityClient`);
   metadata.depends["fabric-api"] = ">=" + java1211.fabric.api;
+  if(files[c.id+".chunk-unload.mixins.json"])metadata.mixins=[...(metadata.mixins??[]),c.id+".chunk-unload.mixins.json"];
   if(content.rendering)metadata.mixins=[...(metadata.mixins??[]),c.id+".world-view.mixins.json"];
   if(content.playerAnimations?.length)metadata.mixins=[...(metadata.mixins??[]),c.id+".player-motion.mixins.json"];
   if(files[c.id+".item-rules.mixins.json"])metadata.mixins=[...(metadata.mixins??[]),c.id+".item-rules.mixins.json"];

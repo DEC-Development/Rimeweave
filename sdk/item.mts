@@ -43,6 +43,8 @@ export interface ItemEquipmentEvent extends ItemUseEvent {
 /** Native use timing, measured in game ticks. An unspecified duration is instant, or 32 ticks for food. */
 export interface ItemUseDefinition {
   readonly durationTicks?: number;
+  /** Repeat onUse at this interval while the same use is held, after its initial call. */
+  readonly repeatTicks?: number;
   readonly animation?: ItemUseAnimation;
   /** Movement multiplier; "default" leaves the native value unspecified. */
   readonly movementModifier?: number | "default";
