@@ -21,6 +21,7 @@ export function javaWorldgen(id: string, worlds: WorldDefinition[], neo: boolean
     segments: landformSegments(w.terrain.regions),
     shaped: w.terrain.regions?.centers.some(c => c.landform !== undefined) ?? false,
     growth: w.groves.some(g => g.form),
+    habitats: w.groves.some(g => g.habitat) || w.features.some(f => f.habitat),
     groves: w.groves.map((g) => ({
       ...g,
       variants: g.variants.map((v) => ({
@@ -85,17 +86,17 @@ public final class ContentTerrain extends ChunkGenerator {
  record Center(String biome,int x,int z,double uplift,String landform){}
  record Regions(int size,int searchRadius,Center[] centers){}
  record Region(String biome,String adjacent,double gap,double uplift){}
- record Terrain(int sea,double scale,double warp,double relief,double caves,double caverns,String floor,String rock,String liquid,String seed,Regions regions){}
+ record Terrain(int sea,int undergroundDepth,double scale,double warp,double relief,double caves,double caverns,String floor,String rock,String liquid,String seed,Regions regions){}
  record Climate(String id,double temperature,double moisture,double elevation,String surface,String soil,String ice,String beach,String cliff,String[] patches){}
  record Box(String block,int[] from,int[] to){}
  record Variant(Box[] boxes,int[] outline,Map<String,String> pieces,String provider){}
  record Layer(boolean startingSite,Center center,Integer maxSurfaceY,int depth,int waterDepth,int spacing,int r,int blend,double chance,int maxSlope,List<String> biomes,Variant[][] variants){}
  record Gate(String frame,String key,int cooldown,String surface){}
- record Feature(String kind,String block,int attempts,int minY,int maxY,int size,List<String> biomes){}
+ record Feature(String kind,String habitat,String block,int attempts,int minY,int maxY,int size,List<String> biomes){}
  record Tree(int r,int height,String stem,String[] leaves,Box[][] boxes){}
- record Grove(String form,int attempts,int maxSlope,double chance,List<String> biomes,Tree[] variants){}
+ record Grove(String form,String habitat,int attempts,int maxSlope,double chance,List<String> biomes,Tree[] variants){}
  record Segment(double x0,double z0,double dx,double dz,double length2,double left,double right,double top,double bottom,double radius,double width,boolean river,double start,double end){}
- record Realm(String id,Terrain terrain,Segment[] segments,boolean shaped,Climate[] biomes,boolean hasAssets,Layer[] structures,boolean growth,Grove[] groves,Feature[] features,Gate portal){}
+ record Realm(String id,Terrain terrain,Segment[] segments,boolean shaped,Climate[] biomes,boolean hasAssets,Layer[] structures,boolean growth,boolean habitats,Grove[] groves,Feature[] features,Gate portal){}
  record Site(int x,int z,int h,int depth,int r,int blend,Variant variant){
     double margin(int wx,int wz){
       int a=wx-x,b=wz-z;int[] o=variant.outline;
@@ -104,7 +105,7 @@ public final class ContentTerrain extends ChunkGenerator {
       return Math.max(Math.max(Math.max(-a-o[0],a-o[1]),Math.max(-b-o[2],b-o[3])),diagonal*Math.sqrt(.5));
     }
  }
- record Column(int h,Climate b,int caveTop,boolean entrance,String exposed){}
+ record Column(int h,Climate b,int caveTop,boolean entrance,String exposed,int floorY,int sealFrom,String habitat){}
  static final Realm[] worlds=new Gson().fromJson(String.join("",${literal}),Realm[].class);
  static final MapCodec<ContentTerrain> CODEC=RecordCodecBuilder.mapCodec(i->i.group(
     BiomeSource.CODEC.fieldOf("biome_source").forGetter(ContentTerrain::getBiomeSource),
@@ -387,9 +388,7 @@ public final class ContentTerrain extends ChunkGenerator {
       }
       return out;
     }
-    Column column(int x,int z,List<Site> sites){
-      Region reg=t.regions==null?null:region(x,z);
-      double h=!w.shaped&&w.segments.length==0?raw(x,z):relief(x,z,reg.uplift);
+    int grade(int x,int z,double h,List<Site> sites){
       if(w.portal!=null){
         double d=t.regions==null?dist(x,z,8,8):Math.hypot(x-8,z-8);
         h=mix(t.sea+6,h,fade(clamp((d-4)/(t.regions==null?10.:28.))));
@@ -401,7 +400,20 @@ public final class ContentTerrain extends ChunkGenerator {
           h=mix(s.h,h,fade(clamp(edge)));
         }
       }
-      int y=(int)Math.round(h),caveTop=Math.min(y-4,t.sea-6);
+      return (int)Math.round(h);
+    }
+    int floorAt(int x,int z,int y,List<Site> sites){
+      if(t.undergroundDepth==0)return 0;
+      int floor=y-t.undergroundDepth;
+      for(Site p:sites)if(dist(x,z,p.x,p.z)<=p.r)floor=Math.min(floor,p.h-p.depth-4);
+      return Math.max(0,floor);
+    }
+    int bottom(int x,int z,double h,List<Site> sites){return floorAt(x,z,grade(x,z,h,sites),sites);}
+    Column column(int x,int z,List<Site> sites){
+      Region reg=t.regions==null?null:region(x,z);
+      double h=!w.shaped&&w.segments.length==0?raw(x,z):relief(x,z,reg.uplift);
+      int y=grade(x,z,h,sites),caveTop=Math.min(y-4,t.sea-6);
+      int floorY=floorAt(x,z,y,sites),sealFrom=floorY;
       Climate b=biome(x,z,y,reg);
       boolean upland=false,entrance=false;
       double slope=0;
@@ -414,23 +426,29 @@ public final class ContentTerrain extends ChunkGenerator {
           if(distance<=p.r)caveTop=Math.min(caveTop,p.h+1-p.depth-5);
         }
       }
-      if(b.cliff!=null||upland){
+      if(b.cliff!=null||upland||floorY>0||w.habitats){
         double east=raw(x+1,z),west=raw(x-1,z),south=raw(x,z+1),north=raw(x,z-1);
+        if(floorY>0)sealFrom=Math.min(floorY,1+Math.min(
+          Math.min(bottom(x+1,z,east,sites),bottom(x-1,z,west,sites)),
+          Math.min(bottom(x,z+1,south,sites),bottom(x,z-1,north,sites))));
         slope=Math.abs(east-west)+Math.abs(south-north);
         if(upland&&Math.min(Math.min(east,west),Math.min(south,north))>t.sea+1){
           caveTop=y-4;
           entrance=noise(x+31,z-23,19,650)>.52-.24*clamp(slope/4)&&tunnel(x,caveTop,z)&&tunnel(x,caveTop-1,z);
         }
       }
+      double shelter=w.habitats?noise(x,z,139,654)+.42*noise(x,z,51,655)+.16*noise(x,z,15,656):0;
+      String habitat=!w.habitats?null:y<=t.sea+7+5*shelter?"bank":y>t.sea+78+22*shelter?"ridge":
+        slope>.65+.39*shelter?"slope":shelter>.04?"shelter":"open";
       boolean scree=(w.shaped||w.segments.length>0)&&reg.gap<(w.shaped?46:120)&&y>t.sea+2&&slope+noise(x,z,14,27)>.55+reg.gap/55;
       boolean steep=b.cliff!=null&&slope>(w.shaped||w.segments.length>0?1.65:5);
       String exposed=scree&&!(w.shaped&&steep)?t.rock:steep?b.cliff:null;
       if(b.patches!=null&&b.patches.length>0&&exposed==null&&y>t.sea+2&&(w.portal==null||dist(x,z,8,8)>5)&&sites.stream().noneMatch(p->p.margin(x,z)<=0)){
-        double patch=noise(x,z,27,651)+.43*noise(x,z,9,652)+.17*noise(x,z,3,653);
+        double patch=.78*shelter+noise(x,z,27,651)+.43*noise(x,z,9,652)+.17*noise(x,z,3,653);
         if(patch>.29)exposed=b.patches[0];
         else if(patch<-.52&&b.patches.length>1)exposed=b.patches[1];
       }
-      return new Column(y,b,caveTop,entrance,exposed);
+      return new Column(y,b,caveTop,entrance,exposed,floorY,sealFrom,habitat);
     }
     double opening(int x,int z,int k){
       return t.caverns==0?0:t.caverns*fade(clamp((noise(x+17,z-13,61,600+k)-.05)/.64));
@@ -440,19 +458,21 @@ public final class ContentTerrain extends ChunkGenerator {
       return Math.abs(mix(noise(x,z,35,200+k),noise(x,z,35,201+k),f))<t.caves+mix(opening(x,z,k),opening(x,z,k+1),f);
     }
     boolean cave(int x,int y,int z,Column c){
-      if(t.caves==0||y<4)return false;
+      if(t.caves==0||y<c.floorY+4)return false;
       return y>c.caveTop?c.entrance&&y<=c.h:tunnel(x,y,z);
     }
 ${javaGrowth}
     BlockState[] blocks(int x,int z,Column c){
       BlockState[] out=new BlockState[Math.max(t.sea,c.h)+1];
-      Arrays.fill(out,state(t.rock));
-      if(t.floor!=null)out[0]=state(t.floor);
+      Arrays.fill(out,0,c.sealFrom,Blocks.AIR.defaultBlockState());
+      Arrays.fill(out,c.floorY,out.length,state(t.rock));
+      if(t.floor!=null)Arrays.fill(out,c.sealFrom,c.floorY+1,state(t.floor));
       if(t.caves>0){
-        double left=noise(x,z,35,200),a=opening(x,z,0);
-        for(int start=0;start<=c.caveTop;start+=12){
+        int first=(c.floorY+4)/12;
+        double left=noise(x,z,35,200+first),a=opening(x,z,first);
+        for(int start=first*12;start<=c.caveTop;start+=12){
           double right=noise(x,z,35,201+start/12),b=opening(x,z,1+start/12);
-          for(int y=Math.max(4,start);y<=Math.min(start+11,c.caveTop);y++){
+          for(int y=Math.max(c.floorY+4,start);y<=Math.min(start+11,c.caveTop);y++){
             double f=fade((y-start)/12.);
             if(Math.abs(mix(left,right,f))<t.caves+mix(a,b,f))out[y]=Blocks.AIR.defaultBlockState();
           }
@@ -487,7 +507,7 @@ ${javaGrowth}
      int x=ox+i%16,z=oz+i/16;
      Column col=cols[i]=s.column(x,z,sites);
      BlockState[] blocks=s.blocks(x,z,col);
-     for(int y=0;y<blocks.length;y++)if(!blocks[y].isAir())chunk.setBlockState(pos.set(x,y,z),blocks[y],false);
+     for(int y=col.sealFrom;y<blocks.length;y++)if(!blocks[y].isAir())chunk.setBlockState(pos.set(x,y,z),blocks[y],false);
    }
    for(int fi=0;fi<w.features.length;fi++){
      Feature f=w.features[fi];boolean above=f.kind.equals("scatter");
@@ -497,8 +517,9 @@ ${javaGrowth}
        int x=(int)(s.hash(cx,cz,salt)%16),z=(int)(s.hash(cx,cz,salt+1)%16),y=f.minY+(int)(s.hash(cx,cz,salt+2)%(f.maxY-f.minY+1));
        for(int step=0;step<f.size;step++){
          Column col=cols[z*16+x];int wx=ox+x,wz=oz+z;
-         boolean ok=above?!col.entrance&&col.h>=Math.max(t.sea,f.minY)&&col.h<=f.maxY&&(w.portal==null||dist(wx,wz,8,8)>5)&&sites.stream().noneMatch(p->p.margin(wx,wz)<=0):y>=f.minY&&y<=f.maxY&&y<=col.h-4&&!s.cave(wx,y,wz,col);
-         if(ok&&(f.biomes.isEmpty()||f.biomes.contains(col.b.id)))chunk.setBlockState(pos.set(wx,above?col.h+1:y,wz),block,false);
+         int h=above?col.h+1:y+col.floorY;
+         boolean ok=above?!col.entrance&&(f.habitat==null||f.habitat.equals(col.habitat))&&col.h>=Math.max(t.sea,f.minY)&&col.h<=f.maxY&&(w.portal==null||dist(wx,wz,8,8)>5)&&sites.stream().noneMatch(p->p.margin(wx,wz)<=0):y>=f.minY&&y<=f.maxY&&h<=col.h-4&&(t.undergroundDepth==0||y>=4)&&!s.cave(wx,h,wz,col);
+         if(ok&&(f.biomes.isEmpty()||f.biomes.contains(col.b.id)))chunk.setBlockState(pos.set(wx,h,wz),block,false);
          switch((int)(s.hash(cx,cz,salt+step+3)%(above?4:6))){
            case 0->x++;case 1->x--;case 2->z++;case 3->z--;case 4->y++;case 5->y--;
          }
