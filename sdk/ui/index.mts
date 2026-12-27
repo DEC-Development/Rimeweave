@@ -107,13 +107,23 @@ export interface PlayerHud {
 export function definePlayerHud(definition: PlayerHud): PlayerHud {
   return definition;
 }
+export interface ChoiceSkin {
+  readonly background: `textures/${string}.png`;
+  readonly button: `textures/${string}.png`;
+  readonly selected: `textures/${string}.png`;
+  readonly hover: `textures/${string}.png`;
+  readonly ink: Color;
+  readonly label: Color;
+}
 export interface ChoiceForm {
+  /** A 360 x 202 background with room for two rows and a page preview. */
+  skin?: ChoiceSkin;
   title:string;
   rows:readonly {label:string;choices:readonly string[];selected:number}[];
   preview:(values:readonly number[])=>HudNode;
 }
 export interface HudAPI {
-  /** Poll until the player confirms (indices) or cancels (null). Backed by Fabric and Bedrock. */
+  /** Poll until the player confirms (indices) or cancels (null). Supported on Fabric, Forge, NeoForge and Bedrock. */
   openChoices(player:Pick<Player,"id">,form:ChoiceForm):()=>number[]|null|undefined;
   mount(hud: PlayerHud): () => void;
   open(player: { readonly id: string }, screen: import("./screen.mts").ScreenDefinition): void;

@@ -56,7 +56,7 @@ export function applyNeoForgeEntities(
   const forge=loader==="forge";
   if (!forge&&!runtime && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return;
   const fog = javaFogSources(c.id,fogs,loader);
-  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,false,!!fog):undefined;
+  const gameSource=runtime?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,false,!!fog,content.choices):undefined;
   const gameEvents=runtime?javaGameEventsSource(c.id,"neoforge"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const e of entities) {
@@ -71,7 +71,7 @@ export function applyNeoForgeEntities(
   const pkg = "rimeweave.mod_" + c.id;
   const rules=javaItemRules(c.id,content,false,!!gameEvents);
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],loader);
-  const hudSources=hud||content.rendering?javaHudSources(c,loader,content.rendering,content.screens,content.itemUses):undefined;
+  const hudSources=hud||content.rendering||content.choices?javaHudSources(c,loader,content.rendering,content.screens,content.itemUses,content.choices):undefined;
   const containerSources=javaContainerSources(c,content,true);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
   const projectileClient=javaProjectileSources(c,content,true).client;

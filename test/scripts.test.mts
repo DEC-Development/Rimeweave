@@ -37,6 +37,8 @@ function fixture() {
         case "dimension.setBlock":
           current.states = a.states as typeof current.states;
           return;
+        case "entity.find":
+          return a.id === player.id ? player : null;
         case "entity.snapshot":
           return {
             alive: true,
@@ -178,6 +180,28 @@ test("held item writes use the captured hand and stop on replacement by the same
   await f.tick();
   assert.deepEqual(f.log, ["particle", "offhand/2"]);
   assert.equal(f.timers.size, 0);
+});
+
+test("isAlive skips unloaded or replaced handles and propagates live snapshot errors", () => {
+  const identity = { id: "a", typeId: "test:summon" };
+  let current: typeof identity | null = null;
+  let alive: boolean | undefined;
+  const game = createGameAccess((op, args) => {
+    assert.equal(args.id, identity.id);
+    if (op === "entity.find") return current;
+    if (op === "entity.snapshot" && alive !== undefined) return { alive };
+    throw Error(op);
+  }, info => ({ ...info, state: undefined, triggerEvent() {} }));
+  const entity = game.entity(identity);
+  assert.equal(entity.isAlive, false);
+  current = { ...identity, typeId: "test:other" };
+  assert.equal(entity.isAlive, false);
+  current = identity;
+  assert.throws(() => entity.isAlive, /entity\.snapshot/);
+  alive = false;
+  assert.equal(entity.isAlive, false);
+  alive = true;
+  assert.equal(entity.isAlive, true);
 });
 
 test("actions are shared across handles, cancellable and disposed with the runtime", async () => {

@@ -2,7 +2,7 @@ import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { ArmorSlot } from "../../../sdk/item.mts";
 import type { Config } from "../../project/types.mts";
 import type { Files } from "../../build/artifacts.mts";
-import { wornAnimation, heldGeometry, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
+import { modelMotion, heldGeometry, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 import { chargeTicks, rangedAppearance } from "../../compiler/items/projectiles.mts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -131,7 +131,7 @@ export function itemAttachable(c: Config, item: ItemPlan, rp: string, files: Fil
     if (armor.geometry) {
       const geometry = loadItemGeometry(c, { geometry: armor.geometry });
       const modelPath = join(c.root, "assets", armor.geometry.slice(0, -".geo.json".length));
-      const motion = wornAnimation(modelPath, geometry.bones.map((bone) => bone.name));
+      const motion = modelMotion(modelPath, geometry.bones.map((bone) => bone.name));
       const animation = motion?.tracks ? {
         loop: true, animation_length: motion.duration,
         bones: Object.fromEntries([...motion.tracks].map(([name, frames]) => [name, {

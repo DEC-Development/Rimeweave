@@ -144,14 +144,16 @@ export function bindActions(
         if (running.get(channel) === active) active.plan.state.onTick?.(self);
       }
     },
-    dispose(resetVisuals = false) {
+    dispose(resetVisuals = false, isLoaded?: (owner: Entity) => boolean) {
       disposed = true;
       self.cancelAction?.("main");
       for (const channel of running.keys()) self.cancelAction?.(channel);
       if (controls.get(entity.id) === api) controls.delete(entity.id);
       try {
         // A disposed runtime may be replaced while the entity is still in the world.
-        if (resetVisuals && entity.isAlive)
+        if (!resetVisuals || !running.size) return;
+        if (isLoaded && !isLoaded(entity)) return;
+        if (entity.isAlive)
           for (const channel of running.keys()) entity.triggerEvent(actionStopEvent(channel));
       } finally {
         running.clear();

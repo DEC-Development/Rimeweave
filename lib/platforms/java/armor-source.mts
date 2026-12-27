@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ContentDefinitions } from "../../compiler/content.mts";
 import type { Config } from "../../project/types.mts";
-import { wornAnimation, javaArmorMesh, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
+import { modelMotion, javaArmorMesh, loadItemGeometry } from "../../compiler/models/item-geometry.mts";
 
 const float = (value: number) => String(value) + "f";
 const tuple = (values: readonly number[]) => values.map(float).join(",");
@@ -21,7 +21,7 @@ export function javaArmorClient(
     if (!gear || gear.slot === "offhand" || !gear.geometry) continue;
     const geometry = loadItemGeometry(c, { geometry: gear.geometry });
     const parts = javaArmorMesh(geometry, gear.slot);
-    const motion = wornAnimation(join(c.root, "assets", gear.geometry.slice(0, -".geo.json".length)), geometry.bones.map(b => b.name));
+    const motion = modelMotion(join(c.root, "assets", gear.geometry.slice(0, -".geo.json".length)), geometry.bones.map(b => b.name));
     const method = "armor" + index;
     const setup = partNames.map(
       (name) =>

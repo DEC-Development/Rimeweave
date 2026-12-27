@@ -166,6 +166,7 @@ test("strider load hook drives the model and native properties with the same pla
   const sync = createPropertySync(cfg.id, { [native.typeId]: propertyLayout(cfg.id, strider) });
   const game = createGameAccess(
     (op, args) => {
+      if (op === "entity.find") return args.id === native.id ? native : null;
       if (op === "entity.snapshot") return { alive: true, position, dimension: "overworld" };
       if (op === "entity.pose") return { position, yaw, onGround: !air };
       if (op === "dimension.raycastBlock") {

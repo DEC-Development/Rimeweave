@@ -18,17 +18,21 @@ export function keyframes(value: unknown, clip: string, channel: string): Keyfra
     return [{ time: 0, pre: v, post: v, mode: 0 }];
   }
   if (!value || typeof value !== "object") throw Error("Invalid animation channel: " + clip);
-  return Object.entries(value).map(([time, frame]) => {
+  const entries = Object.entries(value).sort(([a], [b]) => Number(a) - Number(b));
+  return entries.map(([time, frame], index) => {
     const t = Number(time);
     if (!Number.isFinite(t) || t < 0) throw Error("Invalid animation keyframe time: " + time);
     if (Array.isArray(frame) || isChannelNumber(frame)) {
       const v = asVector(frame);
-      return { time: t, pre: v, post: v, mode: 0 };
+      // Blockbench's spline key also curves the segment leading to the next plain
+      // vector. Samplers read the segment mode from its end, including at whole seconds.
+      const previous = entries[index - 1]?.[1] as { lerp_mode?: string } | undefined;
+      return { time: t, pre: v, post: v, mode: previous?.lerp_mode === "catmullrom" ? 1 : 0 };
     }
     const data = frame as { pre?: unknown; post?: unknown; lerp_mode?: string };
     if (!data || ![undefined, "linear", "catmullrom", "step"].includes(data.lerp_mode))
       throw Error("Unsupported keyframe interpolation: " + clip);
     const pre = asVector(data.pre ?? data.post), post = asVector(data.post ?? data.pre);
     return { time: t, pre, post, mode: data.lerp_mode === "catmullrom" ? 1 : data.lerp_mode === "step" ? 2 : 0 };
-  }).sort((a,b)=>a.time-b.time);
+  });
 }

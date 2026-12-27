@@ -23,6 +23,12 @@ final class UiMotion {
   static double mix(double a,double b,double t){return a+(b-a)*t;}
   static int color(JsonObject node,float opacity){String hex=node.get("color").getAsString().substring(1);long value=Long.parseLong(hex,16);int rgba=hex.length()==6?(int)(0xff000000L|value):(int)((value&255)<<24|value>>>8);return (rgba&0xffffff)|(Math.round(((rgba>>>24)&255)*opacity)<<24);}
   static int number(JsonObject node,String key){return node.get(key).getAsInt();}
+  // GuiGraphics clips in screen coordinates, even when the panel has its own origin and scale.
+  private static void clipBounds(GuiGraphics g,int x,int y,int right,int bottom){
+    var pose=g.pose().last().pose();
+    g.enableScissor(Math.round(pose.m30()+x*pose.m00()),Math.round(pose.m31()+y*pose.m11()),
+                    Math.round(pose.m30()+right*pose.m00()),Math.round(pose.m31()+bottom*pose.m11()));
+  }
   static void draw(GuiGraphics g,JsonArray nodes,int ox,int oy,Frame motion){
     draw(g,nodes,ox,oy,motion,0L);
   }
@@ -44,16 +50,16 @@ final class UiMotion {
         if(f<=0)continue;
         int dx=(int)Math.round(w*f),dy=(int)Math.round(h*f);
         switch(clip.get("from").getAsString()){
-          case "right" -> g.enableScissor(x+w-dx,y,x+w,y+h);
-          case "bottom" -> g.enableScissor(x,y+h-dy,x+w,y+h);
-          case "top" -> g.enableScissor(x,y,x+w,y+dy);
-          default -> g.enableScissor(x,y,x+dx,y+h);
+          case "right" -> clipBounds(g,x+w-dx,y,x+w,y+h);
+          case "bottom" -> clipBounds(g,x,y+h-dy,x+w,y+h);
+          case "top" -> clipBounds(g,x,y,x+w,y+dy);
+          default -> clipBounds(g,x,y,x+dx,y+h);
         }
       }
       try { switch(n.get("kind").getAsString()){
         case "rect" -> g.fill(x,y,x+w,y+h,color(n,motion.opacity()));
         case "image" -> {g.setColor(1,1,1,motion.opacity());try{g.blit(ResourceLocation.fromNamespaceAndPath("${c.id}",n.get("texture").getAsString()),x,y,w,h,0f,0f,w,h,w,h);}finally{g.setColor(1,1,1,1);}}
-        case "text" -> {String text=n.get("text").getAsString(),align=n.get("align").getAsString();int start=align.equals("center")?x+(w-font.width(text))/2:align.equals("right")?x+w-font.width(text):x;int tint=color(n,motion.opacity());if((tint>>>24)>3){g.enableScissor(x,y,x+w,y+h);g.drawString(font,text,start,y+(h-font.lineHeight)/2,tint,n.get("shadow").getAsBoolean());g.disableScissor();}}
+        case "text" -> {String text=n.get("text").getAsString(),align=n.get("align").getAsString();int start=align.equals("center")?x+(w-font.width(text))/2:align.equals("right")?x+w-font.width(text):x;int tint=color(n,motion.opacity());if((tint>>>24)>3){clipBounds(g,x,y,x+w,y+h);g.drawString(font,text,start,y+(h-font.lineHeight)/2,tint,n.get("shadow").getAsBoolean());g.disableScissor();}}
       }} finally {if(clipped)g.disableScissor();}
     }
   }

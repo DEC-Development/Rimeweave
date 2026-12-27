@@ -335,7 +335,7 @@ export function javaArmorMesh(geometry: Geometry, slot: ArmorSlot): ArmorMeshPar
 }
 
 /** A motion sidecar stores a timed rotation loop in model units (seconds and degrees). */
-export function wornAnimation(modelPath: string, boneNames: readonly string[]) {
+export function modelMotion(modelPath: string, boneNames: readonly string[]) {
   const motionPath = modelPath + ".motion.json",
     posePath = modelPath + ".pose";
   const motion = existsSync(motionPath);
@@ -346,21 +346,21 @@ export function wornAnimation(modelPath: string, boneNames: readonly string[]) {
   const bones = motion ? data?.bones : data;
   if (!bones || typeof bones !== "object" || Array.isArray(bones) ||
       Object.keys(bones).some((name) => !boneNames.includes(name)))
-    throw Error("Invalid wearable animation bones: " + path);
+    throw Error("Invalid model animation bones: " + path);
   if (!motion) return { pose: bones };
 
   const duration = data.duration;
   if (!Number.isFinite(duration) || duration <= 0)
-    throw Error("Invalid wearable animation duration: " + path);
+    throw Error("Invalid model animation duration: " + path);
   const animatedBones = Object.entries(bones).map(([name, channels]) => {
     const rotation = (channels as { rotation?: Record<string, unknown> } | null)?.rotation;
     if (!rotation || typeof rotation !== "object" || Array.isArray(rotation) || !Object.keys(rotation).length)
-      throw Error("Invalid wearable rotation channel: " + path + " (" + name + ")");
+      throw Error("Invalid model rotation channel: " + path + " (" + name + ")");
     const frames = Object.entries(rotation).map(([time, angle]) => {
       const seconds = Number(time);
       if (!time.trim() || !Number.isFinite(seconds) || seconds < 0 || seconds > duration ||
           !Array.isArray(angle) || angle.length !== 3 || !angle.every(Number.isFinite))
-        throw Error("Invalid wearable rotation frame: " + path + " (" + name + ")");
+        throw Error("Invalid model rotation frame: " + path + " (" + name + ")");
       return [seconds, angle as Vec3] as const;
     });
     return [name, frames.sort((a, b) => a[0] - b[0])] as const;

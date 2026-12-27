@@ -45,7 +45,7 @@ export const items=createItemAPI(itemSource);
 export const system = ${global}.system;
 export const particles = createParticleManager({spawn:world.spawnParticle},system);
 world.spawnParticle=particles.spawn;
-export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),livePlayers:()=>world.getPlayers(),choices:typeof __RIMEWEAVE_FABRIC__!=="undefined"&&__RIMEWEAVE_FABRIC__?(op,args)=>JSON.parse(nativeWorld.__game("player.choices."+op,JSON.stringify(args))):undefined,open:(player,screen)=>nativeWorld.__hud(player,JSON.stringify({screen})),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
+export const hud=createHudRuntime(${JSON.stringify(modId)},system,{players:()=>world.getPlayers(),livePlayers:()=>world.getPlayers(),choices:typeof __RIMEWEAVE_CHOICES__!=="undefined"&&__RIMEWEAVE_CHOICES__?(op,args)=>JSON.parse(nativeWorld.__game("player.choices."+op,JSON.stringify(args))):undefined,open:(player,screen)=>nativeWorld.__hud(player,JSON.stringify({screen})),send:(player,frame)=>nativeWorld.__hud(player,JSON.stringify(frame))});
 export const entities = createEntityBindings({world, system}, {watch(typeId) { world.__watchEntityEvents(typeId,true); return {
   drain() { return world.__entityEvents(typeId).map(record => {const [entityId,eventId]=record.split('\\t');return {entityId,eventId};}); },
   dispose() {world.__watchEntityEvents(typeId,false);}
@@ -103,7 +103,7 @@ export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|unde
     target: "es2020",
     sourcemap: "inline",
     logLevel: "silent",
-    define: { __RIMEWEAVE_FABRIC__: String(fabric) },
+    define: { __RIMEWEAVE_FABRIC__: String(fabric), __RIMEWEAVE_CHOICES__: String(host === "java" && !!content.choices) },
     inject: registry.inject,
     plugins: [
       projectSources(c,"runtime"),

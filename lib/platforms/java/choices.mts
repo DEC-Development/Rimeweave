@@ -25,19 +25,19 @@ export function choicePackets(id: string) {
     if(state.values()!=null){if(state.values().startsWith("~"))forms.put(player,new Reply(state.session(),null));else forms.remove(player);}
     return state.values();
   }
-  private static void registerChoices(){
-    PayloadTypeRegistry.playC2S().register(Reply.TYPE,Reply.CODEC);
-    ServerPlayNetworking.registerGlobalReceiver(Reply.TYPE,(reply,ctx)->{
-      var player=ctx.player();
-      Reply state=forms.get(player);
-      if(state!=null&&state.session()==reply.session()&&(state.values()==null||state.values().startsWith("~")))forms.put(player,reply);
-    });
+  private static void receiveChoice(net.minecraft.world.entity.player.Player sender,Reply reply){
+    if(!(sender instanceof ServerPlayer player))return;
+    Reply state=forms.get(player);
+    if(state!=null&&state.session()==reply.session()&&(state.values()==null||state.values().startsWith("~")))forms.put(player,reply);
   }`;
 }
 
-export const choiceScreen = `
+export function choiceScreen(id: string, send: string) {
+  return `
   private static final class ChoiceScreen extends net.minecraft.client.gui.screens.Screen {
     private final JsonArray rows;
+    private final JsonObject skin;
+    private final int ink, labelColor;
     private final int[] selection;
     private final int session;
     private boolean submitted;
@@ -45,22 +45,42 @@ export const choiceScreen = `
     private int left,top,w,h;
     ChoiceScreen(JsonObject plan){
       super(net.minecraft.network.chat.Component.literal(plan.get("title").getAsString()));
+      skin=plan.getAsJsonObject("skin");
+      ink=skin==null?0xffc1ccdd:0xff000000|Integer.parseInt(skin.get("ink").getAsString().substring(1),16);
+      labelColor=skin==null?0xffedf4ff:0xff000000|Integer.parseInt(skin.get("label").getAsString().substring(1),16);
       preview=plan.getAsJsonArray("draw");session=number(plan,"choiceSession");rows=plan.getAsJsonArray("rows");selection=new int[rows.size()];
       for(int i=0;i<rows.size();i++)selection[i]=number(row(i),"selected");
     }
     private JsonObject row(int i){return rows.get(i).getAsJsonObject();}
     private JsonArray labels(int i){return row(i).getAsJsonArray("choices");}
     @Override public boolean isPauseScreen(){return false;}
+    private void reply(String values){
+      if(Minecraft.getInstance().getConnection()!=null)${send}(new HudPackets.Reply(session,values));
+    }
     private void select(int row,int value){
       if(selection[row]==value)return;
       selection[row]=value;
-      ClientPlayNetworking.send(new HudPackets.Reply(session,"~"+java.util.Arrays.toString(selection)));
+      reply("~"+java.util.Arrays.toString(selection));
+    }
+    private ResourceLocation texture(String name){
+      return ResourceLocation.fromNamespaceAndPath("${id}",skin.get(name).getAsString());
     }
     private void button(int x,int y,int span,String label,int row,int value,Runnable click){
-      addRenderableWidget(new net.minecraft.client.gui.components.Button(x,y,span,19,net.minecraft.network.chat.Component.literal(label),b->click.run(),message->message.get()){
+      int start=skin==null?x:left+Math.round((x-left)*w/360f);
+      int size=skin==null?span:left+Math.round((x-left+span)*w/360f)-start;
+      addRenderableWidget(new net.minecraft.client.gui.components.Button(start,y,size,19,net.minecraft.network.chat.Component.literal(label),b->click.run(),message->message.get()){
         @Override public void renderWidget(GuiGraphics g,int mx,int my,float dt){
           boolean selected=row==-2||row>=0&&selection[row]==value,hover=isHoveredOrFocused();
           int ax=getX(),ay=getY(),end=ax+getWidth();
+          if(skin!=null){
+            var tile=texture(selected?"selected":hover?"hover":"button");
+            int width=getWidth();
+            g.blit(tile,ax,ay,5,19,0f,0f,5,19,48,19);
+            g.blit(tile,ax+5,ay,width-10,19,5f,0f,38,19,48,19);
+            g.blit(tile,end-5,ay,5,19,43f,0f,5,19,48,19);
+            g.drawCenteredString(ChoiceScreen.this.font,getMessage(),ax+width/2,ay+5,labelColor);
+            return;
+          }
           int edge=hover?0xfff9cf86:selected?0xff35e3d0:0xff364459;
           g.fill(ax,ay,end,ay+19,edge);
           g.fill(ax+1,ay+1,end-1,ay+18,selected?0xff135352:hover?0xff33445a:0xff1b283b);
@@ -69,9 +89,10 @@ export const choiceScreen = `
       });
     }
     @Override protected void init(){
-      w=Math.min(372,width-8);h=68+Math.max(rows.size(),6)*23;left=(width-w)/2;top=(height-h)/2;
+      w=Math.min(skin==null?372:360,width-8);h=skin==null?68+Math.max(rows.size(),6)*23:202;left=(width-w)/2;top=(height-h)/2;
       for(int i=0;i<rows.size();i++){
         int index=i,x=left+147,y=top+29+i*23,space=w-155,n=labels(i).size();
+        if(skin!=null){x=left+146;y=top+30+i*23;space=201;}
         if(n>5){
           button(x,y,27,"−",i,-1,()->select(index,Math.max(0,selection[index]-1)));
           button(x+space-30,y,27,"+",i,-1,()->select(index,Math.min(n-1,selection[index]+1)));
@@ -80,13 +101,33 @@ export const choiceScreen = `
           button(x+space*j/n,y,space*(j+1)/n-space*j/n-3,labels(i).get(j).getAsString(),i,j,()->select(index,value));
         }
       }
-      button(left+w-158,top+h-28,67,"取消",-1,-1,this::onClose);
-      button(left+w-86,top+h-28,75,"完成",-2,-1,()->{submitted=true;onClose();});
+      button(skin==null?left+w-158:left+187,skin==null?top+h-28:top+171,skin==null?67:69,"取消",-1,-1,this::onClose);
+      button(skin==null?left+w-86:left+263,skin==null?top+h-28:top+171,skin==null?75:77,"完成",-2,-1,()->{submitted=true;onClose();});
     }
     @Override public void removed(){
-      if(Minecraft.getInstance().getConnection()!=null)ClientPlayNetworking.send(new HudPackets.Reply(session,submitted?java.util.Arrays.toString(selection):""));
+      reply(submitted?java.util.Arrays.toString(selection):"");
     }
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float dt){
+      if(skin!=null){
+        g.fill(0,0,width,height,0x83170e08);
+        g.pose().pushPose();
+        g.pose().translate(left,top,0);
+        g.pose().scale(w/360f,1,1);
+        g.blit(texture("background"),0,0,360,202,0f,0f,360,202,360,202);
+        g.drawString(font,title,229-font.width(title)/2,11,ink,false);
+        for(int i=0;i<rows.size();i++){
+          int y=35+i*23;
+          String name=row(i).get("label").getAsString();
+          g.drawString(font,name,126-font.width(name)/2,y,ink,false);
+          if(labels(i).size()>5){
+            String value=labels(i).get(selection[i]).getAsString();
+            g.drawString(font,value,245-font.width(value)/2,y,ink,false);
+          }
+        }
+        UiMotion.draw(g,preview,8,29,UiMotion.sample(null,0L),0L);
+        g.pose().popPose();
+        return;
+      }
       g.fill(0,0,width,height,0x80040a16);
       g.fill(left-2,top-2,left+w+2,top+h+2,0xff070b15);
       g.fill(left-1,top-1,left+w+1,top+h+1,0xff465570);
@@ -105,3 +146,4 @@ export const choiceScreen = `
       g.fill(left+9,top+h-35,left+w-10,top+h-34,0xff29394c);
     }
   }`;
+}

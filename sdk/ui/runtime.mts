@@ -24,6 +24,7 @@ export function createHudRuntime(
   system: { runInterval(fn: () => void, ticks: number): number; clearRun(handle: number): void },
   transport: Transport,
 ): HudAPI & { dispose(): void } {
+  const forms = new Map<string, object>();
   const active = new Map<
     string,
     {
@@ -77,11 +78,12 @@ export function createHudRuntime(
     if (timer !== undefined) return;
     timer = system.runInterval(() => {
       const online = new Set(transport.players().map((player) => player.id));
+      for (const id of forms.keys()) if (!online.has(id)) forms.delete(id);
       for (const [id, entry] of active) {
         if (!online.has(id)) active.delete(id);
         else if (transport.refresh) send(id, entry);
       }
-      if (!active.size) stop();
+      if (!active.size && !forms.size) stop();
     }, 20);
   }
   function stop() {
@@ -136,26 +138,36 @@ export function createHudRuntime(
             transport.send(id, null, hideTitle(namespace));
           }
         if (!active.size) {
-          stop();
+          if (!forms.size) stop();
           stopMotion();
         }
       };
     },
-    openChoices({id},{title,rows,preview}) {
+    openChoices({id},{title,rows,preview,skin}) {
       const send=transport.choices;
       if(!send)throw Error("This runtime does not support choice forms");
       if(!rows.length||rows.length>7||rows.some(r=>!Number.isInteger(r.selected)||r.selected<0||r.selected>=r.choices.length))throw RangeError("Invalid choice rows");
       const draw=(values:number[])=>resolveHud(layoutHud({id:"preview",anchor:"center",state:{},root:preview(values)}),{}).draw;
-      send("open",{id,title,rows,draw:draw(rows.map(row=>row.selected))});
-      return ()=>{
-        const reply=send("read",{id});
-        if(reply==null)return undefined;
-        if(typeof reply!=="string"||!/^~?\[\d+(, ?\d+)*\]$/.test(reply))return null;
-        const update=reply.startsWith("~");
-        const values:number[]=JSON.parse(update?reply.slice(1):reply);
-        if(values.length!==rows.length||!values.every((v,i)=>v<rows[i].choices.length))return null;
-        if(!update)return values;
-        send("preview",{id,draw:draw(values)});
+      if (skin && (rows.length > 2 || ![skin.background, skin.button, skin.selected, skin.hover].every(
+        path => /^textures\/[a-z0-9_/-]+\.png$/.test(path)) || ![skin.ink, skin.label].every(color => /^#[0-9a-f]{6}$/i.test(color))))
+        throw RangeError("Invalid choice skin or row count");
+      const session = {};
+      send("open", { id, title, rows, ...(skin ? { skin } : {}), draw: draw(rows.map(row => row.selected)) });
+      forms.set(id, session);
+      start();
+      return () => {
+        // Replacing a form also cancels its poller before it can consume the new reply.
+        if (forms.get(id) !== session) return null;
+        const reply = send("read", { id });
+        if (reply == null) return undefined;
+        forms.delete(id);
+        if (typeof reply !== "string" || !/^~?\[\d+(, ?\d+)*\]$/.test(reply)) return null;
+        const update = reply.startsWith("~");
+        const values: number[] = JSON.parse(update ? reply.slice(1) : reply);
+        if (values.length !== rows.length || !values.every((v,i) => v < rows[i].choices.length)) return null;
+        if (!update) return values;
+        send("preview", { id, draw: draw(values) });
+        forms.set(id, session);
         return undefined;
       };
     },
@@ -184,9 +196,10 @@ export function createHudRuntime(
     },
     hide(player) {
       if (active.delete(player.id)) transport.send(player.id, null, hideTitle(namespace));
-      if (!active.size) stop();
+      if (!active.size && !forms.size) stop();
     },
     dispose() {
+      forms.clear();
       mounted = undefined;
       stopMotion();
       if (!active.size) {

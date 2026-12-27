@@ -50,6 +50,9 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
   let timer: number | undefined;
   let tickNumber = 0;
   const disposers = new Set<() => void>();
+  function isLoaded(owner: Entity) {
+    return !world.getEntity || world.getEntity(owner.id)?.typeId === owner.typeId;
+  }
   function tick() {
     tickNumber++;
     for (const [typeId, binding] of [...bindings]) {
@@ -104,10 +107,16 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
   }
   return {
     currentTick: () => tickNumber,
-    resources(scope: Scope) {
+    isLoaded,
+    resources(scope: Scope, owner: Entity) {
       return {
         own: (dispose: () => void) => scope.own(dispose),
-        interval: (callback: () => void, ticks: number) => scope.interval(system, callback, ticks),
+        interval: (callback: () => void, ticks: number) => scope.interval(system, () => {
+          // A timer can remove the owner after discovery but before this interval fires.
+          // The next discovery pass still owns onDetach and closes the scope.
+          if (!isLoaded(owner)) return;
+          callback();
+        }, ticks),
       };
     },
     defineStaticActions(typeId: string, definition: EntityPlan) {
@@ -224,7 +233,7 @@ export function bindEntityDefinitions(
       const scope = new Scope();
       const pose = rig && attachModel(entity, rig, bindings.currentTick);
       if (pose) scope.own(pose.dispose);
-      const controller = definition.controller?.(entity, bindings.resources(scope)) ?? {};
+      const controller = definition.controller?.(entity, bindings.resources(scope, entity)) ?? {};
       const states = definition.stateMachine?.states;
       const cueCallbacks = new Map(
         Object.entries(states ?? {}).flatMap(([state, definition]) =>
@@ -273,7 +282,7 @@ export function bindEntityDefinitions(
           pending.delete(entity.id);
           try { controller.onDetach?.(reason); }
           finally {
-            try { actionBinding?.dispose(reason === "dispose"); }
+            try { actionBinding?.dispose(reason === "dispose", bindings.isLoaded); }
             finally { scope.close(); }
           }
         },

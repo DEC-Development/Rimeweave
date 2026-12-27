@@ -12,6 +12,7 @@ import {
   zero,
 } from "../../compiler/entities/visuals.mts";
 import * as molang from "./property-layout.mts";
+import { bedrockEntityLayer } from "./entity-layers.mts";
 import { bedrockMotionAssets } from "./motion.mts";
 import { clipIdentifier } from "../../compiler/entities/motion.mts";
 import { visualCondition, visualNumber } from "../../compiler/entities/visual-condition.mts";
@@ -29,23 +30,77 @@ export function bedrockEntityVisuals(
   prefix: string,
   particleDefinitions: ParticleDocument[] = [],
 ) {
-  entity=prepareVisualEntity(c,entity);
+  entity = prepareVisualEntity(c, entity);
+  const layer = bedrockEntityLayer(entity);
+  const native = entity.appearance?.animation === "native" ? layer : undefined;
+  const scale = entity.appearance?.scale;
+  if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0))
+    throw Error("Invalid model scale: " + entity.id);
+  if (!entity.client) {
+    const texture = entity.appearance?.texture?.replace(/^[a-z0-9_.-]+:/, "").replace(/\.png$/, "");
+    if (!layer || !texture?.startsWith("textures/")) throw Error("Missing model texture: " + entity.id);
+    entity = { ...entity, client: { geometry: layer.geometry, texture } };
+  }
   const client = entity.client!;
-  if (!hasTypedVisuals(entity))
-    return {
-      materials: { default: client.material ?? "entity_alphatest" },
-      textures: { default: client.texture },
-      geometry: { default: client.geometry },
-      ...(client.animations ? { animations: client.animations } : {}),
-      ...(client.animate ? { scripts: { animate: client.animate } } : {}),
-      render_controllers: [client.renderController ?? "controller.render.default"],
+  const imports = legacyBindings(entity);
+  const animations: Record<string, string> = { ...native?.animations, ...client.animations },
+    animate = [...(client.animate ?? [])];
+  // Preserve authored weights even when the same animation is bound under another alias.
+  const playbackName = (entry: string | Record<string, string>) =>
+    typeof entry === "string" ? entry : Object.keys(entry)[0];
+  const playing = new Set(animate.map(entry => animations[playbackName(entry)]));
+  function playOnce(entry: string | Record<string, string>) {
+    const id = animations[playbackName(entry)];
+    if (playing.has(id)) return;
+    playing.add(id);
+    animate.push(entry);
+  }
+  if (native) {
+    for (const entry of native.animate) {
+      const name = playbackName(entry);
+      if (animations[name] === native.animations[name]) playOnce(entry);
+    }
+  }
+  const preAnimation = [
+    ...(native?.preAnimation ?? []).filter(line => !imports?.preAnimation.includes(line)),
+    ...(imports?.preAnimation ?? []),
+  ];
+  const initialize = imports?.initialize ?? [];
+  const particleEffects: Record<string, string> = { ...native?.particleEffects },
+    soundEffects: Record<string, string> = {};
+  const renderControllers: (string | Record<string, string>)[] = [],
+    textures: Record<string, string> = { default: client.texture };
+  let geometry = client.geometry;
+  const layerRender = client.render || client.renderController || imports?.renderControllers.length ? undefined : layer;
+  const materials: Record<string, string> = layerRender ? { ...layerRender.materials } : { default: "entity_alphatest" };
+  if (client.material) materials.default = client.material;
+  if (!client.render) {
+    if (imports?.renderControllers.length) {
+      Object.assign(textures, imports.textures, { default: client.texture });
+      renderControllers.push(...imports.renderControllers);
+    } else renderControllers.push(client.renderController ?? layerRender?.renderController ?? "controller.render.default");
+  }
+  function description() {
+    const scripts = {
+      ...(scale !== undefined ? { scale: String(scale) } : {}),
+      ...(animate.length ? { animate } : {}),
+      ...(preAnimation.length ? { pre_animation: preAnimation } : {}),
+      ...(initialize.length ? { initialize } : {}),
     };
+    return {
+      materials,
+      textures,
+      geometry: { default: geometry },
+      ...(Object.keys(animations).length ? { animations } : {}),
+      ...(Object.keys(scripts).length ? { scripts } : {}),
+      ...(Object.keys(particleEffects).length ? { particle_effects: particleEffects } : {}),
+      ...(Object.keys(soundEffects).length ? { sound_effects: soundEffects } : {}),
+      render_controllers: renderControllers,
+    };
+  }
+  if (!hasTypedVisuals(entity)) return description();
   const plan = loadVisuals(c, entity),
     stem = `${c.id}.${entity.id}`;
-  const animations: Record<string, string> = { ...client.animations },
-    animate: (string | Record<string, string>)[] = [...(client.animate ?? [])];
-  const particleEffects: Record<string, string> = {},
-    soundEffects: Record<string, string> = {};
   const write = (path: string, value: unknown) => {
     const full = prefix + path;
     if (Object.hasOwn(files, full)) throw Error("Duplicate visual asset: " + full);
@@ -80,7 +135,6 @@ export function bedrockEntityVisuals(
     const reference = effectReference(value);
     return "particle" in value ? { ...reference, bind_to_actor: false } : reference;
   }
-  let geometry = client.geometry;
   if (Object.keys(client.locators ?? {}).length) {
     geometry = `geometry.${stem}.rw`;
     const model = structuredClone(plan.geometry);
@@ -159,7 +213,7 @@ export function bedrockEntityVisuals(
     }
     const id = `controller.animation.${stem}.rw_${controller.name}`;
     controllers[id] = { initial_state: controller.initial, states };
-    if (!controller.nested) animate.push(alias(id));
+    if (!controller.nested) playOnce(alias(id));
   }
   if (Object.keys(controllers).length)
     write(`animation_controllers/rw_${entity.id}.json`, {
@@ -190,9 +244,6 @@ export function bedrockEntityVisuals(
       format_version: "1.8.0",
       animations: cueAnimations,
     });
-  const renderControllers: (string | Record<string, string>)[] = [],
-    materials: Record<string, string> = { default: client.material ?? "entity_alphatest" },
-    textures: Record<string, string> = { default: client.texture };
   if (client.render) {
     const definitions: Record<string, unknown> = {},
       materialDefs: Record<string, unknown> = { version: "1.0.0" };
@@ -306,27 +357,10 @@ export function bedrockEntityVisuals(
       files[path] = JSON.stringify(table, null, 2);
     }
   }
-  const imports=legacyBindings(entity);
-  if (!client.render) {
-    if (imports?.renderControllers.length) {
-      Object.assign(textures, imports.textures, {default:client.texture});
-      renderControllers.push(...imports.renderControllers);
-    } else renderControllers.push(client.renderController ?? "controller.render.default");
-  }
   const parameters = Object.entries(client.parameters ?? {}).map(([name,value]) => {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw Error("Invalid animation parameter: " + name);
     return `variable.${name}=${visualNumber(value,entity,c.id, molang,false)};`;
   });
-  const preAnimation=[...(imports?.preAnimation??[]),...parameters,...trailUpdates];
-  const initialize=imports?.initialize??[];
-  return {
-    materials,
-    textures,
-    geometry: { default: geometry },
-    ...(Object.keys(animations).length ? { animations } : {}),
-    ...((animate.length || preAnimation.length || initialize.length) ? { scripts: { ...(animate.length ? {animate} : {}), ...(preAnimation.length ? {pre_animation:preAnimation} : {}), ...(initialize.length?{initialize}:{}) } } : {}),
-    ...(Object.keys(particleEffects).length ? { particle_effects: particleEffects } : {}),
-    ...(Object.keys(soundEffects).length ? { sound_effects: soundEffects } : {}),
-    render_controllers: renderControllers,
-  };
+  preAnimation.push(...parameters, ...trailUpdates);
+  return description();
 }

@@ -201,7 +201,10 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
       set velocity(value) { call("entity.velocity",{id,value:point(value)}); },
       get eyePosition() { return call<Vector3>("entity.eye",{id}); },
       get viewDirection() { return snapshot().viewDirection; },
-      get isAlive() { return snapshot().alive; },
+      get isAlive() {
+        // A handle can outlive its entity. Only the identity lookup accepts an unloaded ID.
+        return findIdentity(id)?.typeId === identity.typeId && snapshot().alive;
+      },
       setState(state){if(!/^[a-z][a-z0-9_]{0,31}$/.test(state))throw Error("Invalid entity state: "+state);native.triggerEvent("rw_set_state_"+state);},
       get passengers(){return call<Identity[]>("entity.passengers",{id}).map(entity);},
       equip(slot, value) {
@@ -290,7 +293,11 @@ export function createGameAccess(invoke: (operation: string, args: Arguments) =>
     bindRenderHost(value,invoke);
     dimensions.set(id,value);return value;
   }
-  function getEntity(id:string) {const identity=call<Identity | null>("entity.find",{id});return identity?entity(identity):undefined;}
+  function findIdentity(id: string) { return call<Identity | null>("entity.find", { id }); }
+  function getEntity(id: string) {
+    const identity = findIdentity(id);
+    return identity ? entity(identity) : undefined;
+  }
   function getPlayer(id:string) {
     const value=getEntity(id);return value?.typeId==="minecraft:player"?value as Player:undefined;
   }

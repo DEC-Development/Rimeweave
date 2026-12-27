@@ -1,10 +1,10 @@
-import {choicePackets,choiceScreen} from "../fabric/choices.mts";
+import { choicePackets, choiceScreen } from "./choices.mts";
 import type { Config } from "../../project/types.mts";
 import { ruleEvents } from "./rule-events.mts";
 import { clientScreen } from "./screen.mts";
 import type { ScreenPlan } from "../../compiler/ui/screen.mts";
 import { worldRenderHook, worldRenderSource } from "./render-source.mts";
-export function javaHudSources(c: Config, target: "fabric" | "neoforge" | "forge", rendering=false, screens:ScreenPlan[]=[], uses:{item:string;fn:string}[]=[]) {
+export function javaHudSources(c: Config, target: "fabric" | "neoforge" | "forge", rendering=false, screens:ScreenPlan[]=[], uses:{item:string;fn:string}[]=[], choices=false) {
   const events = ruleEvents(c.id,target,uses,screens.length > 0);
   const neo = target === "neoforge",
     forge = target === "forge",
@@ -27,16 +27,31 @@ public final class HudPackets {
   ${
     forge
       ? `private static final SimpleChannel CHANNEL=ChannelBuilder.named(Frame.TYPE.id()).networkProtocolVersion(1).simpleChannel();
-  public static void register(IEventBus bus){${events.hooks}CHANNEL.messageBuilder(Frame.class,NetworkDirection.PLAY_TO_CLIENT).codec(Frame.CODEC).consumerMainThread((packet,context)->receiver.accept(packet.json())).add();CHANNEL.build();net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e)->e.getDispatcher().register(net.minecraft.commands.Commands.literal("rimeweave_${c.id}_hud").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.argument("frame",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx->{send(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frame"));return 1;}))));}
+  public static void register(IEventBus bus){${events.hooks}
+    CHANNEL.messageBuilder(Frame.class,NetworkDirection.PLAY_TO_CLIENT).codec(Frame.CODEC).consumerMainThread((packet,context)->receiver.accept(packet.json())).add();
+    ${choices ? `CHANNEL.messageBuilder(Reply.class,NetworkDirection.PLAY_TO_SERVER).codec(Reply.CODEC)
+      .consumerMainThread((reply,context)->receiveChoice(context.getSender(),reply)).add();` : ""}
+    CHANNEL.build();
+    net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.RegisterCommandsEvent e)->e.getDispatcher().register(net.minecraft.commands.Commands.literal("rimeweave_${c.id}_hud").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.argument("frame",com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx->{send(ctx.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(ctx,"frame"));return 1;}))));
+  }
+  ${choices ? "static void sendReply(Reply reply){CHANNEL.send(reply,PacketDistributor.SERVER.noArg());}" : ""}
   public static void send(ServerPlayer player,String frame){CHANNEL.send(new Frame(frame),player.connection.getConnection());}`
       : neo
       ? `public static void register(IEventBus bus){${events.hooks}bus.addListener(HudPackets::payloads);}
-  private static void payloads(RegisterPayloadHandlersEvent event){event.registrar("1").playToClient(Frame.TYPE,Frame.CODEC,(packet,context)->context.enqueueWork(()->receiver.accept(packet.json())));}
+  private static void payloads(RegisterPayloadHandlersEvent event){
+    var registrar=event.registrar("1");
+    registrar.playToClient(Frame.TYPE,Frame.CODEC,(packet,context)->context.enqueueWork(()->receiver.accept(packet.json())));
+    ${choices ? "registrar.playToServer(Reply.TYPE,Reply.CODEC,(reply,context)->receiveChoice(context.player(),reply));" : ""}
+  }
   public static void send(ServerPlayer player,String frame){PacketDistributor.sendToPlayer(player,new Frame(frame));}`
-      : `public static void register(){${events.hooks}${rendering?"registerChoices();":""}PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);}
+      : `public static void register(){${events.hooks}
+    PayloadTypeRegistry.playS2C().register(Frame.TYPE,Frame.CODEC);
+    ${choices ? `PayloadTypeRegistry.playC2S().register(Reply.TYPE,Reply.CODEC);
+    ServerPlayNetworking.registerGlobalReceiver(Reply.TYPE,(reply,context)->receiveChoice(context.player(),reply));` : ""}
+  }
   public static void send(ServerPlayer player,String frame){if(ServerPlayNetworking.canSend(player,Frame.TYPE))ServerPlayNetworking.send(player,new Frame(frame));}`
   }
-  ${rendering && target==="fabric" ? choicePackets(c.id) : ""}
+  ${choices ? choicePackets(c.id) : ""}
   ${events.methods}
 }`;
   const reset = rendering ? `{frame=null;surfaces.clear();${target==="fabric"?"HudWorldViews.clear();":""}}` : "frame=null";
@@ -63,11 +78,11 @@ public final class HudClient {
     }
   }
   ${rendering ? worldRenderSource(target==="fabric") : ""}
-  ${rendering && target==="fabric" ? choiceScreen : ""}
+  ${choices ? choiceScreen(c.id, forge ? "HudPackets.sendReply" : neo ? "net.neoforged.neoforge.network.PacketDistributor.sendToServer" : "ClientPlayNetworking.send") : ""}
   ${screens.length ? clientScreen(c.id, screens) : ""}
   private static void receive(String data){
     JsonElement value=JsonParser.parseString(data);JsonObject next=value.isJsonObject()?value.getAsJsonObject():null;
-    ${rendering && target==="fabric" ? 'if(next!=null&&next.has("choiceSession")){var game=Minecraft.getInstance();if(next.has("rows"))game.setScreen(new ChoiceScreen(next));else if(game.screen instanceof ChoiceScreen form&&form.session==number(next,"choiceSession"))form.preview=next.getAsJsonArray("draw");return;}' : ""}
+    ${choices ? 'if(next!=null&&next.has("choiceSession")){var game=Minecraft.getInstance();if(next.has("rows"))game.setScreen(new ChoiceScreen(next));else if(game.screen instanceof ChoiceScreen form&&form.session==number(next,"choiceSession"))form.preview=next.getAsJsonArray("draw");return;}' : ""}
     ${screens.length ? 'if(next!=null&&next.has("screen")){openScreen(next.get("screen").getAsString());return;}' : ""}
     ${rendering && target==="fabric" ? 'if(next!=null&&next.has("worldView")){HudWorldViews.receive(next);return;}' : ""}
     ${rendering ? 'if(next!=null&&next.has("surface")){surface(next);return;}' : ""}

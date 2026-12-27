@@ -36,7 +36,7 @@ import {
 export function fabricEntities(c: Config, entities: EntityPlan[], particles: ParticleAsset[] = [], content: ContentDefinitions = emptyContent, hud=false, worldgen?: string, fogs: readonly Fog[] = []): Files {
   if (c.mode!=="runtime" && !entities.length && !particles.length && !hasContent(content) && !hud && !worldgen) return {};
   const fog = javaFogSources(c.id,fogs,"fabric");
-  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,!!content.rendering,!!fog):undefined;
+  const gameSource=c.mode==="runtime"?javaGameSource(c.id,!!content.playerAnimations?.length,content.rendering,!!content.rendering,!!fog,content.choices):undefined;
   const gameEvents=c.mode==="runtime"?javaGameEventsSource(c.id,"fabric"):undefined;
   const models=entities.map((entity,index)=>javaEntityModel(c,entity,index,particles));
   for (const entity of entities) {
@@ -59,7 +59,7 @@ export function fabricEntities(c: Config, entities: EntityPlan[], particles: Par
   const views = content.rendering ? worldViewSources(c.id) : undefined;
   const playerMotion=javaPlayerMotionSources(c,content.playerAnimations??[],"fabric");
   const mixins = [playerMotion?.mixinName, rules?.name, views?.name, fog?.fabric?.name].filter(Boolean);
-  const hudSources=hud||content.rendering?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses):undefined;
+  const hudSources=hud||content.rendering||content.choices?javaHudSources(c,"fabric",content.rendering,content.screens,content.itemUses,content.choices):undefined;
   const containerSources=javaContainerSources(c,content,false);
   const uiMotion=hudSources||containerSources?javaUiMotion(c):undefined;
   const projectileClient=javaProjectileSources(c,content,false).client;

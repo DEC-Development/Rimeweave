@@ -105,6 +105,77 @@ test("definitions bind native triggers and state hooks per instance and release 
   assert.equal(ticks.size, 0);
 });
 
+test("an entity removed between discovery and its interval is never accessed again", () => {
+  const entity = { id: "a", typeId: "demo:summon" } as Entity;
+  let loaded = true, runs = 0, next = 0;
+  const timers = new Map<number, () => void>();
+  const bindings = createEntityBindings({
+    world: {
+      getEntities: () => loaded ? [entity] : [],
+      getEntity: () => loaded ? entity : undefined,
+    },
+    system: {
+      runInterval(fn) { timers.set(++next, fn); return next; },
+      clearRun(id) { timers.delete(id); },
+    },
+  }, { watch: () => ({ drain: () => [], dispose() {} }) });
+  bindEntityDefinitions("demo", [{
+    id: "summon", health: 5, size: { width: 1, height: 1 },
+    controller(_self, resources) {
+      resources.interval(() => { runs++; }, 1);
+      return {};
+    },
+  }], bindings);
+  timers.get(1)!();
+  timers.get(2)!();
+  timers.get(1)!();
+  loaded = false;
+  timers.get(2)!();
+  assert.equal(runs, 1);
+  timers.get(1)!();
+  assert.equal(timers.size, 1);
+  bindings.dispose();
+});
+
+test("disposing bindings resets running visuals only for loaded, living entities", () => {
+  const events: string[] = [], released: string[] = [];
+  const actors = ["gone", "live", "dead", "idle"].map(id => ({
+    id, typeId: "demo:summon", state: "idle",
+    get isAlive() {
+      if (id === "gone") throw Error("Entity no longer loaded: " + id);
+      return id !== "dead";
+    },
+    triggerEvent(name: string) { events.push(id + ":" + name); },
+  } as unknown as Entity));
+  const loaded = new Map(actors.map(entity => [entity.id, entity]));
+  let tick!: () => void;
+  const bindings = createEntityBindings({
+    world: {
+      getEntities: () => [...loaded.values()],
+      getEntity(id) {
+        assert.notEqual(id, "idle");
+        return loaded.get(id);
+      },
+    },
+    system: { runInterval(fn) { tick = fn; return 1; }, clearRun() {} },
+  }, { watch: () => ({ drain: () => [], dispose() {} }) });
+  bindEntityDefinitions("demo", [{
+    id: "summon", health: 5, size: { width: 1, height: 1 },
+    stateMachine: { initial: "idle", states: { idle: {} } },
+    parallelActions: { ward: { channel: "shield", state: {} } },
+    controller(self, resources) {
+      resources.own(() => released.push(self.id));
+      return { onAttach() { if (self.id !== "idle") self.actions!.start("ward"); } };
+    },
+  }], bindings);
+  tick();
+  events.length = 0;
+  loaded.delete("gone"); // Shutdown precedes the next discovery tick.
+  bindings.dispose();
+  assert.deepEqual(events, ["live:rw_action_stop_shield"]);
+  assert.deepEqual(released, actors.map(entity => entity.id));
+});
+
 test("disposing a binding during attachment stops callbacks and still permits rebinding", () => {
   let callback = () => {},
     disposed = 0,

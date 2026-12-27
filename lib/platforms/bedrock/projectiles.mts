@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { loadItemGeometry, modelMotion } from "../../compiler/models/item-geometry.mts";
 import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { Config } from "../../project/types.mts";
 import type { ContentDefinitions } from "../../compiler/content.mts";
@@ -55,6 +57,9 @@ export function bedrockProjectileEntities(
       },
     },
   });
+  const flights = new Map<string,string>();
+  const clips: Record<string,object> = {};
+  const wake = "animation." + c.id + ".projectile_trail";
   for (const definition of plans) {
     const p = projectileProfile(definition),
       identifier = c.id + ":" + p.id;
@@ -139,6 +144,31 @@ export function bedrockProjectileEntities(
         component_groups: groups,
       },
     });
+    const model = !netease && p.model;
+    const trail = !netease && p.trailParticle;
+    const animations: Record<string,string> = {};
+    let geometry = "geometry.item_sprite";
+    if (model) {
+      const mesh = loadItemGeometry(c,model);
+      geometry = mesh.description.identifier;
+      if (!flights.has(geometry)) {
+        const motion = modelMotion(join(c.root,"assets",model.geometry.slice(0,-".geo.json".length)),mesh.bones.map(b=>b.name));
+        if (motion?.tracks) {
+          const name = "animation." + c.id + ".projectile_flight_" + flights.size;
+          flights.set(geometry,name);
+          clips[name] = {
+            loop: true, animation_length: motion.duration,
+            bones: Object.fromEntries([...motion.tracks].map(([bone,frames]) => [bone, {rotation:Object.fromEntries(frames)}])),
+          };
+        }
+      }
+      const flight = flights.get(geometry);
+      if (flight) animations.flight = flight;
+    } else animations.billboard = animation;
+    if (trail) {
+      animations.trail = wake;
+      clips[wake] = {loop:true,animation_length:0.05,particle_effects:{"0.02":{effect:"trail"}}};
+    }
     json(`${rp}/entity/${p.id}.entity.json`, {
       format_version: "1.10.0",
       "minecraft:client_entity": {
@@ -146,14 +176,16 @@ export function bedrockProjectileEntities(
           identifier,
           materials: { default: "entity_alphatest" },
           textures: { default: p.texture.replace(/\.png$/, "") },
-          geometry: { default: "geometry.item_sprite" },
+          geometry: { default: geometry },
+          ...(trail ? {particle_effects: {trail}} : {}),
           render_controllers: [controller],
-          animations: { billboard: animation },
-          scripts: { animate: ["billboard"] },
+          animations,
+          scripts: { animate: Object.keys(animations), ...(model ? {scale:model.scale} : {}) },
         },
       },
     });
   }
+  if (Object.keys(clips).length) json(`${rp}/animations/rw_flight.animation.json`,{format_version:"1.10.0",animations:clips});
 }
 
 export function bedrockRangedComponents(

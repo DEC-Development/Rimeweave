@@ -32,7 +32,7 @@ export async function compileJava(
   const runtime = c.mode === "runtime";
   const fogs = runtime ? plan.fogs ?? [] : [];
   const particles = loadJavaParticles(c, plan.particles);
-  const needsBridge = !!(plan.huds.length || plan.screens.length || content.itemUses?.length);
+  const needsBridge = !!(plan.huds.length || plan.screens.length || content.itemUses?.length || content.choices);
   const generateFabric = target === "fabric" &&
     (runtime || entities.length || particles.length || hasContent(content) || needsBridge || worldgen);
   const generated = generateFabric

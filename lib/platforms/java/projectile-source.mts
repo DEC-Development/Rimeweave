@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { loadItemGeometry, modelMotion } from "../../compiler/models/item-geometry.mts";
+import { javaFloats, javaRotation } from "./entity-animation.mts";
 import { explosionSource } from "./explosion.mts";
 import type { ItemPlan } from "../../../sdk/content-plan.mts";
 import type { Config } from "../../project/types.mts";
@@ -21,8 +24,32 @@ export function javaRangedConstructor(namespace: string, item: ItemPlan) {
   return `super(props,"${type}",List.of(${ammunition.map((id) => JSON.stringify(id)).join(",")}),"${projectile}",${chargeTicks(item)},${item.use?.cooldownTicks ?? 0},${item.ranged?.enchantability ?? 0});`;
 }
 
+// Each projectile renderer samples its own age. Models with the same mesh share baked parts and tracks.
+function projectileMotion(c: Config, path: `models/${string}.geo.json`, index: number) {
+  const geometry = loadItemGeometry(c, {geometry: path});
+  const motion = modelMotion(join(c.root, "assets", path.slice(0, -".geo.json".length)), geometry.bones.map(b => b.name));
+  if (!motion?.tracks) return;
+  const {texture_width: w, texture_height: h} = geometry.description;
+  const parts: string[] = [];
+  for (const bone of geometry.bones) {
+    if (!bone.cubes?.length) continue;
+    const [x,y,z] = bone.pivot ?? [0,0,0];
+    const cubes = bone.cubes.map(cube => {
+      if (!Array.isArray(cube.uv) || cube.rotation?.some(Boolean) || bone.rotation?.some(Boolean))
+        throw Error("Animated projectiles require box UVs and unrotated cuboids: " + path);
+      const origin = [cube.origin[0]-x, y-cube.origin[1]-cube.size[1], cube.origin[2]-z];
+      return `.texOffs(${cube.uv.join(",")}).addBox(${javaFloats([...origin,...cube.size])},new CubeDeformation(${cube.inflate ?? 0}f))`;
+    });
+    const frames = motion.tracks.get(bone.name) ?? [];
+    const keys = frames.map(([time,angle]) => javaFloats([time,...javaRotation(angle)]));
+    parts.push(`new MovingPart(CubeListBuilder.create()${cubes.join("")},${w},${h},${javaFloats([x,-y,z])},new float[]{${keys.join(",")}})`);
+  }
+  return `private static final FlightModel FLIGHT_${index}=new FlightModel(${motion.duration}f,new MovingPart[]{${parts.join(",")}});`;
+}
+
 export function javaProjectileSources(c: Config, content: ContentDefinitions, neo: boolean) {
   const projectiles = content.projectiles ?? [];
+  const motions = new Map<string, string | undefined>();
   const fields: string[] = [],
     classes: string[] = [],
     create: string[] = [],
@@ -109,7 +136,16 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
     const scale = p.model?.scale;
     if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0))
       throw Error("Invalid projectile model scale: " + id);
-    const renderer = scale === undefined ? "ThrownItemRenderer::new" : `ctx->new ModelRenderer(ctx,${scale}f)`;
+    let renderer = "ThrownItemRenderer::new";
+    if (p.model) {
+      const path = p.model.geometry;
+      if (!motions.has(path)) motions.set(path,projectileMotion(c,path,motions.size));
+      const motion = motions.get(path);
+      if (motion) {
+        const texture = c.id + ":" + p.texture.replace(/\.png$/, "") + ".png";
+        renderer = `ctx->new ModelRenderer(ctx,${scale}f,ResourceLocation.parse(${JSON.stringify(texture)}),FLIGHT_${[...motions.keys()].indexOf(path)})`;
+      }
+    }
     renderers.push(
       `${neo ? "event.registerEntityRenderer" : "EntityRendererRegistry.register"}(ContentInit.${type},${renderer});`,
     );
@@ -151,41 +187,62 @@ export function javaProjectileSources(c: Config, content: ContentDefinitions, ne
   const propertyRegistrations = animated
     .map((i) => `registerFrames("${c.id}:${i.id}",${chargeTicks(i)});`)
     .join("");
-  const modelRenderer = projectiles.some((p) => p.model) ? `
+  const modelRenderer = [...motions.values()].some(Boolean) ? `
+      private record FlightModel(float duration,MovingPart[] parts) {}
+      private static final class MovingPart {
+        final ModelPart part;
+        final float[] keys;
+        MovingPart(CubeListBuilder cubes,int width,int height,float x,float y,float z,float[] keys){
+          MeshDefinition mesh=new MeshDefinition();
+          mesh.getRoot().addOrReplaceChild("part",cubes,PartPose.offset(x,y,z));
+          part=LayerDefinition.create(mesh,width,height).bakeRoot().getChild("part");
+          this.keys=keys;
+        }
+        void draw(float t,PoseStack poses,VertexConsumer vertices,int light){
+          if(keys.length>0){
+            int a=0;
+            while(a+4<keys.length && keys[a+4]<=t)a+=4;
+            int b=Math.min(a+4,keys.length-4);
+            float u=a==b?0:Math.max(0,(t-keys[a])/(keys[b]-keys[a]));
+            part.setRotation(Mth.lerp(u,keys[a+1],keys[b+1]),Mth.lerp(u,keys[a+2],keys[b+2]),Mth.lerp(u,keys[a+3],keys[b+3]));
+          }
+          part.render(poses,vertices,light,OverlayTexture.NO_OVERLAY);
+        }
+      }
+      ${[...motions.values()].join("\n")}
       private static final class ModelRenderer extends EntityRenderer<ThrowableItemProjectile> {
-        private final ItemRenderer items;
+        private final ResourceLocation texture;
+        private final FlightModel model;
         private final float scale;
-        ModelRenderer(EntityRendererProvider.Context context,float scale){
+        ModelRenderer(EntityRendererProvider.Context context,float scale,ResourceLocation texture,FlightModel model){
           super(context);
-          this.items=context.getItemRenderer();
+          this.texture=texture;
+          this.model=model;
           this.scale=scale;
         }
         @Override public void render(ThrowableItemProjectile projectile,float yaw,float partialTick,PoseStack poses,MultiBufferSource buffers,int light){
           poses.pushPose();
-          poses.scale(scale,scale,scale);
-          float age=projectile.tickCount+partialTick;
-          poses.mulPose(Axis.YP.rotationDegrees(age*11.25f));
-          poses.mulPose(Axis.ZP.rotationDegrees(age*5.625f));
-          items.renderStatic(projectile.getItem(),ItemDisplayContext.FIXED,light,OverlayTexture.NO_OVERLAY,poses,buffers,projectile.level(),projectile.getId());
+          poses.scale(-scale,-scale,scale);
+          float t=((projectile.tickCount+partialTick)/20f)%model.duration();
+          var vertices=buffers.getBuffer(RenderType.entityTranslucent(texture));
+          for(MovingPart part:model.parts())part.draw(t,poses,vertices,light);
           poses.popPose();
           super.render(projectile,yaw,partialTick,poses,buffers,light);
         }
-        @Override public ResourceLocation getTextureLocation(ThrowableItemProjectile projectile){
-          return InventoryMenu.BLOCK_ATLAS;
-        }
+        @Override public ResourceLocation getTextureLocation(ThrowableItemProjectile projectile){return texture;}
       }` : "";
   const client = `package rimeweave.mod_${c.id};
     import net.minecraft.client.renderer.entity.ThrownItemRenderer;
-    ${modelRenderer ? `import com.mojang.blaze3d.vertex.PoseStack;
-    import com.mojang.math.Axis;
+    ${modelRenderer ? `import com.mojang.blaze3d.vertex.*;
+    import net.minecraft.client.model.geom.*;
+    import net.minecraft.client.model.geom.builders.*;
     import net.minecraft.client.renderer.MultiBufferSource;
+    import net.minecraft.client.renderer.RenderType;
     import net.minecraft.client.renderer.entity.EntityRenderer;
     import net.minecraft.client.renderer.entity.EntityRendererProvider;
-    import net.minecraft.client.renderer.entity.ItemRenderer;
     import net.minecraft.client.renderer.texture.OverlayTexture;
     import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
-    import net.minecraft.world.inventory.InventoryMenu;
-    import net.minecraft.world.item.ItemDisplayContext;` : ""}
+    import net.minecraft.util.Mth;` : ""}
     import net.minecraft.client.renderer.item.ItemProperties;import net.minecraft.client.renderer.item.ItemPropertyFunction;
     import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.resources.ResourceLocation;import net.minecraft.world.item.Item;import net.minecraft.world.item.CrossbowItem;
     ${neo ? "import net.neoforged.bus.api.IEventBus;import net.neoforged.neoforge.client.event.EntityRenderersEvent;" : "import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;"}

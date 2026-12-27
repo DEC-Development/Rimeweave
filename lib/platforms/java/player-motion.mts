@@ -1,6 +1,6 @@
 import type { Config } from "../../project/types.mts";
 import type { PlayerAnimation } from "../../../sdk/motion.mts";
-import { compilePlayerClips, playerBones } from "../../compiler/entities/player-animation.mts";
+import { compilePlayerClips, playerBones, playerModelBones } from "../../compiler/entities/player-animation.mts";
 import { javaAnimation } from "./entity-animation.mts";
 
 export function javaPlayerMotionSources(
@@ -14,6 +14,7 @@ export function javaPlayerMotionSources(
   const neo = target === "neoforge";
   const forge = target === "forge";
   const names = new Map<string, number>(playerBones.map((name, index) => [name, index]));
+  const part = (name: (typeof playerBones)[number]) => `part${names.get(name)}`;
   const compiled = javaAnimation(
     c,
     entity,
@@ -103,23 +104,24 @@ public final class PlayerMotionClient {
     var frame=current(player);if(frame==null)return;
     Pose<LivingEntity> pose=poses.computeIfAbsent(model,Pose::new);
     pose.capture();
-    float partial=Math.max(0,Math.min(1,age-player.tickCount));
+    var mc=Minecraft.getInstance();
+    boolean first=player==mc.player && mc.options.getCameraType().isFirstPerson();
+    float partial=first?mc.getTimer().getGameTimeDeltaPartialTick(false):Math.max(0,Math.min(1,age-player.tickCount));
     float elapsed=Math.max(0,player.level().getGameTime()-frame.since()+partial)/20f;
     pose.direct(frame.name(),player,elapsed,Math.max(0,Math.min(1,intensity)),(player.tickCount+partial)/20f);
+    if(!first)pose.applyParents();
     model.hat.copyFrom(model.head);model.jacket.copyFrom(model.body);model.leftSleeve.copyFrom(model.leftArm);model.rightSleeve.copyFrom(model.rightArm);model.leftPants.copyFrom(model.leftLeg);model.rightPants.copyFrom(model.rightLeg);
     float right=model.rightArm.xRot-pose.saved[2][3],left=model.leftArm.xRot-pose.saved[3][3];handOffsets.put(model.rightArm,right);handOffsets.put(model.rightSleeve,right);handOffsets.put(model.leftArm,left);handOffsets.put(model.leftSleeve,left);
   }
-  public static void transformItem(LivingEntity player,boolean right,com.mojang.blaze3d.vertex.PoseStack stack){
+  public static void transformItem(LivingEntity player,boolean right,boolean first,com.mojang.blaze3d.vertex.PoseStack stack){
     var frame=current(player);if(frame==null)return;
     for(ModelPart part:itemPose.parts)part.resetPose();
-    float elapsed=Math.max(0,player.level().getGameTime()-frame.since())/20f;
-    itemPose.direct(frame.name(),player,elapsed,Math.max(0,Math.min(1,player.walkAnimation.speed())),player.tickCount/20f);
-    ModelPart part=right?itemPose.part2:itemPose.part3;
-    stack.translate(part.x/16f,part.y/16f,part.z/16f);
-    stack.mulPose(com.mojang.math.Axis.ZP.rotation(part.zRot));
-    stack.mulPose(com.mojang.math.Axis.YP.rotation(part.yRot));
-    stack.mulPose(com.mojang.math.Axis.XP.rotation(part.xRot));
-    stack.scale(part.xScale,part.yScale,part.zScale);
+    float partial=Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+    float elapsed=Math.max(0,player.level().getGameTime()-frame.since()+partial)/20f;
+    itemPose.direct(frame.name(),player,elapsed,Math.max(0,Math.min(1,player.walkAnimation.speed())),(player.tickCount+partial)/20f);
+    // Third-person items already inherit the animated arm from translateToHand.
+    if(first)(right?itemPose.${part("rightArm")}:itemPose.${part("leftArm")}).translateAndRotate(stack);
+    if(right)itemPose.${part("rightItem")}.translateAndRotate(stack);
   }
   private static final class Pose<T extends LivingEntity> {
     ${playerBones.map((_, i) => `final ModelPart part${i};`).join("")}
@@ -132,9 +134,35 @@ public final class PlayerMotionClient {
       saved=new float[parts.length][9];
     }
     Pose(PlayerModel<?> model){
-      ${playerBones.map((name, i) => `part${i}=model.${name};`).join("")}
+      ${playerBones.map((name, i) => i < playerModelBones.length
+        ? `part${i}=model.${name};`
+        : `part${i}=new ModelPart(java.util.List.of(),java.util.Map.of());`).join("")}
       parts=new ModelPart[]{${playerBones.map((_, i) => "part" + i).join(",")},model.hat,model.jacket,model.leftSleeve,model.rightSleeve,model.leftPants,model.rightPants};
       saved=new float[parts.length][9];
+    }
+    private final org.joml.Quaternionf parent=new org.joml.Quaternionf(),local=new org.joml.Quaternionf();
+    private final org.joml.Vector3f offset=new org.joml.Vector3f();
+    // PlayerModel parts are siblings. Move the joint centers as well as the axes,
+    // composing only the animated deltas so the native pose is not applied twice.
+    void applyParents(){
+      inherit(${names.get("body")},0,${names.get("rightLeg")});
+      inherit(${names.get("waist")},12,${names.get("rightLeg")});
+      inherit(${names.get("root")},24,${playerModelBones.length});
+    }
+    private void inherit(int joint,float pivotY,int count){
+      ModelPart p=parts[joint];float[] base=saved[joint];
+      float x=p.x-base[0],y=p.y-base[1],z=p.z-base[2];
+      float rx=p.xRot-base[3],ry=p.yRot-base[4],rz=p.zRot-base[5];
+      if(x==0 && y==0 && z==0 && rx==0 && ry==0 && rz==0)return;
+      parent.rotationZYX(rz,ry,rx);
+      for(int i=0;i<count;i++){
+        if(i==joint)continue;
+        ModelPart child=parts[i];
+        offset.set(child.x,child.y-pivotY,child.z).rotate(parent);
+        child.setPos(offset.x+x,offset.y+pivotY+y,offset.z+z);
+        local.rotationZYX(child.zRot,child.yRot,child.xRot).premul(parent).getEulerAnglesZYX(offset);
+        child.setRotation(offset.x,offset.y,offset.z);
+      }
     }
     void capture(){for(int i=0;i<parts.length;i++){var p=parts[i];var v=saved[i];v[0]=p.x;v[1]=p.y;v[2]=p.z;v[3]=p.xRot;v[4]=p.yRot;v[5]=p.zRot;v[6]=p.xScale;v[7]=p.yScale;v[8]=p.zScale;}captured=true;}
     void restore(){if(!captured)return;for(int i=0;i<parts.length;i++){var p=parts[i];var v=saved[i];p.x=v[0];p.y=v[1];p.z=v[2];p.xRot=v[3];p.yRot=v[4];p.zRot=v[5];p.xScale=v[6];p.yScale=v[7];p.zScale=v[8];}captured=false;}
@@ -178,10 +206,11 @@ import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value=ItemInHandRenderer.class,remap=${!neo&&!forge}) public abstract class PlayerMotionItemMixin {
   private static boolean rwFirstPerson(ItemDisplayContext context){return context==ItemDisplayContext.FIRST_PERSON_LEFT_HAND||context==ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;}
+  private static boolean rwHeld(LivingEntity entity,ItemDisplayContext context){return entity instanceof net.minecraft.world.entity.player.Player && (rwFirstPerson(context)||context==ItemDisplayContext.THIRD_PERSON_RIGHT_HAND);}
   @Inject(method="renderItem",at=@At("HEAD")) private void rwItemPose(LivingEntity entity,ItemStack item,ItemDisplayContext context,boolean left,PoseStack stack,MultiBufferSource buffers,int light,CallbackInfo ci){
-    if(rwFirstPerson(context)){stack.pushPose();PlayerMotionClient.transformItem(entity,context==ItemDisplayContext.FIRST_PERSON_RIGHT_HAND,stack);}
+    if(rwHeld(entity,context)){stack.pushPose();PlayerMotionClient.transformItem(entity,context!=ItemDisplayContext.FIRST_PERSON_LEFT_HAND,rwFirstPerson(context),stack);}
   }
-  @Inject(method="renderItem",at=@At("RETURN")) private void rwItemRestore(LivingEntity entity,ItemStack item,ItemDisplayContext context,boolean left,PoseStack stack,MultiBufferSource buffers,int light,CallbackInfo ci){if(rwFirstPerson(context))stack.popPose();}
+  @Inject(method="renderItem",at=@At("RETURN")) private void rwItemRestore(LivingEntity entity,ItemStack item,ItemDisplayContext context,boolean left,PoseStack stack,MultiBufferSource buffers,int light,CallbackInfo ci){if(rwHeld(entity,context))stack.popPose();}
 }`;
   const mixinName = c.id + ".player-motion.mixins.json";
   const mixin = JSON.stringify({

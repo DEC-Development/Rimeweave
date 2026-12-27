@@ -55,7 +55,15 @@ export interface EntityProperties {
   /** Native drops when this entity dies. */
   loot?: import("./loot.mts").LootTableDefinition;
   behaviors?: EntityBehavior[];
-  appearance?: { model: "pig" | "geometry" | "layer"; layer?: string; texture?: string };
+  appearance?: {
+    model: "pig" | "geometry" | "layer";
+    layer?: string;
+    texture?: string;
+    /** Uniform visual scale for a model layer, independent of collision size. */
+    scale?: number;
+    /** Use the model layer's own pose and movement. */
+    animation?: "native";
+  };
   /** Native death experience range and optional countdown to removal or detonation. */
   experience?: readonly [number,number];
   equipmentExperience?:readonly [number,number];

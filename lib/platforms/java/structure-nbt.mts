@@ -230,6 +230,11 @@ function paletteEntry(entry: Compound, waterlogged: boolean, entity?: Compound):
     name = "minecraft:" + block;
   }
   for (const [key, value] of Object.entries(states)) {
+    // Custom Bedrock states are qualified, Java registers their local names.
+    if (!name.startsWith("minecraft:") && key.includes(":")) {
+      properties[key.slice(key.indexOf(":") + 1)] = value;
+      continue;
+    }
     switch (key) {
       case "facing_direction": {
         const directions = ["minecraft:piston", "minecraft:sticky_piston", "minecraft:piston_head"].includes(name)
@@ -374,13 +379,17 @@ function blockEntity(tag: Compound, namespace: string, block: string): Compound 
   const id = kind.includes(":") ? kind : "minecraft:" + (blockEntityIds[kind] ?? kind.toLowerCase());
   const namespaced = (value: string) => value.includes(":") ? value : namespace + ":" + value;
   if (id === "minecraft:jigsaw") {
-    const get = (key: string, fallback: string) => tag[key]?.type === 8 ? text(tag[key]) : fallback;
+    const get = (key: string, fallback: string) => tag[key]?.type === 8 && tag[key].value ? tag[key].value : fallback;
     const pool = get("target_pool", get("pool", "minecraft:empty"));
-    const final = get("final_state", "minecraft:air");
-    const vanilla = /^minecraft:([a-z0-9_]+)$/.exec(final);
+    let final = get("final_state", "minecraft:air");
+    if (/^minecraft:[a-z0-9_]+$/.test(final)) {
+      const state = paletteEntry({ name: str(final), states: obj({}) }, false);
+      final = text(state.Name);
+      if (state.Properties && compound(state.Properties).type?.value === "double") final += "[type=double]";
+    }
     return {
       id: str(id), name: str(namespaced(get("name", "minecraft:empty"))), target: str(namespaced(get("target", "minecraft:empty"))),
-      pool: str(pool ? namespaced(pool) : "minecraft:empty"), final_state: str(vanilla && vanillaNames[vanilla[1]] ? "minecraft:" + vanillaNames[vanilla[1]] : final),
+      pool: str(namespaced(pool)), final_state: str(final),
       joint: str(get("joint", "rollable")), selection_priority: tag.selection_priority ?? int(0), placement_priority: tag.placement_priority ?? int(0),
     };
   }
@@ -522,6 +531,27 @@ function villager(nbt: Compound): Compound {
   return result;
 }
 
+function structureEntity(pos: number[], nbt: Compound): Tag {
+  return obj({ pos: list(6, pos.map(value => ({ type: 6, value }))),
+    blockPos: list(3, pos.map(value => int(Math.floor(value)))), nbt: obj(nbt) });
+}
+
+// Bedrock stores frames in the block layer. Java hangs an entity against the supporting face.
+function itemFrame(pos: number[], source: Compound, data: Compound): Tag {
+  const facing = Number(compound(source.states).facing_direction?.value ?? 2);
+  const center = pos.map(value => value + 0.5);
+  const axis = [1, 1, 2, 2, 0, 0][facing];
+  center[axis] += (facing % 2 ? -1 : 1) * 15 / 32;
+  const item = itemStack(data.Item);
+  return structureEntity(center, {
+    id: str(text(source.name) === "minecraft:glow_frame" ? "minecraft:glow_item_frame" : "minecraft:item_frame"),
+    Facing: { type: 1, value: facing },
+    ItemRotation: { type: 1, value: Math.round(Number(data.ItemRotation?.value ?? 0) / 45) & 7 },
+    ItemDropChance: { type: 5, value: Number(data.ItemDropChance?.value ?? 1) },
+    ...(item ? { Item: obj(item) } : {}),
+  });
+}
+
 /** Convert little-endian Bedrock .mcstructure to a Java 1.21.1 gzip structure template. */
 export function convertMcstructure(input: Buffer, namespace: string): Buffer {
   const root = readBedrock(input[0] === 0x1f && input[1] === 0x8b ? gunzipSync(input) : input);
@@ -542,7 +572,7 @@ export function convertMcstructure(input: Buffer, namespace: string): Buffer {
     const entity = data && compound(data).block_entity_data;
     return entity && compound(entity);
   };
-  const palette: Tag[] = [], blocks: Tag[] = [], states = new Map<string, number>();
+  const palette: Tag[] = [], blocks: Tag[] = [], entities: Tag[] = [], states = new Map<string, number>();
   for (let i = 0; !noBlocks && i < volume; i++) {
     const primary = layers[0][i], secondary = layers[1]?.[i] ?? -1;
     if (primary === -1 && secondary === -1) continue;
@@ -551,7 +581,9 @@ export function convertMcstructure(input: Buffer, namespace: string): Buffer {
     const water = secondary !== -1 && ["minecraft:water", "minecraft:flowing_water"].includes(text(rawPalette[secondary].name));
     const pos = [Math.floor(i / (height * width)), Math.floor(i / width) % height, i % width];
     const entity = entityAt(i);
-    const state = paletteEntry(primary !== -1 && water && text(source.name) === "minecraft:air" ? rawPalette[secondary] : source, water && primary !== -1, entity);
+    const frame = source.name.value === "minecraft:frame" || source.name.value === "minecraft:glow_frame";
+    const state: Compound = frame ? { Name: str(water ? "minecraft:water" : "minecraft:air") }
+      : paletteEntry(primary !== -1 && water && text(source.name) === "minecraft:air" ? rawPalette[secondary] : source, water && primary !== -1, entity);
     const name = text(state.Name);
     if (name === "minecraft:structure_void") continue;
     if (name === "minecraft:chest" || name === "minecraft:trapped_chest") {
@@ -581,22 +613,23 @@ export function convertMcstructure(input: Buffer, namespace: string): Buffer {
       states.set(key, index);
     }
     const block: Compound = { pos: list(3, pos.map(int)), state: int(index) };
-    if (entity) {
+    if (frame) entities.push(itemFrame(pos, source, entity ?? {}));
+    else if (entity) {
       const nbt = blockEntity(entity, namespace, name);
       if (nbt) block.nbt = obj(nbt);
     }
     blocks.push(obj(block));
   }
   const origin = root.structure_world_origin ? numbers(root.structure_world_origin) : [0, 0, 0];
-  const entities = entries(structure.entities).flatMap(entity => {
+  for (const entity of entries(structure.entities)) {
     const { identifier, id, Pos, UniqueID, UUID, ...nbt } = compound(entity);
     const name = identifier ?? id;
-    if (name?.type !== 8 || !Pos) return [];
+    if (name?.type !== 8 || !Pos) continue;
     const pos = numbers(Pos).map((value, index) => value - origin[index]);
     const isVillager = name.value === "minecraft:villager_v2" || name.value === "minecraft:zombie_villager_v2";
     const entityNbt = isVillager ? villager(nbt) : nbt;
     entityNbt.id = isVillager ? str(name.value.replace(/_v2$/, "")) : name;
-    return [obj({ pos: list(6, pos.map(value => ({ type: 6, value }))), blockPos: list(3, pos.map(value => int(Math.floor(value)))), nbt: obj(entityNbt) })];
-  });
+    entities.push(structureEntity(pos, entityNbt));
+  }
   return writeJava({ DataVersion: int(3955), size: list(3, size.map(int)), palette: list(10, palette), blocks: list(10, blocks), entities: list(10, entities) });
 }

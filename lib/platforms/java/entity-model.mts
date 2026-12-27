@@ -28,6 +28,13 @@ import {
   javaRotation as radians,
 } from "./entity-animation.mts";
 
+// Bedrock -> Blockbench and Blockbench -> ModelPart both negate X/Y angles.
+// The signs cancel for static geometry. ModelPart applies X, then Y, then Z.
+function restPose(offset: number[], rotation: VisualVector) {
+  const angles = rotation.map((degrees) => (degrees * Math.PI) / 180);
+  return `PartPose.offsetAndRotation(${floats([...offset, ...angles])})`;
+}
+
 const faces: readonly FaceName[] = ["north", "south", "east", "west", "up", "down"];
 
 /** Generate explicit UV quads for cubes exported with per-face textures. */
@@ -64,7 +71,8 @@ function faceMesh(
       normal: [0, 0, 1],
       size: [cube.size[0], cube.size[1]],
     },
-    east: {
+    // Bedrock's east strip is on the minimum X side of a Java ModelPart box.
+    west: {
       vertices: [
         [x1, y0, z1],
         [x1, y0, z0],
@@ -74,7 +82,7 @@ function faceMesh(
       normal: [1, 0, 0],
       size: [cube.size[2], cube.size[1]],
     },
-    west: {
+    east: {
       vertices: [
         [x0, y0, z0],
         [x0, y0, z1],
@@ -105,6 +113,7 @@ function faceMesh(
       size: [cube.size[0], cube.size[2]],
     },
   };
+  if (mirrored) [points.east, points.west] = [points.west, points.east];
   const values: number[] = [];
   for (const face of faces) {
     const info = uv[face];
@@ -136,6 +145,130 @@ function faceMesh(
   return values;
 }
 
+// These two textures use the legacy atlas. The 1.21.1 bat and vex layers use
+// a different 32×32 layout, so bake compatible parts for their 64×64 skins.
+const legacyLayerMeshes: Readonly<Record<string, string>> = {
+  BAT: `
+    var head=part(root,"head",0,0,-3,-3,-3,6,6,6,0,11,0);
+    part(head,"right_ear",24,0,-4,-6,-2,3,4,1,0,0,0);
+    part(head,"left_ear",24,0,1,-6,-2,3,4,1,0,0,0);
+    var body=part(root,"body",0,16,-3,0,-3,6,12,6,0,12,0);
+    part(body,"feet",0,34,-3,11,-4,6,4,1,0,0,0);
+    var right=part(body,"right_wing",42,0,-10,0,0,10,16,1,-3,0,0);
+    part(right,"right_wing_tip",24,16,-8,0,0,8,12,1,-10,0,0);
+    var left=part(body,"left_wing",42,0,0,0,0,10,16,1,3,0,0);
+    part(left,"left_wing_tip",24,16,0,0,0,8,12,1,10,0,0);`,
+  VEX: `
+    part(root,"head",0,0,-4,-8,-4,8,8,8,0,3,0);
+    var body=part(root,"body",16,16,-4,0,-2,8,12,4,0,3,0);
+    part(body,"right_arm",40,16,-3,-2,-2,4,12,4,-5,2,0);
+    part(body,"left_arm",40,16,-1,-2,-2,4,12,4,5,2,0);
+    part(body,"robe",32,0,-3,0,-2,6,10,4,0,11,0);
+    part(body,"right_wing",0,32,-10,0,0,10,16,1,-2,1,2);
+    part(body,"left_wing",0,32,0,0,0,10,16,1,2,1,2);`,
+};
+
+const nativeLayerPoses: Readonly<Record<string, string>> = {
+  BAT: `
+    ModelPart body=root.getChild("body");
+    body.xRot=0.65f+Mth.cos(age*0.25f)*0.12f;
+    body.y+=Mth.sin(age*0.25f)*0.8f;
+    float flap=Mth.cos(age*1.3f)*0.8f;
+    ModelPart right=body.getChild("right_wing"),left=body.getChild("left_wing");
+    right.yRot=flap;left.yRot=-flap;
+    right.getChild("right_wing_tip").yRot=flap*0.5f;
+    left.getChild("left_wing_tip").yRot=-flap*0.5f;`,
+  VEX: `
+    ModelPart body=root.getChild("body");
+    body.xRot=0.12f+amount*0.35f;
+    body.getChild("robe").xRot=0.2f+Mth.sin(age*0.2f)*0.08f;
+    float flap=0.55f+Mth.cos(age*0.8f)*0.4f;
+    ModelPart right=body.getChild("right_wing"),left=body.getChild("left_wing");
+    right.yRot=flap;left.yRot=-flap;
+    right.zRot=0.25f;left.zRot=-0.25f;
+    float attack=entity.getAttackAnim(age-entity.tickCount);
+    body.getChild("right_arm").xRot=-0.15f-Mth.sin(attack*Mth.PI)*1.6f;
+    body.getChild("left_arm").xRot=-0.15f+Mth.sin(age*0.12f)*0.08f;`,
+  IRON_GOLEM: `
+    float step=Mth.triangleWave(swing,13f)*amount;
+    root.getChild("right_leg").xRot=-1.5f*step;
+    root.getChild("left_leg").xRot=1.5f*step;
+    float attack=entity.getAttackAnim(age-entity.tickCount);
+    float lift=Mth.sin(attack*Mth.PI)*2.2f;
+    root.getChild("right_arm").xRot=-0.2f+1.5f*step-lift;
+    root.getChild("left_arm").xRot=-0.2f-1.5f*step-lift;`,
+};
+
+function layerScale(entity: EntityPlan) {
+  const scale = entity.appearance?.scale ?? 1;
+  if (!Number.isFinite(scale) || scale <= 0) throw Error("Invalid model scale: " + entity.id);
+  const hidden = entity.appearance?.layer === "invisible";
+  return {
+    shadow: hidden ? "0f" : f(0.5 * scale),
+    method: hidden || scale === 1 ? "" :
+      `@Override protected void scale(T entity,PoseStack stack,float partial){stack.scale(${floats([scale, scale, scale])});}`,
+  };
+}
+
+function nativeLayerModel(entity: EntityPlan, index: number, layer: string) {
+  const clazz = `VanillaLayerModel${index}`;
+  const scale = layerScale(entity);
+  const mesh = legacyLayerMeshes[layer];
+  const pose = nativeLayerPoses[layer];
+  const baked = `ctx.bakeLayer(ModelLayers.${layer})`;
+  const model = mesh ? `new ${clazz}<T>(legacyMesh())` : {
+    BLAZE: `new BlazeModel<T>(${baked})`,
+    SPIDER: `new SpiderModel<T>(${baked})`,
+    CHICKEN: `new ChickenModel<T>(${baked}){
+      @Override public void setupAnim(T entity,float swing,float amount,float age,float yaw,float pitch){
+        float flap=entity.onGround()?0f:(Mth.sin(age*1.4f)+1f)*0.65f;
+        super.setupAnim(entity,swing,amount,flap,yaw,pitch);
+      }
+    }`,
+    IRON_GOLEM: `new ${clazz}<T>(${baked})`,
+  }[layer];
+  if (!model) throw Error("Missing native layer animation: " + layer);
+  return { clazz, source: `import net.minecraft.client.model.*;
+import net.minecraft.client.model.geom.*;
+import net.minecraft.client.model.geom.builders.*;
+import net.minecraft.client.renderer.entity.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import com.mojang.blaze3d.vertex.PoseStack;
+public final class ${clazz}<T extends Mob>${pose ? ` extends HierarchicalModel<T>{
+  private final ModelPart root;
+  private ${clazz}(ModelPart root){this.root=root;}
+  @Override public ModelPart root(){return root;}
+  @Override public void setupAnim(T entity,float swing,float amount,float age,float yaw,float pitch){
+    root.getAllParts().forEach(ModelPart::resetPose);
+    ModelPart head=root.getChild("head");
+    head.yRot=yaw*Mth.DEG_TO_RAD;
+    head.xRot=pitch*Mth.DEG_TO_RAD;
+    ${pose}
+  }
+  ${mesh ? `private static ModelPart legacyMesh(){
+    MeshDefinition mesh=new MeshDefinition();
+    PartDefinition root=mesh.getRoot();
+    ${mesh}
+    return LayerDefinition.create(mesh,64,64).bakeRoot();
+  }
+  private static PartDefinition part(PartDefinition parent,String name,int u,int v,
+    float x,float y,float z,float width,float height,float depth,float pivotX,float pivotY,float pivotZ){
+    return parent.addOrReplaceChild(name,CubeListBuilder.create().texOffs(u,v).mirror(name.startsWith("left_"))
+      .addBox(x,y,z,width,height,depth),PartPose.offset(pivotX,pivotY,pivotZ));
+  }` : ""}` : "{"}
+  public static <T extends Mob> MobRenderer<T,EntityModel<T>> renderer(EntityRendererProvider.Context ctx,
+    java.util.function.Function<T,String> state,java.util.function.ToLongFunction<T> age,
+    java.util.function.BiFunction<T,String,String> action,java.util.function.ToLongBiFunction<T,String> elapsed,ResourceLocation texture){
+    return new MobRenderer<T,EntityModel<T>>(ctx,${model},${scale.shadow}){
+      @Override public ResourceLocation getTextureLocation(T entity){return texture;}
+      ${scale.method}
+    };
+  }
+}` };
+}
+
 /** Shared native renderer. Geometry, animation clocks, layers and effect locators use the same bone transforms. */
 export function javaEntityModel(
   c: Config,
@@ -148,9 +281,11 @@ export function javaEntityModel(
     const layer = entity.appearance.layer;
     if (!layer || !/^(?:[A-Z][A-Z0-9_]*|invisible)$/.test(layer))
       throw Error("Invalid Minecraft model layer: " + entity.id);
+    if (entity.appearance.animation === "native") return nativeLayerModel(entity, index, layer);
     // Use the game's own geometry without casting a custom mob to a vanilla
     // subclass. The layer's named parts are optional (e.g. bats have wings).
     const clazz = "VanillaLayerModel" + index;
+    const scale = layerScale(entity);
     const root = layer === "invisible" ? "null" : "ctx.bakeLayer(ModelLayers." + layer + ")";
     return { clazz, source: `import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.model.EntityModel;
@@ -184,8 +319,9 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
   public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context ctx,
     java.util.function.Function<T,String> state,java.util.function.ToLongFunction<T> age,
     java.util.function.BiFunction<T,String,String> action,java.util.function.ToLongBiFunction<T,String> elapsed,ResourceLocation texture){
-    return new MobRenderer<T,${clazz}<T>>(ctx,new ${clazz}<>(${root}),${layer==="invisible"?"0f":"0.5f"}){
+    return new MobRenderer<T,${clazz}<T>>(ctx,new ${clazz}<>(${root}),${scale.shadow}){
       @Override public ResourceLocation getTextureLocation(T entity){return texture;}
+      ${scale.method}
     };
   }
 }` };
@@ -258,7 +394,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
       pivot[2] - basePivot[2],
     ];
     source.push(
-      `PartDefinition bone${n}=${parent ? `bone${names.get(parent.name)}` : "mesh.getRoot()"}.addOrReplaceChild(${JSON.stringify(bone.name)},CubeListBuilder.create(),PartPose.offsetAndRotation(${floats([...local, ...radians(rotation)])}));`,
+      `PartDefinition bone${n}=${parent ? `bone${names.get(parent.name)}` : "mesh.getRoot()"}.addOrReplaceChild(${JSON.stringify(bone.name)},CubeListBuilder.create(),${restPose(local, rotation)});`,
     );
     fields.push(`private final ModelPart part${n};`);
     assignments.push(`part${n}=${path(bone)};`);
@@ -271,7 +407,8 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
         !cube.uv
       )
         throw Error("Invalid model cube: " + bone.name);
-      const p = cube.pivot ?? pivot,
+      // A rotated cube without an explicit pivot turns about its own center.
+      const p = cube.pivot ?? (cube.rotation ? cube.origin.map((n, i) => n + cube.size[i] / 2) : pivot),
         r = cube.rotation ?? zero;
       if (!vector(p, 3) || !vector(r, 3) || !Number.isFinite(cube.inflate ?? 0))
         throw Error("Invalid cube transform: " + bone.name);
@@ -286,7 +423,14 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
       if (Array.isArray(cube.uv)) {
         if (cube.uv.length !== 2 || !cube.uv.every(Number.isInteger))
           throw Error("Invalid entity box UV: " + bone.name);
-        builder += `.texOffs(${cube.uv.join(",")}).mirror(${mirror}).addBox(${floats([...o, ...cube.size])},new CubeDeformation(${f(cube.inflate ?? 0)}))`;
+        // ModelPart derives box UVs from the dimensions before deformation. Bedrock
+        // uses whole texels, so grow the floored box symmetrically to its actual size.
+        const size = cube.size.map(Math.floor),
+          extra = cube.size.map((n, axis) => (n - size[axis]) / 2),
+          origin = o.map((n, axis) => n + extra[axis]),
+          inflate = cube.inflate ?? 0,
+          deformation = extra.some(Boolean) ? floats(extra.map((n) => n + inflate)) : f(inflate);
+        builder += `.texOffs(${cube.uv.join(",")}).mirror(${mirror}).addBox(${floats([...origin, ...size])},new CubeDeformation(${deformation}))`;
         draws.push(`${name}.render(stack,consumer,light,overlay,color);`);
       } else {
         const mesh = faceMesh(cube, o, width, height, mirror)!,
@@ -297,7 +441,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
         );
       }
       source.push(
-        `bone${n}.addOrReplaceChild("${child}",${builder},PartPose.offsetAndRotation(${floats([...pos, ...radians(r)])}));`,
+        `bone${n}.addOrReplaceChild("${child}",${builder},${restPose(pos, r)});`,
       );
       fields.push(`private final ModelPart ${name};`);
       assignments.push(`${name}=part${n}.getChild("${child}");`);

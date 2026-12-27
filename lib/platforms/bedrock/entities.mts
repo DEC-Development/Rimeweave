@@ -8,6 +8,7 @@ import { bedrockResistanceTriggers } from "./entity-damage.mts";
 import { effectiveStates } from "../../compiler/entities/validate.mts";
 import { actionProperty, actionStartEvent, actionStopEvent } from "../../../sdk/entity-action-runtime.mts";
 import { nativeStateId } from "../../../sdk/entity-runtime.mts";
+import { bedrockEntityLayer } from "./entity-layers.mts";
 import {bedrockEntityVisuals} from "./entity-visuals.mts";
 import {bedrockEntityTimeline} from "./entity-timeline.mts";
 import type {ParticleDocument} from "../../compiler/particles/registry.mts";
@@ -256,7 +257,7 @@ export function bedrockEntities(
       null,
       2,
     );
-    if (d.client) {
+    if (d.client || bedrockEntityLayer(d)) {
       if (!projectAssets(c)) throw Error("Client entity requires shared assets/: " + d.id);
       const prefix=target === "netease" ? "resource_pack/" : c.id + "_RP/";
       const clientPath = prefix +
@@ -266,7 +267,7 @@ export function bedrockEntities(
       if (Object.keys(files).some((key) => key.toLowerCase() === clientPath.toLowerCase()))
         throw Error("Duplicate entity resource: " + clientPath);
       // Missing colors render as a black silhouette on Bedrock.
-      const egg = d.client.spawnEgg ?? { base: "#61839F", spots: "#E6F6FF" };
+      const egg = d.client?.spawnEgg ?? { base: "#61839F", spots: "#E6F6FF" };
       files[clientPath] = JSON.stringify(
         {
           format_version: "1.10.0",

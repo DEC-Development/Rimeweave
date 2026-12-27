@@ -4,15 +4,10 @@ import type { Config } from "../../project/types.mts";
 import type { ModelBone } from "./visuals.mts";
 import { motionAssets } from "./motion.mts";
 
-export const playerBones = ["head", "body", "rightArm", "leftArm", "rightLeg", "leftLeg"] as const;
-export const nativePlayerBones = [
-  "head",
-  "body",
-  "rightarm",
-  "leftarm",
-  "rightleg",
-  "leftleg",
-] as const;
+export const playerModelBones = ["head", "body", "rightArm", "leftArm", "rightLeg", "leftLeg"] as const;
+// The humanoid's parent pivots and grip are separate from the six visible model parts.
+export const playerBones = [...playerModelBones, "root", "waist", "rightItem"] as const;
+export const nativePlayerBones = playerBones.map((bone) => bone.toLowerCase());
 export function playerAnimationEntity(animations: readonly PlayerAnimation[]): EntityPlan {
   const clips = Object.fromEntries(animations.map((animation) => [animation.id, animation.clip]));
   return {

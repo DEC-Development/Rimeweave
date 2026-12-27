@@ -48,7 +48,7 @@ export function legacyAnimationNumber(
   const field = ["x", "y", "z"][axis];
   const current =
     channel === "rotation"
-      ? `Math.toDegrees(${part}.${field}Rot-${part}.getInitialPose().${field}Rot)${axis === 0 ? "" : "*-1d"}`
+      ? `Math.toDegrees(${part}.${field}Rot-${part}.getInitialPose().${field}Rot)`
       : channel === "scale"
         ? `${part}.${field}Scale`
         : `(${part}.${field}-${part}.getInitialPose().${field})${axis === 1 ? "*-1d" : ""}`;
