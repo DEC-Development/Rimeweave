@@ -146,8 +146,8 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
           s.biomes.every((v) => biomes.has(v)),
         "structure " + s.id,
       );
-      if (s.kind === "grove" && s.habitat !== undefined)
-        check(!!s.form && habitats.includes(s.habitat), "habitat " + s.id);
+      if (s.habitat !== undefined)
+        check((s.kind === "grove" ? !!s.form : !s.region) && habitats.includes(s.habitat), "habitat " + s.id);
       if (s.kind === "grove" && s.form !== undefined)
         check(["tree", "rock", "ground"].includes(s.form), "grove form " + s.id);
       if (s.kind === "landmark") {
@@ -176,10 +176,11 @@ export function validateWorlds(namespace: string, worlds: readonly WorldDefiniti
           );
         }
         check((s.residents?.length ?? 0) <= 16, "resident count");
+        const radius = Math.max(7, ...s.variants.map(footprint));
         for (const p of s.residents ?? []) {
           resource(p.typeId);
           check(
-            p.at.length === 3 && p.at.every((n, i) => (i === 1 ? int(n, 0, 126) : int(n, -7, 7))),
+            p.at.length === 3 && p.at.every((n, i) => (i === 1 ? int(n, 0, 126) : int(n, -radius, radius))),
             "resident position",
           );
         }

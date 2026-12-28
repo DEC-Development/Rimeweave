@@ -115,16 +115,46 @@ function margin(p: Placement, x: number, z: number) {
 }
 /** Warp a repeating Voronoi diagram in world space. Blend relief across all neighbours,
  * including three-way junctions. The same coordinates drive the player ambience. */
+const divides = new WeakMap<Regions, ReturnType<typeof landformSegments>>();
 export function sampleRegion(regions: Regions, x: number, z: number) {
+  let crests = divides.get(regions);
+  if (!crests) {
+    crests = landformSegments(regions).filter(s => !s.river && Math.max(s.start, s.end) > 24);
+    divides.set(regions, crests);
+  }
+  return regionAt(regions, x, z, crests);
+}
+function regionAt(regions: Regions, x: number, z: number, crests?: ReturnType<typeof landformSegments>) {
   const bend = regions.size / 48;
   const u = x + bend * Math.sin(z / 213 + x / 488) + 23 * Math.sin(z / 43) + 6 * Math.sin((x + z) / 13);
   const v = z + bend * Math.sin(x / 177 - z / 455) + 19 * Math.sin(x / 37) + 7 * Math.sin((z - x) / 15);
   const wrap = (d: number) => d - regions.size * Math.round(d / regions.size);
+  // A divide biases climate towards the centre on this side. Saddles let the two
+  // climates mix. Keep uplift independent so this never creates a vertical step.
+  let across = 0, south = 0, strength = 0;
+  if (crests?.length) {
+    const a = wrap(x), b = wrap(z);
+    for (const s of crests) {
+      if (a < s.left || a > s.right || b < s.top || b > s.bottom) continue;
+      const f = clamp(((a - s.x0) * s.dx + (b - s.z0) * s.dz) / s.length2);
+      const dx = a - s.x0 - f * s.dx, dz = b - s.z0 - f * s.dz, dist = Math.sqrt(dx * dx + dz * dz);
+      const d = dist / mix(s.radius, s.width, f);
+      if (d >= 1) continue;
+      const w = clamp((mix(s.start, s.end, f) - 24) / 64) * (1 - d * d) ** 2;
+      const push = 255 * w / (dist + 40);
+      across += dx * push;
+      south += dz * push;
+      strength += w;
+    }
+  }
+  across /= Math.max(1, strength);
+  south /= Math.max(1, strength);
   let best = Infinity, second = Infinity, total = 0, height = 0;
   let first = regions.centers[0], next = first;
   for (const c of regions.centers) {
-    const sq = wrap(u - c.x) ** 2 + wrap(v - c.z) ** 2;
-    const falloff = 1 + sq / (regions.size / 9) ** 2;
+    const dx = wrap(u - c.x), dz = wrap(v - c.z);
+    const sq = strength ? wrap(dx + across) ** 2 + wrap(dz + south) ** 2 : dx * dx + dz * dz;
+    const falloff = 1 + (dx * dx + dz * dz) / (regions.size / 9) ** 2;
     const weight = 1 / (falloff * falloff * falloff);
     total += weight;
     height += weight * c.uplift;
@@ -138,7 +168,7 @@ export function sampleRegion(regions: Regions, x: number, z: number) {
       next = c;
     }
   }
-  return { biome: first.biome, adjacent: next.biome, gap: Math.sqrt(second) - Math.sqrt(best), uplift: height / total };
+  return { biome: first.biome, adjacent: next.biome, gap: Math.sqrt(second) - Math.sqrt(best), uplift: height / total, windward: south / 180 };
 }
 
 /** Unroll the shortest path across a period boundary once, for both samplers. */
@@ -186,7 +216,7 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
   const segments = landformSegments(t.regions);
   const shaped = t.regions?.centers.some(c => c.landform !== undefined);
   const mapped = shaped || segments.length > 0;
-  const habitats = world.groves.some(g => g.habitat) || world.features.some(f => f.habitat);
+  const habitats = world.groves.some(g => g.habitat) || world.features.some(f => f.habitat) || world.structures.some(s => s.habitat);
   // Volcanic cones have a depressed centre and a broad rim above the outer slopes.
   function caldera(u: number, v: number) {
     const span = 318 * t.scale;
@@ -209,6 +239,9 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
     const { size, centers } = t.regions!;
     const mass = noise(u, v, 166, 29) + 0.16 * noise(u, v, 73, 30);
     const spine = 1 / (1 + 2 * noise(u, v, 147, 31) ** 2);
+    // Blend local slopes as well as the skyline. Sample in world space so the
+    // river warp cannot compress a stretch of hills into a row of spikes.
+    const roll = noise(x, z, 36, 34), grain = noise(x, z, 15, 35);
     const wrap = (d: number) => d - size * Math.round(d / size);
     let sum = 0, total = 0;
     // Blend the actual profiles, including all neighbours at a junction. The surface patch never selects a height.
@@ -216,30 +249,32 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
       const d = (wrap(u - c.x) ** 2 + wrap(v - c.z) ** 2) / (size * 0.31) ** 2;
       if (d >= 1) continue;
       const weight = (1 - d) ** 6;
-      let height = rise;
+      let height = rise + 1.8 * roll;
       switch (c.landform) {
-        case "alpine": height = rise * (1.02 + 0.12 * spine) + 9 * mass; break;
+        case "alpine": height = rise * (1.02 + 0.12 * spine) + 9 * mass + (5 + 4 * clamp(rise / 80)) * roll + 1.4 * grain; break;
         case "mesa": {
           const bench = rise + mass * 14;
-          height = 0.59 * rise + 13 * fade(clamp(bench / 33)) + 16 * fade(clamp((bench - 38) / 33));
+          height = 0.59 * rise + 13 * fade(clamp(bench / 33)) + 16 * fade(clamp((bench - 38) / 33)) +
+            9 * (fade(clamp(0.5 + 0.8 * roll)) - 0.5) + 0.8 * grain;
           break;
         }
         case "karst": {
           // Let the shelf span several chunks, with broad valleys between limestone uplands.
           const shelf = noise(u, v, 155, 33) + 0.23 * mass;
-          height = 0.72 * rise + (32 + 9 * spine) * fade(clamp((shelf + 0.12) / 1.12));
+          height = 0.72 * rise + (32 + 9 * spine) * fade(clamp((shelf + 0.12) / 1.12)) + 6 * roll + 1.35 * grain;
           break;
         }
-        case "caldera": height = rise * 0.71 + caldera(mix(x, u, 0.45), mix(z, v, 0.45)); break;
+        case "caldera": height = rise * 0.71 + caldera(mix(x, u, 0.45), mix(z, v, 0.45)) + 8 * roll + 2.3 * grain; break;
         case "dunes": {
           const wind = (0.83 * u + 0.47 * v) / (27 * t.scale) + 1.6 * mass;
-          height = rise * 0.45 + (8 + 4 * spine) * Math.cos(wind) ** 2 + 9 * mass;
+          height = rise * 0.45 + (8 + 4 * spine) * Math.cos(wind) ** 2 + 9 * mass +
+            2.8 * Math.cos((0.83 * x + 0.47 * z) / 8 + 2 * mass + roll);
           break;
         }
         case "terraces": height = 0.74 * rise + 9 * fade(clamp((mass + 0.45) / 0.64)) +
-          11 * fade(clamp((mass - 0.22) / 0.69)); break;
-        case "crags": height = 0.86 * rise + 21 * spine ** 2 + 12 * mass; break;
-        case "basin": height = 0.63 * rise + 24 * fade(clamp((rise + 14 * mass - 9) / 63)); break;
+          11 * fade(clamp((mass - 0.22) / 0.69)) + 5 * (fade(clamp(0.5 + roll)) - 0.5) + 0.8 * grain; break;
+        case "crags": height = 0.86 * rise + 21 * spine ** 2 + 12 * mass + 12 * roll + 2.7 * grain; break;
+        case "basin": height = 0.63 * rise + 24 * fade(clamp((rise + 14 * mass - 9) / 63)) + 2.5 * roll + 0.55 * grain; break;
       }
       sum += weight * (height - rise);
       total += weight;
@@ -278,7 +313,7 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
     return h > 158 ? 158 + 22 * (h - 158) / (h - 136) : Math.max(6, h);
   }
   function raw(x: number, z: number) {
-    const uplift = t.regions ? sampleRegion(t.regions, x, z).uplift : 0;
+    const uplift = t.regions ? regionAt(t.regions, x, z).uplift : 0;
     if (mapped) return relief(x, z, uplift);
     if (t.warp) {
       const u = x;
@@ -395,6 +430,7 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
       const c = (edge + 1) * 16 + 8;
       result = site(c, c, Math.min(180, Math.max(t.sea + 4, Math.round(raw(c, c)))));
     } else if (random(2) / 4294967296 < s.chance) {
+      let best = Infinity;
       // Retry within this cell, never across its reserved border. Roll rarity only once.
       for (const k of t.regions ? [0, 20000, 30000] : [0]) {
         const x = (rx * n + edge + random(k) % (n - 2 * edge)) * 16 + 8;
@@ -403,9 +439,13 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
         const h = Math.round(raw(x, z));
         if (s.waterDepth ? h >= t.sea : h <= t.sea || h > 180) continue;
         if (s.biomes.length && !s.biomes.includes(biome(x, z, h).id)) continue;
-        if (slope(x, z) > s.maxSlope) continue;
-        result = site(x, z, s.waterDepth ? t.sea - s.waterDepth : h);
-        break;
+        const grade = slope(x, z);
+        if (grade > s.maxSlope) continue;
+        const target = s.waterDepth ? t.sea - s.waterDepth : h;
+        // Inhabited sites favour level ground and the requested local habitat.
+        const score = grade + Math.abs(target - h) + (s.habitat && column(x, z, []).habitat !== s.habitat ? 18 : 0);
+        if (score < best) { result = site(x, z, target); best = score; }
+        if (!s.habitat && !s.waterDepth) break;
       }
     }
     if (cache.size >= 512) cache.clear();
@@ -503,7 +543,7 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
       }
     }
     // Long sheltered belts break up into smaller openings. The same field colours the soil.
-    const shelter = habitats ? noise(x, z, 139, 654) + 0.42 * noise(x, z, 51, 655) + 0.16 * noise(x, z, 15, 656) : 0;
+    const shelter = habitats ? 0.64 * (zone?.windward ?? 0) + noise(x, z, 139, 654) + 0.42 * noise(x, z, 51, 655) + 0.16 * noise(x, z, 15, 656) : 0;
     const habitat = !habitats ? undefined : y <= t.sea + 7 + 5 * shelter ? "bank" :
       y > t.sea + 78 + 22 * shelter ? "ridge" : slope > 0.65 + 0.39 * shelter ? "slope" :
       shelter > 0.04 ? "shelter" : "open";
@@ -698,7 +738,8 @@ export function createGenerator(world: WorldDefinition, seed: string, hasBlock?:
               const right = noise(x, z, 35, 201 + start / 12), b = opening(x, z, 1 + start / 12);
               for (let y = Math.max(c.floorY + 4, start); y <= Math.min(start + 11, top); y++) {
                 const f = fade((y - start) / 12);
-                if (Math.abs(mix(left, right, f)) < t.caves + mix(a, b, f)) add("minecraft:air", [x, y, z]);
+                if (Math.abs(mix(left, right, f)) < t.caves + mix(a, b, f))
+                  add("minecraft:air", [x, y, z]);
               }
               left = right;
               a = b;

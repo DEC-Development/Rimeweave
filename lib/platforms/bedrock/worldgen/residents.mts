@@ -5,7 +5,8 @@ import { chunk, type chunkStore } from "./chunks.mts";
 type Native = typeof import("@minecraft/server");
 
 /** Assign each resident a persistent bit, independent of the terrain recovery cursor. */
-export function settle(d: Dimension, world: Native["world"], key: string, site: Placement) {
+export function settle(d: Dimension, world: Native["world"], key: string, site: Placement,
+  ready?: (cx: number, cz: number) => boolean) {
   const residents = site.residents ?? [];
   let mask = Number(world.getDynamicProperty(key) ?? 0);
   for (const [i, resident] of residents.entries()) {
@@ -15,6 +16,7 @@ export function settle(d: Dimension, world: Native["world"], key: string, site: 
     x += site.x;
     y += site.y;
     z += site.z;
+    if (ready && !ready(x >> 4, z >> 4)) continue;
     const floor = d.getBlock({ x, y: y - 1, z });
     if (
       !floor ||
@@ -48,11 +50,15 @@ export function populate(
       if (visited.has(key)) continue;
       visited.add(key);
       const d = player.dimension;
-      let ready = true;
-      for (let x = cx - 1; x <= cx + 1; x++)
-        for (let z = cz - 1; z <= cz + 1; z++)
-          if (!flag(x, z) || !d.isChunkLoaded(chunk(x, z))) ready = false;
-      if (ready && verified.has(cx + ":" + cz)) settle(d, world, key, site);
+      // A village may span several chunks. Wait for the streets around this
+      // particular home, even when the village centre is already loaded.
+      settle(d, world, key, site, (homeX, homeZ) => {
+        if (!verified.has(homeX + ":" + homeZ)) return false;
+        for (let x = homeX - 1; x <= homeX + 1; x++)
+          for (let z = homeZ - 1; z <= homeZ + 1; z++)
+            if (!flag(x, z) || !d.isChunkLoaded(chunk(x, z))) return false;
+        return true;
+      });
     }
   }
 }

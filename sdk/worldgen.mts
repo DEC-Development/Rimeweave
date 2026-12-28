@@ -138,6 +138,8 @@ export interface Resident {
   readonly at: Point;
 }
 export interface Landmark {
+  /** Preferred setting when choosing between suitable sites in a cell. */
+  readonly habitat?: Habitat;
   /** Guaranteed near the named biome centre, ahead of random landmarks. */
   readonly region?: string;
   /** Limit the foundation elevation so a tall landmark fits below the build ceiling. */
@@ -148,7 +150,7 @@ export interface Landmark {
   readonly waterDepth?: number;
   /** Guaranteed first site at a chunk centre in the positive origin region. */
   readonly startingSite?: boolean;
-  /** Initial mobs in the central chunk on Bedrock. */
+  /** Initial mobs at template-relative positions, rotated with their building. */
   readonly residents?: readonly Resident[];
   readonly kind: "landmark";
   readonly id: string;
@@ -164,7 +166,7 @@ export function landmark(
   options: Partial<
     Pick<
       Landmark,
-      "region" | "maxSurfaceY" | "depth" | "waterDepth" | "startingSite" | "residents" | "spacing" | "blend" | "chance" | "maxSlope" | "biomes"
+      "region" | "habitat" | "maxSurfaceY" | "depth" | "waterDepth" | "startingSite" | "residents" | "spacing" | "blend" | "chance" | "maxSlope" | "biomes"
     >
   >,
   ...variants: Template[]
