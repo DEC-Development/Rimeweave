@@ -299,10 +299,15 @@ interface FogRange {
   readonly end: number;
 }
 
+interface AirFogRange extends FogRange {
+  /** Interpret start and end as fractions of the player's render distance. Defaults to blocks. */
+  readonly relativeToRenderDistance?: boolean;
+}
+
 export interface Fog {
   readonly id: string;
-  readonly air: FogRange;
-  readonly weather?: FogRange;
+  readonly air: AirFogRange;
+  readonly weather?: AirFogRange;
   readonly water?: FogRange & { readonly transition?: {
     readonly initialDistance: number;
     readonly initialFraction: number;

@@ -105,6 +105,44 @@ test("definitions bind native triggers and state hooks per instance and release 
   assert.equal(ticks.size, 0);
 });
 
+test("a terminal state can remove its entity before the next tick and queued events", () => {
+  let tick!: () => void;
+  let loaded = true, state = "armed", detached = 0, detonations = 0;
+  const actor = {
+    id: "charge", typeId: "demo:charge",
+    get state() {
+      assert.ok(loaded, "read state after removal");
+      return state;
+    },
+    remove() { loaded = false; },
+  } as unknown as Entity;
+  const bindings = createEntityBindings({
+    world: { getEntities: () => loaded ? [actor] : [], getEntity: () => loaded ? actor : undefined },
+    system: { runInterval(fn) { tick = fn; return 1; }, clearRun() {} },
+  }, { watch: () => ({
+    drain: () => loaded ? [] : [{ entityId: actor.id, eventId: "demo:finish_armed" }],
+    dispose() {},
+  }) });
+  bindEntityDefinitions("demo", [{
+    id: "charge", health: 1, size: { width: 1, height: 1 },
+    stateMachine: { initial: "armed", states: {
+      armed: {},
+      explode: { onEnter(self) { detonations++; self.remove(); } },
+    } },
+    controller: () => ({
+      onEvent() { assert.fail("delivered event after removal"); },
+      onDetach() { detached++; },
+    }),
+  }], bindings);
+  tick();
+  state = "explode";
+  tick();
+  tick();
+  bindings.dispose();
+  assert.equal(detonations, 1);
+  assert.equal(detached, 1);
+});
+
 test("an entity removed between discovery and its interval is never accessed again", () => {
   const entity = { id: "a", typeId: "demo:summon" } as Entity;
   let loaded = true, runs = 0, next = 0;

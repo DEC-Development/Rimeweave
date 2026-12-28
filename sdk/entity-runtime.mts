@@ -83,9 +83,16 @@ export function createEntityBindings({ world, system }: Host, events: EntityEven
             const previous = instance!.state;
             instance!.state = next;
             instance!.controller.onStateChange?.(previous, next);
+            // A transition can discard its own actor. Detach it in this pass,
+            // before queued events or another tick can read the native handle.
+            if (!isLoaded(entity)) {
+              seen.delete(entity.id);
+              return false;
+            }
           }
+          return true;
         };
-        notify();
+        if (!notify()) continue;
         if (bindings.get(typeId) !== binding) break;
         instance.controller.onTick?.();
         goals.tick(entity);
@@ -259,9 +266,12 @@ export function bindEntityDefinitions(
           entity.cancelAction?.("main");
           if (previous) states?.[previous]?.onExit?.(entity);
           if (current) {
-            states?.[current]?.onEnter?.(entity);
-            const run = states?.[current]?.run;
-            if (entity.state === current && run) entity.run(run, { channel: "main", interrupt: true });
+            const state = states?.[current];
+            if (state?.onEnter) {
+              state.onEnter(entity);
+              if (!bindings.isLoaded(entity)) return;
+            }
+            if (state?.run && entity.state === current) entity.run(state.run, { channel: "main", interrupt: true });
           }
           controller.onStateChange?.(previous, current);
         },

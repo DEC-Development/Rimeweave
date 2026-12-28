@@ -82,8 +82,11 @@ export function javaCombat(e: EntityPlan, namespace: string) {
         ["MOVEMENT_SPEED", v.movement],
         ["ATTACK_DAMAGE", v.damage],
       ] as const)
-        if (n !== undefined)
-          attributes.push(`getAttribute(Attributes.${key}).setBaseValue(${number(n)});`);
+        if (n !== undefined) {
+          if (key === "SCALE" && e.rideable?.taming && n < 1)
+            attributes.push(`if(!level.isClientSide)setAge(-${integer(e.rideable.taming.growthTicks)});`);
+          else attributes.push(`getAttribute(Attributes.${key}).setBaseValue(${number(n)});`);
+        }
       if (v.health) {
         const [min, max] = v.health;
         attributes.push(

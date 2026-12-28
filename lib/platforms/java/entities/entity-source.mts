@@ -1,4 +1,5 @@
 import { javaRangedAttack } from "./entity-ranged.mts";
+import { javaTaming } from "./entity-taming.mts";
 import { javaCombat } from "./entity-combat.mts";
 import { explosionSource } from "../content/explosion.mts";
 import { actionStartEvent, actionStopEvent } from "../../../../sdk/entity-action-runtime.mts";
@@ -144,6 +145,8 @@ export function javaEntitySource(
   const states = effectiveStates(e),
     machine = e.stateMachine;
   const life = nativeLifeCycle(e, namespace);
+  const pet = javaTaming(e, clazz);
+  if (pet) life.tick += pet.tick;
   const initial = machine?.initial;
   const start = JSON.stringify(initial);
   const custom=[...e.behaviors??[],...states.flatMap(state=>state.behaviors)].some(goal=>goal.kind==="custom");
@@ -184,9 +187,12 @@ export function javaEntitySource(
   ` : 'public String rimeweaveAction(String channel){return "idle";} public long rimeweaveActionAge(String channel){return 0L;}';
   const targetData=e.client?`private static final EntityDataAccessor<Integer> RW_VISUAL_TARGET=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.INT);
   @Override public void setTarget(LivingEntity target){super.setTarget(target);if(!level().isClientSide){LivingEntity actual=super.getTarget();entityData.set(RW_VISUAL_TARGET,actual==null?-1:actual.getId());}}
-  @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}`:"";
+  @Override public LivingEntity getTarget(){if(!level().isClientSide)return super.getTarget();var target=level().getEntity(entityData.get(RW_VISUAL_TARGET));return target instanceof LivingEntity living?living:null;}` : pet?.target ? `@Override public void setTarget(LivingEntity target){${pet.target}super.setTarget(target);}` : "";
   const viewer = javaViewerVisuals(e.client?.properties ?? [], clazz);
-  const targetDefault=e.client?"builder.define(RW_VISUAL_TARGET,-1);"+viewer.defaults:"";
+  const targetDefault = (e.client ? "builder.define(RW_VISUAL_TARGET,-1);" + viewer.defaults : "") + (pet?.defaults ?? "");
+  const savePet = pet?.save ?? "";
+  const readPet = pet?.load ?? "";
+  const spawnAge = pet ? "int spawnAge=getAge();" : "";
   const stateCode = machine
     ? `
   private static final EntityDataAccessor<String> RW_STATE=SynchedEntityData.defineId(${clazz}.class,EntityDataSerializers.STRING);
@@ -206,8 +212,8 @@ export function javaEntitySource(
     rimeweaveTimer=switch(state){${states.map((s) => `case "${s.name}" -> ${s.after?.ticks ?? 0};`).join("")}default -> 0;};
     rimeweaveGoals(state);
   }
-  @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());${timeline.length?'tag.putInt("rimeweave_timeline_tick",rimeweaveTimelineTick);tag.putBoolean("rimeweave_timeline_started",rimeweaveTimelineStarted);':""}}
-  @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));${timeline.length?'if(known){rimeweaveTimelineTick=tag.contains("rimeweave_timeline_tick")?Math.max(0,tag.getInt("rimeweave_timeline_tick")):(int)Math.min(Integer.MAX_VALUE,rimeweaveStateAge());rimeweaveTimelineStarted=!tag.contains("rimeweave_timeline_started")||tag.getBoolean("rimeweave_timeline_started");}':""}}
+  @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);${savePet}tag.putString("rimeweave_state",rimeweaveState());tag.putInt("rimeweave_state_ticks",rimeweaveTimer);tag.putLong("rimeweave_state_age",rimeweaveStateAge());${timeline.length?'tag.putInt("rimeweave_timeline_tick",rimeweaveTimelineTick);tag.putBoolean("rimeweave_timeline_started",rimeweaveTimelineStarted);':""}}
+  @Override public void readAdditionalSaveData(CompoundTag tag){${spawnAge}super.readAdditionalSaveData(tag);${readPet}String state=tag.getString("rimeweave_state");boolean known=java.util.List.of(${states.map((s) => JSON.stringify(s.name)).join(",")}).contains(state);if(!known)state="${initial}";rimeweaveSetState(state);if(known&&tag.contains("rimeweave_state_age"))entityData.set(RW_STATE_START,level().getGameTime()-Math.max(0L,tag.getLong("rimeweave_state_age")));if(known&&rimeweaveTimer>0&&tag.contains("rimeweave_state_ticks"))rimeweaveTimer=Math.min(rimeweaveTimer,Math.max(0,tag.getInt("rimeweave_state_ticks")));${timeline.length?'if(known){rimeweaveTimelineTick=tag.contains("rimeweave_timeline_tick")?Math.max(0,tag.getInt("rimeweave_timeline_tick")):(int)Math.min(Integer.MAX_VALUE,rimeweaveStateAge());rimeweaveTimelineStarted=!tag.contains("rimeweave_timeline_started")||tag.getBoolean("rimeweave_timeline_started");}':""}}
   ${custom?"private final java.util.ArrayDeque<String> rwPendingEvents=new java.util.ArrayDeque<>();":""}
   @Override public void tick(){super.tick();${life.tick}${e.bossBar ? "updateBossBar();" : ""}${custom?"while(!rwPendingEvents.isEmpty())rimeweaveEvent(rwPendingEvents.remove());":""}${timeline.length?"if(!level().isClientSide)rimeweaveAdvanceTimeline();":""}if(!level().isClientSide && rimeweaveTimer>0 && --rimeweaveTimer==0){switch(rimeweaveState()){
     ${states
@@ -221,14 +227,17 @@ export function javaEntitySource(
     for(Goal goal:rimeweaveOwnedGoals){goalSelector.removeGoal(goal);targetSelector.removeGoal(goal);}rimeweaveOwnedGoals.clear();
     switch(state){${states.map((s) => `case "${s.name}" -> {${javaGoals(s.behaviors,e.navigation)}}`).join("")}default -> {}}
   }
-  @Override protected void registerGoals(){rimeweaveGoals("${initial}");}
+  @Override protected void registerGoals(){${pet?.goals ?? ""}rimeweaveGoals("${initial}");}
   `
-    : `${targetData}${e.client?`@Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);${targetDefault}}`:""}public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${javaGoals(e.behaviors ?? [],e.navigation)}}`;
-  const parent = e.breeding ? "net.minecraft.world.entity.animal.Animal" : "PathfinderMob";
+    : `${targetData}${pet ? `
+  @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);${savePet}}
+  @Override public void readAdditionalSaveData(CompoundTag tag){${spawnAge}super.readAdditionalSaveData(tag);${readPet}}` : ""}${targetDefault?`@Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);${targetDefault}}`:""}public String rimeweaveState(){return null;} public long rimeweaveStateAge(){return 0L;} @Override protected void registerGoals(){${pet?.goals ?? ""}${javaGoals(e.behaviors ?? [],e.navigation)}}`;
+  const parent = pet ? "TamableAnimal" : e.breeding ? "net.minecraft.world.entity.animal.Animal" : "PathfinderMob";
   const breeding = e.breeding
     ? `@Override public boolean isFood(net.minecraft.world.item.ItemStack stack){return ${foodPredicate(e.breeding.foods)};}
   @Override public AgeableMob getBreedOffspring(net.minecraft.server.level.ServerLevel level,AgeableMob other){return (AgeableMob)getType().create(level);}`
-    : "";
+    : pet ? `@Override public boolean isFood(net.minecraft.world.item.ItemStack stack){return false;}
+  @Override public AgeableMob getBreedOffspring(net.minecraft.server.level.ServerLevel level,AgeableMob other){return null;}` : "";
   const ranged=(behaviors:EntityPlan["behaviors"])=>behaviors?.find(goal=>goal.kind==="rangedAttack");
   const hasRanged=!!ranged(e.behaviors)||states.some(state=>!!ranged(state.behaviors));
   const rangedMethod=javaRangedAttack(namespace,ranged(e.behaviors),states.map(s=>({name:s.name,attack:ranged(s.behaviors)})));
@@ -242,9 +251,9 @@ export function javaEntitySource(
   if(passengers?.some(id=>!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)))throw Error("Invalid passenger: "+e.id);
   const allowed=passengers?'java.util.List.of('+passengers.map(id=>JSON.stringify(id)).join(",")+').contains(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(passenger.getType()).toString())':'passenger instanceof Player';
   const riding=e.rideable?`
-    @Override public boolean canAddPassenger(Entity passenger){return ${allowed}&&getPassengers().isEmpty();}
-    @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){return new net.minecraft.world.phys.Vec3(${seat[0]}*scale,${seat[1]}*scale,${seat[2]}*scale);}
-    ${e.rideable.control!==false?`@Override public LivingEntity getControllingPassenger(){return getFirstPassenger() instanceof Player player?player:null;}
+    @Override public boolean canAddPassenger(Entity passenger){return ${pet ? `(isTame()?(${pet.allowed}):(${allowed}))` : allowed}&&getPassengers().isEmpty();}
+    @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){${pet?.playerSeat ?? ""}return new net.minecraft.world.phys.Vec3(${seat[0]}*scale,${seat[1]}*scale,${seat[2]}*scale);}
+    ${pet||e.rideable.control!==false?`@Override public LivingEntity getControllingPassenger(){return ${pet ? "isSaddled() && " : ""}getFirstPassenger() instanceof Player player?player:null;}
     @Override protected void tickRidden(Player player,net.minecraft.world.phys.Vec3 input){super.tickRidden(player,input);setYRot(player.getYRot());setXRot(player.getXRot()*0.5F);yBodyRot=getYRot();yHeadRot=getYRot();getNavigation().stop();}
     @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player,net.minecraft.world.phys.Vec3 input){return new net.minecraft.world.phys.Vec3(player.xxa,0,player.zza);}
     @Override protected float getRiddenSpeed(Player player){return (float)getAttributeValue(Attributes.MOVEMENT_SPEED);}`:""}`:"";
@@ -253,6 +262,7 @@ export function javaEntitySource(
     viewer.fields && "rimeweave.mod_"+namespace+".GameAccess.ViewerVisuals",
     hasRanged && "net.minecraft.world.entity.monster.RangedAttackMob",
     e.rideable && eventsClass + ".Rideable",
+    pet && "Saddleable",
   ].filter(Boolean);
   return `public ${nested ? "static " : ""}class ${clazz} extends ${parent} ${interfaces.length ? "implements "+interfaces.join(", "):""}{
   ${viewer.fields}
@@ -279,7 +289,7 @@ export function javaEntitySource(
   ${spawnRules(e)}
   public static AttributeSupplier.Builder attributes(){return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH,${e.health}).add(Attributes.MOVEMENT_SPEED,${e.movement ?? 0}).add(Attributes.FOLLOW_RANGE,${e.followRange ?? 16}).add(Attributes.ATTACK_DAMAGE,${e.attackDamage ?? 0})${e.knockbackResistance !== undefined ? `.add(Attributes.KNOCKBACK_RESISTANCE,${e.knockbackResistance})` : ""}${navigation==="fly"?`.add(Attributes.FLYING_SPEED,${e.movement??0})`:""};}
   ${navigationCode}
-  ${riding}
+  ${riding}${pet?.methods ?? ""}
 
   ${e.canClimb?"@Override public boolean onClimbable(){return super.onClimbable()||horizontalCollision;}":""}
   ${rangedMethod}
@@ -310,7 +320,7 @@ export function javaEntitySource(
   ${trackAccess}
   public void rimeweaveEvent(String event){if(level().isClientSide)return;${custom&&machine?`if(rimeweave.mod_${namespace}.GameEvents.insideScriptGoal()){rwPendingEvents.add(event);return;}`:""}switch(event){${events}${trackEvents}${states.map(state=>`case "${namespace}:rw_set_state_${state.name}" -> {if(!rimeweaveState().equals("${state.name}"))rimeweaveSetState("${state.name}");}`).join("")}default -> throw new IllegalArgumentException("Unknown entity event: "+event);}}
   ${e.triggers?.hurt || e.damageResistance || life.hurt ? `@Override public boolean hurt(DamageSource source,float damage){${javaResistanceSource(e)}${life.hurt}boolean applied=super.hurt(source,damage);${e.triggers?.hurt?`if(applied&&!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.hurt}");`:""}return applied;}` : ""}
-  ${e.triggers?.interact||e.rideable ? `@Override protected InteractionResult mobInteract(Player player,InteractionHand hand){${e.triggers?.interact?`if(!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.interact}");`:""}${e.rideable?`if(!player.isSecondaryUseActive()&&getPassengers().isEmpty()){if(!level().isClientSide)player.startRiding(this);return InteractionResult.sidedSuccess(level().isClientSide);}`:""}return ${e.breeding||e.rideable ? "super.mobInteract(player,hand)" : "InteractionResult.sidedSuccess(level().isClientSide)"};}` : ""}
+  ${e.triggers?.interact||e.rideable ? `@Override ${pet||e.breeding?"public":"protected"} InteractionResult mobInteract(Player player,InteractionHand hand){${e.triggers?.interact?`if(!level().isClientSide)rimeweaveEvent("${namespace}:${e.triggers.interact}");`:""}${pet ? pet.interact : e.rideable?`if(!player.isSecondaryUseActive()&&getPassengers().isEmpty()){if(!level().isClientSide)player.startRiding(this);return InteractionResult.sidedSuccess(level().isClientSide);}`:""}return ${e.breeding||e.rideable ? "super.mobInteract(player,hand)" : "InteractionResult.sidedSuccess(level().isClientSide)"};}` : ""}
 }`;
 }
 

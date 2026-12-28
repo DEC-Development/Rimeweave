@@ -3,6 +3,7 @@ import type { EntityPlan } from "../../../../sdk/entity-plan.mts";
 import type { ParticleAsset } from "../../../compiler/particles/assets.mts";
 import { loadVisuals } from "../../../compiler/entities/visuals.mts";
 import { javaAnimation } from "./entity-animation.mts";
+import { modelScale } from "./vanilla-layer-model.mts";
 import {
   javaMaterialPass,
   javaTint,
@@ -28,6 +29,8 @@ export function sharedEntityModel(
   if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0)
     throw Error("Invalid entity texture size: " + entity.id);
   const base = baseMaterial(entity);
+  const scale = modelScale(entity);
+  const flash = entity.appearance?.flash === "tnt";
   const { names, source, fields, assignments, boneDraws, rootDraw } = modelGeometry(bones, width, height);
   const animation = javaAnimation(c, entity, names, plan.animations, plan.controllers, particles, plan.bones);
   const { visibility, layerFields, layerDraws } = modelLayers(c, entity, bones, names);
@@ -72,10 +75,12 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T>{
   private org.joml.Vector3f locator(PoseStack stack,String name){return locatorTransform(stack,name).transformPosition(0,0,0,new org.joml.Vector3f());}
   ${animation.source}
   ${effectSource}
-  public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context context,java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge,java.util.function.BiFunction<T,String,String> actionState,java.util.function.ToLongBiFunction<T,String> actionAge,ResourceLocation texture){return new MobRenderer<T,${clazz}<T>>(context,new ${clazz}<>(behavior,behaviorAge,actionState,actionAge),0.5f){
+  public static <T extends Mob> MobRenderer<T,${clazz}<T>> renderer(EntityRendererProvider.Context context,java.util.function.Function<T,String> behavior,java.util.function.ToLongFunction<T> behaviorAge,java.util.function.BiFunction<T,String,String> actionState,java.util.function.ToLongBiFunction<T,String> actionAge,ResourceLocation texture){return new MobRenderer<T,${clazz}<T>>(context,new ${clazz}<>(behavior,behaviorAge,actionState,actionAge),${scale.shadow}){
     ${layerDraws.length || hasEffects ? `{addLayer(new RenderLayer<T,${clazz}<T>>(this){@Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T entity,float limbSwing,float limbSwingAmount,float partial,float age,float headYaw,float headPitch){${layerDraws.length ? `getParentModel().renderLayers(entity,limbSwingAmount,age,stack,buffers,light);` : ""}${hasEffects ? `getParentModel().emitEffects(entity,stack,partial);` : ""}}});}` : ""}
-    @Override public ResourceLocation getTextureLocation(T entity){return texture;}
-    @Override protected void setupRotations(T entity,PoseStack stack,float bob,float bodyYaw,float partial,float scale){super.setupRotations(entity,stack,bob,entity.isNoAi()?Mth.rotLerp(partial,entity.yRotO,entity.getYRot()):bodyYaw,partial,scale);}
+    @Override public ResourceLocation getTextureLocation(T entity){return texture;}${scale.method ? `
+    ${scale.method}` : ""}${flash ? `
+    @Override protected float getWhiteOverlayProgress(T entity,float partial){return entity.tickCount/5%2==0?1f:0f;}` : ""}
+    @Override protected void setupRotations(T entity,PoseStack stack,float bob,float bodyYaw,float partial,float scale){super.setupRotations(entity,stack,bob,${flash ? "0f" : "entity.isNoAi()?Mth.rotLerp(partial,entity.yRotO,entity.getYRot()):bodyYaw"},partial,scale);}
     ${hasEffects ? `@Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){getModel().renderOriginInverse.set(stack.last().pose()).invert();super.render(entity,yaw,partial,stack,buffers,light);}` : ""}
   };}
 }`,

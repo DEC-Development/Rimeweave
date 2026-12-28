@@ -67,7 +67,25 @@ export function validateEntityStateMachine(entity: EntityPlan) {
   if (entity.fuse && (!Number.isSafeInteger(entity.fuse.ticks) || entity.fuse.ticks < 0 ||
       !nonnegative(entity.fuse.explosion?.power) || entity.fuse.explosion.power > 128))
     throw Error("Invalid entity fuse: " + entity.id);
-  if(entity.rideable){const seat=entity.rideable.seat;if(seat&&(seat.length!==3||seat.some(value=>!Number.isFinite(value)||Math.abs(value)>16)))throw Error("Invalid entity seat: "+entity.id);if(entity.rideable.control!==false&&((entity.navigation??"walk")!=="walk"||!entity.movement))throw Error("Controlled riding requires walking navigation and movement: "+entity.id);}
+  if (entity.rideable) {
+    const { seat, taming, control } = entity.rideable;
+    for (const position of [seat, taming?.seat])
+      if (position && (position.length !== 3 || position.some(v => !Number.isFinite(v) || Math.abs(v) > 16)))
+        throw Error("Invalid entity seat: " + entity.id);
+    if ((control !== false || taming) && ((entity.navigation ?? "walk") !== "walk" || !entity.movement))
+      throw Error("Controlled riding requires walking navigation and movement: " + entity.id);
+    if (taming) {
+      const foods = Object.entries(taming.growthFoods ?? {});
+      validateFoods([taming.item, ...foods.map(([id]) => id)], entity.id);
+      if (foods.some(([, n]) => !nonnegative(n) || n === 0 || n > 1) ||
+          (taming.angerTicks !== undefined && (!Number.isSafeInteger(taming.angerTicks) || taming.angerTicks <= 0)) ||
+          !nonnegative(taming.probability) || taming.probability > 1 || !Number.isSafeInteger(taming.growthTicks) ||
+          taming.growthTicks <= 0 || taming.growthTicks > 2147483647 || !nonnegative(taming.health) || !taming.health ||
+          (taming.movement !== undefined && !nonnegative(taming.movement)) ||
+          (taming.attackDamage !== undefined && !nonnegative(taming.attackDamage)))
+        throw Error("Invalid taming parameters: " + entity.id);
+    }
+  }
   for(const [cause,value] of Object.entries(entity.damageResistance??{}))if(!Object.hasOwn(nativeDamageCauses,cause)||typeof value!=="number"||!Number.isFinite(value)||value< -1||value>1)throw Error("Invalid native damage resistance: "+entity.id);
   if (entity.attackDamage !== undefined && !nonnegative(entity.attackDamage))
     throw Error("Invalid attack damage: " + entity.id);

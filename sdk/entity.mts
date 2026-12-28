@@ -52,8 +52,29 @@ export interface EntityProperties {
   gravity?: boolean;
   navigation?: "walk" | "fly" | "swim" | "amphibious";
   canClimb?: boolean;
-  /** Single player seat. Ground control uses the engine's native vehicle input. */
-  rideable?: { readonly seat?: readonly [number,number,number]; readonly passengers?: readonly EntityType[]; readonly control?: boolean };
+  /** The normal seat and passengers apply until the animal is tamed. */
+  rideable?: {
+    readonly seat?: readonly [number, number, number];
+    readonly passengers?: readonly EntityType[];
+    readonly control?: boolean;
+    readonly taming?: {
+      item: string;
+      probability: number;
+      babyOnly?: boolean;
+      growthTicks: number;
+      /** Fraction of juvenile growth supplied by each feed. */
+      growthFoods?: Readonly<Record<string, number>>;
+      angerTicks?: number;
+      seat: readonly [number, number, number];
+      bareback?: boolean;
+      health: number;
+      movement?: number;
+      attackDamage?: number;
+      saddledTexture: string;
+      tameTexture?: string;
+      angryTexture?: string;
+    };
+  };
   spawnable?: boolean;
   /** Native drops when this entity dies. */
   loot?: import("./loot.mts").LootTableDefinition;
@@ -62,8 +83,9 @@ export interface EntityProperties {
     model: "pig" | "geometry" | "layer";
     layer?: string;
     texture?: string;
-    /** Uniform visual scale for a model layer, independent of collision size. */
+    /** Uniform visual scale, independent of collision size. */
     scale?: number;
+    flash?: "tnt";
     /** Use the model layer's own pose and movement. */
     animation?: "native";
   };
