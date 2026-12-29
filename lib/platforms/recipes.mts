@@ -8,6 +8,7 @@ import {
 } from "../compiler/recipes/validate.mts";
 import type { Files } from "../build/artifacts.mts";
 import { vanillaItems, vanillaPotions } from "../../sdk/vanilla.mts";
+import { bedrockItemId } from "./bedrock/content/vanilla-ids.mts";
 import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
 
 const vanillaPotionIds = new Set<string>(Object.values(vanillaPotions));
@@ -25,7 +26,8 @@ export function recipeResources(
         ? `${c.id}_BP/recipes/`
         : "behavior_pack/recipes/";
   const useFabric1211Items = target === "fabric" && (c.resolvedMinecraft ?? java1211.minecraft) === java1211.minecraft;
-  const fallback = (id: string) => (useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id);
+  const fallback = (id: string) => target === "bedrock" ? bedrockItemId(id)
+    : useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id;
   const item = (id: string) => qualifyItem(c.id, fallback(id)),
     ingredient = (value: import("../../sdk/recipe.mts").RecipeIngredient) =>
       normalizeIngredient(c.id, typeof value === "string" ? fallback(value) : value);
@@ -97,7 +99,8 @@ export function recipeResources(
       name = java ? "stonecutting" : "recipe_shapeless";
       data = java
         ? { ingredient: ingredient(r.ingredient), result: javaResult }
-        : { tags: ["stonecutter"], ingredients: [ingredient(r.ingredient)], result, priority: 0 };
+        : { tags: ["stonecutter"], ingredients: [ingredient(r.ingredient)], result, priority: 0,
+            ...(target === "bedrock" ? { unlock: { context: "AlwaysUnlocked" } } : {}) };
     } else {
       name = java ? (r.kind === "campfire" ? "campfire_cooking" : r.kind) : "recipe_furnace";
       const station = {

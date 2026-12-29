@@ -1,18 +1,117 @@
 import { signal, projectileSignals } from "./bedrock-signals.mts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { build } from "../lib/build/build.mts";
+import { resources } from "../lib/build/resources.mts";
 import { config } from "../lib/project/config.mts";
 import { discoverDeclarations } from "../lib/compiler/declarations.mts";
 import { validateContent } from "../lib/compiler/content.mts";
+import { bedrockContent } from "../lib/platforms/bedrock/content/content.mts";
+import { bedrockProjectileEntities } from "../lib/platforms/bedrock/content/projectiles.mts";
 import { neteaseContent } from "../lib/platforms/netease/content/content.mts";
 import { javaContentResources } from "../lib/platforms/java/content/content-source.mts";
 import type { Files } from "../lib/build/artifacts.mts";
 
 const root = resolve("examples/blocks-items");
+test("1.26.71 routes shared models by geometry ID including authored permutations and mixed files", t => {
+  const project = mkdtempSync(resolve(tmpdir(), "rw-client-models-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const c = { ...config(root), root: project };
+  const bp = c.id + "_BP/", rp = c.id + "_RP/models/";
+  const write = (name: string, value: object) => {
+    const path = resolve(project, name);
+    mkdirSync(resolve(path, ".."), { recursive: true });
+    writeFileSync(path, JSON.stringify(value));
+  };
+  const geometry = (identifier: string) => ({
+    description: { identifier, texture_width: 16, texture_height: 16 }, bones: [{ name: "body" }],
+  });
+  const document = (...ids: string[]) => ({ format_version: "1.12.0", "minecraft:geometry": ids.map(geometry) });
+  write("assets/models/shared/mixed.geo.json", document("geometry.crop", "geometry.bird", "geometry.sprout"));
+  write("assets/models/shared/old.geo.json", { "geometry.legacy": { bones: [] } });
+  write("assets/models/armor/hat.geo.json", document("geometry.hat"));
+  write("assets/models/block/stone.geo.json", document("geometry.stone"));
+  write("native/behavior/blocks/plant.json", {
+    "minecraft:block": {
+      components: { "minecraft:geometry": "geometry.crop" },
+      permutations: [{ components: { "minecraft:geometry": { identifier: "geometry.sprout" } } }],
+    },
+  });
+  function compile(resolvedMinecraft: string) {
+    const files: Files = {
+      [bp + "manifest.json"]: "{}",
+      [bp + "blocks/old.json"]: JSON.stringify({
+        "minecraft:block": { components: { "minecraft:geometry": "geometry.legacy" } },
+      }),
+    };
+    resources({ ...c, resolvedMinecraft }, "bedrock", files);
+    return files;
+  }
+  const out = compile("1.26.71");
+  const read = (path: string) => JSON.parse(String(out[rp + path]));
+  assert.deepEqual(read("blocks/shared/mixed.geo.json"), document("geometry.crop", "geometry.sprout"));
+  assert.deepEqual(read("entity/shared/mixed.geo.json"), document("geometry.bird"));
+  assert.ok(read("blocks/shared/old.geo.json")["geometry.legacy"]);
+  assert.ok(out[rp + "entity/armor/hat.geo.json"]);
+  assert.ok(out[rp + "blocks/stone.geo.json"]);
+  assert.equal(out[rp + "shared/mixed.geo.json"], undefined);
+  assert.ok(compile("1.26.70")[rp + "shared/mixed.geo.json"]);
+  write("assets/models/entity/armor/hat.geo.json", document("geometry.other"));
+  assert.throws(() => compile("1.26.71"), /Duplicate resource/);
+
+  const shot = { id: "dart", texture: "textures/item/dart", damage: 1,
+    model: { geometry: "models/armor/hat.geo.json", scale: 0.75 } } as const;
+  const files: Files = {};
+  bedrockProjectileEntities({ ...c, resolvedMinecraft: "1.26.71" }, {
+    blocks: [], items: [], projectiles: [shot, { ...shot, id: "spark", trailParticle: "example:trail" }],
+  }, files);
+  const entity = (id: string) => JSON.parse(String(files[c.id + "_RP/entity/" + id + ".entity.json"]))
+    ["minecraft:client_entity"].description;
+  assert.equal(entity("dart").animations, undefined);
+  assert.deepEqual(entity("dart").scripts, { scale: 0.75 });
+  assert.deepEqual(entity("spark").scripts, { animate: ["trail"], scale: 0.75 });
+  assert.ok(entity("spark").animations.trail);
+});
+
+test("Bedrock hotfixes keep the mining and collision schemas, including permutations", () => {
+  const c = config(root, "bedrock");
+  const shape = { from: [2, 0, 2], to: [14, 8, 14] } as const;
+  for (const [resolvedMinecraft, format, field] of [
+    ["1.26.50", "1.26.50", "seconds_to_destroy"],
+    ["1.26.70", "1.26.70", "base_time_to_destroy"],
+    ["1.26.71", "1.26.70", "base_time_to_destroy"],
+  ]) {
+    const files: Files = {};
+    bedrockContent({ ...c, resolvedMinecraft }, {
+      blocks: [{
+        id: "frost_block", texture: "textures/block/frost", destroyTime: 1.5, collision: shape,
+        support: { face: "side" }, preferredTool: "pickaxe", events: { onRandomTick() {} },
+        states: { cracked: [false, true] },
+        variants: [{ when: { cracked: true }, destroyTime: 0, collision: shape }],
+      }],
+      items: [],
+    }, files);
+    const json = JSON.parse(String(files[c.id + "_BP/blocks/frost_block.json"]));
+    assert.equal(json.format_version, format);
+    const block = json["minecraft:block"];
+    assert.deepEqual(block.components["minecraft:destructible_by_mining"], { [field]: 1.5 });
+    assert.deepEqual(block.permutations[0].components["minecraft:destructible_by_mining"], { [field]: 0 });
+    const collision = format === "1.26.70" ? [{ min: shape.from, max: shape.to }]
+      : { origin: [-6, 0, -6], size: [12, 8, 12] };
+    assert.deepEqual(block.components["minecraft:collision_box"], collision);
+    assert.deepEqual(block.permutations[0].components["minecraft:collision_box"], collision);
+    assert.deepEqual(block.components["minecraft:tags"], ["minecraft:is_pickaxe_item_destructible"]);
+    assert.deepEqual(block.components["minecraft:placement_filter"].conditions[0].allowed_faces,
+      ["north", "south", "east", "west"]);
+    assert.equal(block.components["minecraft:random_ticking"], undefined);
+    assert.deepEqual(block.components[c.id + ":rw_block_frost_block"], {});
+  }
+});
+
 test("block and item declarations generate the native pack resource formats", async () => {
   const c = config(root),
     compiled = validateContent(c, await discoverDeclarations(c));

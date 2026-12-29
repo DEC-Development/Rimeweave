@@ -6,7 +6,9 @@ import type { Target } from "../../sdk/index.mts";
 import { isJavaTarget } from "../project/config.mts";
 import { projectAssets } from "../project/assets.mts";
 import { uuid as packUuid } from "../platforms/bedrock/pack.mts";
-import { bedrockEngine } from "../platforms/bedrock/version.mts";
+import { bedrockEngine, bedrockVersion } from "../platforms/bedrock/version.mts";
+import { blockGeometryIds, modelResources } from "../platforms/bedrock/content/model-resources.mts";
+import { creativeBlockIcons } from "../platforms/bedrock/creative/block-icons.mts";
 
 const javaBlockAtlas = "assets/minecraft/atlases/blocks.json";
 
@@ -15,6 +17,21 @@ export function resources(c: Config, target: Target, files: Files) {
   const java = isJavaTarget(target);
   const prefix = java ? "" : target === "bedrock" ? c.id + "_BP/" : "behavior_pack/";
   const used = new Set(Object.keys(files).map((key) => key.toLowerCase()));
+  const models = c.id + "_RP/models/";
+  const routeModels = target === "bedrock" && bedrockVersion(c) === "1.26.71";
+  const pendingModels = new Map<string, string>();
+  function add(dest: string, src: string, contents?: string) {
+    if (used.has(dest.toLowerCase())) {
+      if (!mergeContentResource(dest, src, files)) throw Error("Duplicate resource: " + dest);
+      return;
+    }
+    used.add(dest.toLowerCase());
+    Object.defineProperty(files, dest, {
+      value: contents ?? readFileSync(src),
+      enumerable: true,
+      writable: java && dest === javaBlockAtlas,
+    });
+  }
   function visit(dir: string, path: string, sharedRoot = false) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (sharedRoot && entry.isDirectory() && ["imports", "wiki", "structures"].includes(entry.name)) continue;
@@ -32,16 +49,10 @@ export function resources(c: Config, target: Target, files: Files) {
           entry.name.endsWith(".motion.json") && existsSync(src.slice(0, -".motion.json".length) + ".geo.json")) continue;
       const dest = path + entry.name;
       if (!entry.isFile()) throw Error("Unsupported resource " + src);
-      if (used.has(dest.toLowerCase())) {
-        if (!mergeContentResource(dest, src, files)) throw Error("Duplicate resource: " + dest);
-        continue;
-      }
-      used.add(dest.toLowerCase());
-      Object.defineProperty(files, dest, {
-        value: readFileSync(src),
-        enumerable: true,
-        writable: java && dest === javaBlockAtlas,
-      });
+      if (routeModels && dest.startsWith(models) && dest.endsWith(".geo.json") &&
+          !dest.startsWith(models + "entity/") && !dest.startsWith(models + "blocks/"))
+        pendingModels.set(dest.slice(models.length), src);
+      else add(dest, src);
     }
   }
   const assets = projectAssets(c);
@@ -105,6 +116,13 @@ export function resources(c: Config, target: Target, files: Files) {
     const dir = join(c.root, "native", group);
     if (existsSync(dir)) visit(dir, prefix);
   }
+  // Include authored blocks and their permutations before routing shared geometry files.
+  if (pendingModels.size) {
+    const blocks = blockGeometryIds(files, prefix);
+    for (const [path, src] of pendingModels)
+      for (const [key, data] of modelResources(path, src, blocks)) add(models + key, src, data);
+  }
+  if (routeModels) creativeBlockIcons(c.id, files);
   if (java) addJavaBlockAtlasSources(c.id, files);
 }
 

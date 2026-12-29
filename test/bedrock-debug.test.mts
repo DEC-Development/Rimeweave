@@ -54,7 +54,7 @@ test("Bedrock dedicated debug creates a project-owned server and maps source", a
     );
     assert.doesNotMatch(readFileSync(join(result.server, "server.properties"), "utf8"), /secret/);
     assert.equal(readFileSync(join(result.server, "runtime.dll"), "utf8"), "required");
-    assert.equal(existsSync(join(result.server, "allowlist.json")), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(result.server, "allowlist.json"), "utf8")), []);
     assert.equal(
       readFileSync(join(result.server, "behavior_packs", "vanilla", "base.json"), "utf8"),
       "base",

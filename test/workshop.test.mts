@@ -18,6 +18,19 @@ import type { Files } from "../lib/build/artifacts.mts";
 
 const dataRoot = resolve("examples/workshop-data"),
   runtimeRoot = resolve("examples/workshop");
+test("Bedrock recipes use native item identifiers and unlock stonecutting", () => {
+  const c = config(dataRoot, "bedrock");
+  const files: Files = {};
+  recipeResources(c, { items: [], blocks: [], recipes: [{
+    id: "cut", kind: "stonecutting", ingredient: "minecraft:end_stone_bricks",
+    result: { item: "minecraft:bricks" },
+  }] }, "bedrock", files);
+  const recipe = JSON.parse(String(files[c.id + "_BP/recipes/cut.json"]))["minecraft:recipe_shapeless"];
+  assert.deepEqual(recipe.ingredients, [{ item: "minecraft:end_bricks" }]);
+  assert.equal(recipe.result.item, "minecraft:brick_block");
+  assert.deepEqual(recipe.unlock, { context: "AlwaysUnlocked" });
+});
+
 test("shared recipes produce native Java formats and custom station recipes stay local", async () => {
   const c = config(dataRoot),
     declarations = await discoverDeclarations(c),

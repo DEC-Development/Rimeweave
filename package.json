@@ -73,6 +73,7 @@
     "chokidar": "^4.0.3",
     "esbuild": "^0.25.12",
     "fflate": "^0.8.2",
+    "pngjs": "^7.0.0",
     "three": "^0.180.0",
     "typescript": "~5.9.3",
     "vscode-languageserver": "^9.0.1",
@@ -83,6 +84,7 @@
   "devDependencies": {
     "@minecraft/server": "2.8.0",
     "@types/node": "^22.20.8",
+    "@types/pngjs": "^6.0.5",
     "@types/three": "^0.180.0",
     "@types/vscode": "^1.100.0",
     "@vscode/vsce": "^3.9.2",

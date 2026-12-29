@@ -37,7 +37,7 @@ rimeweave watch bedrock --minecraft "1.21.50"
 | Fabric | 1.21.1 | JDK 21、Loom 1.10.5、Fabric API 0.116.12+1.21.1 |
 | NeoForge | 1.21.1 | JDK 21、ModDev 1.0.11、NeoForge 21.1.172 |
 | Forge | 1.21.1 | JDK 21、ForgeGradle 7.0.42、Forge 52.1.22、LLVM AOT |
-| Bedrock | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 | 按目标版本和使用的功能选择 [Script API 依赖](#基岩版依赖) |
+| Bedrock | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70、1.26.71 | 按目标版本和使用的功能选择 [Script API 依赖](#基岩版依赖) |
 | 网易 | 1.19.50 | 原有规则后端，尚无 TS 运行时 |
 | LeviLamina | 1.21.120 | LeviLamina 1.7.5、LegacyScriptEngine Node.js 0.16.1、基岩资源包格式 |
 
@@ -57,9 +57,11 @@ LeviLamina 产物包含 `plugins/<id>/` 和配套 `.mcaddon`。runtime 项目默
 | 1.21.120 | 1.16.0，按玩家渲染时为 1.18.0 | 支持按玩家渲染 |
 | 1.26.32 | 1.16.0，按玩家渲染时为 1.18.0，启用动态表单或世界生成时为 2.8.0 | 通过脚本注册自定义维度 |
 | 1.26.50 | 2.10.0 | 支持原生方块实体和维度文件 |
-| 1.26.70 | 2.12.0 | 采用新版方块挖掘时间字段 |
+| 1.26.70、1.26.71 | 2.12.0 | 方块使用 `base_time_to_destroy` 和 `min`、`max` 碰撞箱数组。动态流式表单使用 `@minecraft/server-ui` 2.4.0 |
 
-版本由 [基岩版后端](../lib/platforms/bedrock/version.mts) 声明。这里描述的是编译器输出，各版本仍需在对应客户端或服务器中验证。
+版本由[基岩版后端](../lib/platforms/bedrock/version.mts)声明。[26.71 热修复](https://feedback.minecraft.net/hc/en-us/articles/51139845580557)沿用 [26.70 的方块格式和脚本接口](https://feedback.minecraft.net/hc/en-us/articles/50315932701837)。用 `rimeweave build bedrock --minecraft 1.26.71` 构建时，行为包和资源包的 `min_engine_version` 均为 `[1, 26, 71]`，方块文件的 `format_version` 为 `1.26.70`。
+
+基岩版的 `minecraft:digger.destroy_speeds` 要求整数。编译器把工具及其指定方块的挖掘速度四舍五入到整数，保留 `minecraft:mining_speed` 声明的原始值。按状态设置 `tickRanges` 时，只有启用 `minecraft:tick` 的状态会绑定定时回调。
 
 ## 可替换后端
 

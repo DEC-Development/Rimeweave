@@ -161,7 +161,7 @@ installProjectileEvents(nativeWorld,nativeSystem,__RIMEWEAVE_PROJECTILE_PLANS__,
   if((kind==="projectile"?projectileSubscriptions:wearSubscriptions).get(id)?.has(hook))contentQueue.push({kind,id,hook,data});
 });
 const notifyWear=(id,hook,data)=>{if(wearSubscriptions.get(id)?.has(hook))contentQueue.push({kind:"item",id,hook,data});};
-installToolWear(nativeWorld,__RIMEWEAVE_WEAR_PLANS__,notifyWear);
+installToolWear(nativeWorld,nativeSystem,__RIMEWEAVE_WEAR_PLANS__,notifyWear);
 const itemSource={
   held(playerId,hand){
     const player=nativeWorld.getAllPlayers().find(value=>value.id===playerId);
@@ -179,6 +179,7 @@ const componentDefinitions=[];
 export const __scripts=gameAccess.scripts;
 __scripts.install(system,world.spawnParticle,items);
 export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_ID__")},events,system,{
+  nativePlacement:true,
   dimension:world.getDimension,
   held:itemSource.held,
   register(kind,id,hooks) {
@@ -192,7 +193,11 @@ export const __content=createContentBindings(${JSON.stringify("__RIMEWEAVE_MOD_I
         const notify=(hook,data)=>contentQueue.push({kind,id,hook,data});
         if(kind==="block") {
           if(hooks.includes("onRandomTick"))callbacks.onRandomTick=e=>notify("onRandomTick",{block:blockSnapshot(e,id)});
-          if(hooks.includes("onTick"))callbacks.onTick=e=>notify("onTick",{block:blockSnapshot(e,id)});
+          if(hooks.includes("onTick")){
+            const onTick=e=>notify("onTick",{block:blockSnapshot(e,id)});
+            if(__RW_SEPARATE_BLOCK_TICKS__)init.blockComponentRegistry.registerCustomComponent(namespace+":rw_tick_"+name,{onTick});
+            else callbacks.onTick=onTick;
+          }
           if(hooks.includes("onPlace"))callbacks.onPlace=e=>notify("onPlace",{block:blockSnapshot(e,id),previousTypeId:e.previousBlock.type.id});
           if(hooks.includes("onInteract"))callbacks.onPlayerInteract=e=>{if(e.player)notify("onInteract",{block:blockSnapshot(e,id),player:playerSnapshot(e.player.id,e.player.name)});};
           if(Object.keys(callbacks).length)init.blockComponentRegistry.registerCustomComponent(namespace+":rw_block_"+name,callbacks);
@@ -322,7 +327,13 @@ nativeWorld.afterEvents.playerLeave.subscribe(e => propertySync.leave(e.playerId
   const result = await build({
     ...(statusOnly?{stdin:{contents:statusEntry,resolveDir:c.root,sourcefile:"status.mts",loader:"ts" as const}}:{entryPoints:[c.entry]}),
     outfile: join(c.root, ".rimeweave", "bedrock-debug", "scripts", "main.js"),
-    define:{__RW_SCALE_FACTORS__:JSON.stringify(content.playerScale ? scaleFactors : []),__RW_PLAYER_SCALE__:String(!!content.playerScale && !statusOnly),__RIMEWEAVE_BEDROCK__:"true",__RW_VIEW_ENTITY__:JSON.stringify(c.id+":rw_world_view")},
+    define: {
+      __RW_SCALE_FACTORS__: JSON.stringify(content.playerScale ? scaleFactors : []),
+      __RW_PLAYER_SCALE__: String(!!content.playerScale && !statusOnly),
+      __RIMEWEAVE_BEDROCK__: "true",
+      __RW_SEPARATE_BLOCK_TICKS__: String(nativeBlockEntities(c)),
+      __RW_VIEW_ENTITY__: JSON.stringify(c.id + ":rw_world_view"),
+    },
     bundle: true,
     write: false,
     format: "esm",

@@ -288,7 +288,7 @@ test("mcstructure NBT uses both block layers and sparse air-safe padding for eve
   assert.equal(filled, 19 * 4);
 });
 test("Bedrock registration follows version and every planned structure resolves", async () => {
-  for (const version of ["1.26.32", "1.26.50", "1.26.70"]) {
+  for (const version of ["1.26.32", "1.26.50", "1.26.70", "1.26.71"]) {
     const cfg = { ...c, resolvedMinecraft: version };
     const files: Files = bedrock(cfg, { schema: 1, rules: [] }, "bedrock");
     await bedrockWorldgen(cfg, [winter], files);

@@ -44,6 +44,8 @@ export interface EquipmentSnapshot {
   readonly item?: ItemSnapshot;
 }
 export interface ContentSource {
+  /** The engine places blocks and entities without an item use component. */
+  nativePlacement?: boolean;
   register(kind: ContentKind, id: string, hooks: NativeContentHook[]): void;
   watch(enabled: boolean): void;
   drain(): ContentNotification[];
@@ -193,7 +195,8 @@ export function createContentBindings(
         );
     },
     item(definition: ItemPlan) {
-      register("item", definition.id, definition.events, itemHooks);
+      const nativePlacer = source.nativePlacement && (definition.blockPlacer || definition.entityPlacer);
+      register("item", definition.id, definition.events, nativePlacer ? [] : itemHooks);
       const typeId = namespace + ":" + definition.id;
       if (definition.equipment && (definition.events?.onEquip || definition.events?.onUnequip)) {
         if (!source.equipment) throw Error("Equipment events unavailable");

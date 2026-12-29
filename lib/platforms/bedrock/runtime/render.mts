@@ -1,5 +1,6 @@
 import { skins } from "../../../../sdk/render/skins.mts";
-import { blockTextures, installedPack } from "../content/block-textures.mts";
+import { blockTextures } from "../content/block-textures.mts";
+import { installedPack } from "../content/vanilla-pack.mts";
 import type { Config } from "../../../project/types.mts";
 import type { Files } from "../../../build/artifacts.mts";
 import { compiledExpression } from "../../../compiler/particles/expression.mts";

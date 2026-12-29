@@ -41,7 +41,7 @@ function landmarks(batch: CatalogBatch) {
 // ending in the ominous trial key. Touch clients can expose the modifiers
 // even when the offscreen recipe tooltips are empty. Check both edges of
 // the run: one more item AFTER a 161-slot prefix must not look like 162.
-function stockItems(name: string, bag: JsonControl, bindings: JsonControl[]) {
+function stockItems(name: string, bag: JsonControl, bindings: JsonControl[], shortViews: boolean) {
   const controls: JsonControl[] = [];
   const modifier = (i: number) => "#rw_modifier_" + i;
   for (let i = 152; i <= 158; i++) {
@@ -68,9 +68,20 @@ function stockItems(name: string, bag: JsonControl, bindings: JsonControl[]) {
   const signatures = [161, 162].map((start) => {
     const run = [8, 7, 6, 5].map((d) => "(" + modifier(start - d) + " = 2)");
     const loose = [9, 4].map((d) => "(" + modifier(start - d) + " = 0)");
-    return "(" + balanced([...loose, ...run], "and") + " * " + start + ")";
+    if (!shortViews) return "(" + balanced([...loose, ...run], "and") + " * " + start + ")";
+    const match = "#rw_run_" + start;
+    bag[match] = false;
+    bindings.push(view(balanced(run, "and"), match));
+    return "((" + match + " and " + balanced(loose, "and") + ") * " + start + ")";
   });
-  bindings.push(view(balanced(signatures, "+"), "#rw_stock"));
+  if (shortViews) {
+    for (const [i, signature] of signatures.entries()) {
+      const id = "#rw_stock_" + i;
+      bag[id] = 0;
+      bindings.push(view(signature, id));
+    }
+    bindings.push(view("(#rw_stock_0 + #rw_stock_1)", "#rw_stock"));
+  } else bindings.push(view(balanced(signatures, "+"), "#rw_stock"));
   return {
     [name + "_stock"]: {
       type: "stack_panel",
@@ -90,6 +101,8 @@ export function catalogIndex(
   limit: number,
   checkStockItems: boolean,
   fixedStart?: number,
+  stockStart?: number,
+  shortViews = false,
 ) {
   const total = batch.members.length;
   const read = (field: string, alias?: string) => ({
@@ -163,11 +176,22 @@ export function catalogIndex(
   });
   const chunks: string[] = [];
   // Keep the paired predicates and count guards in short view expressions.
-  for (let start = 0; start < terms.length; start += 2) {
+  const perMatch = shortViews ? 1 : 2;
+  for (let start = 0; start < terms.length; start += perMatch) {
     const id = "#match_" + start;
     marker[id] = 0;
-    reads.push(watch(balanced(terms.slice(start, start + 2), "+"), id));
+    reads.push(watch(balanced(terms.slice(start, start + perMatch), "+"), id));
     chunks.push(id);
+  }
+  if (shortViews && chunks.length > 8) {
+    const halves = [chunks.slice(0, 8), chunks.slice(8)];
+    chunks.length = 0;
+    for (const [i, half] of halves.entries()) {
+      const id = "#rw_hits_" + i;
+      marker[id] = 0;
+      reads.push(watch("(" + balanced(half, "+") + " + 0)", id));
+      chunks.push(id);
+    }
   }
   reads.push(watch("(" + balanced(chunks, "+") + " + 0)", "#rw_hit"));
   ui[probe] = { type: "panel", size: [1, 1], property_bag: marker, bindings: reads };
@@ -184,7 +208,7 @@ export function catalogIndex(
     "#rw_snapshot_size": profile + "size",
     "#rw_snapshot_start": profile + "start",
   };
-  const stock = checkStockItems ? [stockItems(name, bag, bindings)] : [];
+  const stock = checkStockItems ? [stockItems(name, bag, bindings, shortViews)] : [];
   let parts: string[] = [];
   for (let offset = 0; offset < limit; offset += stride) {
     const id = name + "_p" + offset;
@@ -207,10 +231,11 @@ export function catalogIndex(
   for (let depth = 0; parts.length > 1; depth++) {
     const current = parts;
     parts = [];
-    for (let j = 0; j < current.length; j += 4) {
+    const width = shortViews && !depth ? 2 : 4;
+    for (let j = 0; j < current.length; j += width) {
       const id = "#sum_" + depth + "_" + j;
       bag[id] = 0;
-      bindings.push(watch("(" + balanced(current.slice(j, j + 4), "+") + " + 0)", id));
+      bindings.push(watch("(" + balanced(current.slice(j, j + width), "+") + " + 0)", id));
       parts.push(id);
     }
   }
@@ -218,6 +243,28 @@ export function catalogIndex(
   // unmodified category require an exact fit after the native group run.
   // A map snapshot cannot overrule contradictory native evidence.
   const sum = parts[0];
+  if (shortViews && stockStart !== undefined) {
+    // Positive evidence that the batch moved (including ambiguous matches)
+    // must veto the compiled collection_index, even for the same total size.
+    const mismatch = (field: string, value: number) =>
+      "((" + field + " > 0) and (not (" + field + " = " + value + ")))";
+    bag["#rw_conflict"] = false;
+    bag["#rw_other_layout"] = false;
+    bag["#rw_recalibrated"] = false;
+    bindings.push(
+      view("(" + mismatch(sum, radix + 1 + stockStart) + " or " +
+        mismatch("#rw_stock", stockStart) + ")", "#rw_other_layout"),
+      view("((#rw_snapshot_size > 0) and (not ((#rw_snapshot_start = " +
+        stockStart + ") and (#rw_snapshot_size = " + (stockStart + total) + "))))", "#rw_recalibrated"),
+      view("(#rw_other_layout or (#rw_recalibrated or ((#rw_snapshot_start = -1) or " +
+        "(#rw_snapshot_size = -1))))", "#rw_conflict"),
+    );
+  }
+  const compatible = "((#rw_stock = 0) or (#rw_stock = #rw_snapshot_start))";
+  if (shortViews) {
+    bag["#rw_compatible"] = false;
+    bindings.push(view(compatible, "#rw_compatible"));
+  }
   bindings.push(
     view(
       "((" + sum + " = 0) and ((#rw_stock > 0) and (#rw_count = (#rw_stock + " + total + "))))",
@@ -227,7 +274,7 @@ export function catalogIndex(
       "(((" +
         sum +
         " = 0) and (not #rw_use_stock)) and ((#rw_count = #rw_snapshot_size) and " +
-        "((#rw_stock = 0) or (#rw_stock = #rw_snapshot_start))))",
+        (shortViews ? "#rw_compatible" : compatible) + "))",
       "#rw_use_snapshot",
     ),
     view(
@@ -254,8 +301,10 @@ export function catalogIndex(
   return {
     [name]: {
       type: "panel",
-      [profile + "size|default"]: -1,
-      [profile + "start|default"]: -1,
+      // When offscreen tooltips and modifiers are unavailable, a measured
+      // vanilla prefix is valid only for an exact fit with no conflicting probes.
+      [profile + "size|default"]: stockStart === undefined ? -1 : stockStart + total,
+      [profile + "start|default"]: stockStart ?? -1,
       size: [width, height],
       visible: false,
       property_bag: bag,

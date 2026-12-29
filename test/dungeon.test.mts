@@ -244,7 +244,7 @@ test("custom entities compile native riding and custom goal gates", async () => 
 
 test("machines compile redstone and versioned storage", async () => {
   const artifacts = await build(resolve("examples/block-machinery"), "bedrock", false);
-  assert.equal(artifacts.length, 4);
+  assert.equal(artifacts.length, 5);
   for (const artifact of artifacts) {
     const files = unzipSync(readFileSync(artifact));
     const prefix = "winter_machinery_BP/";
@@ -253,10 +253,15 @@ test("machines compile redstone and versioned storage", async () => {
     assert.equal(block.permutations[1].components["minecraft:redstone_producer"].power, 15);
     const cache = parse("blocks/supply_cache.json")["minecraft:block"];
     assert.ok(files[prefix + "loot_tables/rimeweave/supplies.json"]);
-    if (artifact.includes("1.26.50") || artifact.includes("1.26.70")) {
+    const manifest = parse("manifest.json");
+    const engine = manifest.header.min_engine_version;
+    assert.ok(artifact.endsWith("-mc" + engine.join(".") + "-bedrock.mcaddon"));
+    assert.deepEqual(JSON.parse(strFromU8(files["winter_machinery_RP/manifest.json"])).header.min_engine_version, engine);
+    if (engine[1] === 26 && engine[2] >= 50) {
       assert.equal(cache.components["minecraft:block_entity"].container.slot_count, 27);
       assert.equal(files[prefix + "entities/rw_storage_supply_cache.json"], undefined);
-      assert.ok(parse("manifest.json").dependencies.some((d: { module_name?: string; version: string }) => d.module_name === "@minecraft/server" && d.version === (artifact.includes("1.26.70")?"2.12.0":"2.10.0")));
+      const server = manifest.dependencies.find((d: { module_name?: string }) => d.module_name === "@minecraft/server");
+      assert.equal(server.version, engine[2] >= 70 ? "2.12.0" : "2.10.0");
     } else {
       assert.equal(files[prefix + "entities/rw_storage_supply_cache.json"], undefined);
       assert.match(strFromU8(files[prefix + "scripts/main.js"]), /structureManager\.createFromWorld/);

@@ -97,12 +97,13 @@ test("rules-mode tools build NetEase native definitions and Bedrock managed wear
   const [be] = await build(dataRoot, "bedrock", false);
   const pack = unzipSync(readFileSync(be));
   const script = strFromU8(pack["winter_workshop_data_BP/scripts/main.js"]);
-  assert.match(script, /installToolWear\(world,\[/);
+  assert.match(script, /installToolWear\(world,system,\[/);
   assert.match(script, /winter_workshop_data:rw_wear_frost_pickaxe/);
 });
 
-test("Bedrock tool runtime applies actual wear once, cancels mining and repairs the held stack", async () => {
-  const [artifact] = await build(runtimeRoot, "bedrock", false);
+for (const minecraft of ["1.21.50", "1.26.71"])
+test(`Bedrock ${minecraft} tool runtime applies actual wear once, cancels mining and repairs the held stack`, async () => {
+  const [artifact] = await build(runtimeRoot, "bedrock", false, { minecraft });
   const files = unzipSync(readFileSync(artifact)),
     bp = "winter_items_BP/";
   const def = (id: string) =>
@@ -164,11 +165,12 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
   const mock = {
     world: {
       afterEvents: projectileSignals(),
-      beforeEvents: { worldInitialize: init, playerBreakBlock: beforeBreak },
+      beforeEvents: { worldInitialize: minecraft === "1.21.50" ? init : undefined, playerBreakBlock: beforeBreak },
       getAllPlayers: () => [player],
       sendMessage: (s: string) => messages.push(s),
     },
     system: {
+      beforeEvents: minecraft === "1.26.71" ? { startup: init } : undefined,
       runInterval(fn: () => void) {
         timers.push(fn);
         return timers.length;
@@ -186,7 +188,7 @@ test("Bedrock tool runtime applies actual wear once, cancels mining and repairs 
   try {
     const script = strFromU8(files[bp + "scripts/main.js"]).replaceAll(
       'from "@minecraft/server"',
-      'from "' + native + '"',
+      'from "' + native + '#' + minecraft + '"',
     );
     await import("data:text/javascript;base64," + Buffer.from(script).toString("base64"));
     init.fire({

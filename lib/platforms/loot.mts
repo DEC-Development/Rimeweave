@@ -13,6 +13,7 @@ import type { Target } from "../../sdk/index.mts";
 import { fabric1211ItemFallbacks, java1211 } from "./java/versions/1.21.1.mts";
 import { compound } from "./structures/nbt-tags.mts";
 import { readBedrock } from "./structures/nbt-codec.mts";
+import { bedrockItemId } from "./bedrock/content/vanilla-ids.mts";
 
 // Existing Bedrock containers keep the path stored in their NBT. Only supply paths
 // that have a corresponding declared table, leaving vanilla loot references alone.
@@ -52,7 +53,8 @@ export function lootResources(
       ? `${c.id}_BP/loot_tables/`
       : "behavior_pack/loot_tables/";
   const useFabric1211Items = target === "fabric" && (c.resolvedMinecraft ?? java1211.minecraft) === java1211.minecraft;
-  const item = (id: string) => (useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id);
+  const item = (id: string) => target === "bedrock" ? bedrockItemId(id)
+    : useFabric1211Items ? fabric1211ItemFallbacks[id] ?? id : id;
   const type = (name: string) => (java ? "minecraft:" + name : name);
   const range = (value: LootRange) =>
     typeof value === "number"

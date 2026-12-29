@@ -129,6 +129,8 @@ export function layout(
       const cells: JsonControl[] = [];
       if (k > 0 && maxStart + k >= columns) cells.push({ ["wrap@crafting." + wrap]: {} });
       if (group && k === 0) {
+        const icon = creativeIcon(group, members);
+        const face = tab.blockFaces?.get(icon.id);
         cells.push({
           [toggle + "@crafting." + common + "group"]: {
             $toggle_name: toggle,
@@ -136,7 +138,8 @@ export function layout(
             $rw_open: open,
             $rw_state: state,
             $rw_label: group.title,
-            $rw_icon: iconTexture(creativeIcon(group, members)),
+            $rw_icon: iconTexture(icon),
+            ...(face ? { $rw_face: face } : {}),
           },
         });
       }

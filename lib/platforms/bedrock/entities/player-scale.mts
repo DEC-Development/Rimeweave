@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import ts from "typescript";
 import type { Files } from "../../../build/artifacts.mts";
 import type { Config } from "../../../project/types.mts";
-import { installedPack } from "../content/block-textures.mts";
+import { installedPack, vanillaPlayer } from "../content/vanilla-pack.mts";
 import { bedrockVersion } from "../version.mts";
 
 // Sixteen steps per doubling, plus exact ratios for integer-sized openings.
@@ -17,9 +15,11 @@ export function patchPlayerScale(c: Config, files: Files) {
   const path = `${c.id}_BP/entities/player.json`;
   let source = files[path];
   if (!source) {
-    const pack = installedPack(c.root, bedrockVersion(c));
-    if (!pack) throw Error("Player scaling requires a Bedrock installation or BP/entities/player.json");
-    source = readFileSync(resolve(pack, "../../behavior_packs/vanilla/entities/player.json"), "utf8");
+    const version = bedrockVersion(c);
+    const pack = installedPack(c.root, version);
+    const player = pack && vanillaPlayer(pack, version);
+    if (!player) throw Error("Player scaling requires a Bedrock installation or BP/entities/player.json");
+    source = player;
   }
   const { config, error } = ts.parseConfigFileTextToJson(path,
     typeof source === "string" ? source : new TextDecoder().decode(source));

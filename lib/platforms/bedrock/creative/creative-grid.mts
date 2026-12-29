@@ -1,7 +1,7 @@
 import type { JsonControl } from "../ui/ui-animation.mts";
 import { iconTexture, type CatalogTab } from "./creative-layout.mts";
 import { at } from "./grid-primitives.mts";
-import { catalogControls, slotButton } from "./grid-controls.mts";
+import { catalogControls, nativeRecipeSlot, slotButton } from "./grid-controls.mts";
 import { layout } from "./grid-layout.mts";
 
 export { catalogControls };
@@ -17,14 +17,20 @@ export function catalogPane(
   states: JsonControl[],
   templates: string,
   fixedStart?: number,
+  classic71 = false,
+  native?: { start: number; match: string },
 ) {
-  const button = common + (fixedStart === undefined ? "slot" : "fixed_slot");
-  ui[button + "@common.button"] ??= slotButton(fixedStart !== undefined);
+  const button = native ? indexState + "_slot" : common + (fixedStart === undefined ? "slot" : "fixed_slot");
+  if (native) ui[button] ??= nativeRecipeSlot(indexState, native.match, fixedStart === undefined);
+  else ui[button + "@common.button"] ??= slotButton(fixedStart !== undefined, classic71);
   for (const section of tab.sections) {
     section.members.forEach((entry, i) => {
       const index = section.start + i;
+      const face = tab.blockFaces?.get(entry.id);
       ui[templates + index + "@crafting." + button] = {
-        ...(fixedStart === undefined
+        ...(native
+          ? { $rw_index: native.start + index, $rw_n: index + 1 }
+          : fixedStart === undefined
           ? { $rw_n: index + 1 }
           : {
               property_bag: {
@@ -35,6 +41,7 @@ export function catalogPane(
         $focus_id: "($rw_layout + '_i" + index + "')",
         $rw_label: entry.displayName ?? entry.id,
         $rw_icon: iconTexture(entry),
+        ...(face ? { $rw_face: face, $rw_native_face: "common.item_renderer" } : {}),
         ...(!section.group ? { $rw_background: "textures/ui/recipe_book_item_bg" } : {}),
       };
     });

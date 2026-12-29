@@ -5,6 +5,8 @@ import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { resources } from "../lib/build/resources.mts";
 import { bedrockRuntime } from "../lib/platforms/bedrock/runtime.mts";
 import { unzipSync, strFromU8 } from "fflate";
+import { PNG } from "pngjs";
+import { creativeBlockIcons } from "../lib/platforms/bedrock/creative/block-icons.mts";
 import { creative, type CreativePlacement } from "../sdk/creative.mts";
 import { config } from "../lib/project/config.mts";
 import { build } from "../lib/build/build.mts";
@@ -111,6 +113,21 @@ test("Bedrock items emit declared compost, fuel and shared cooldown values", () 
   assert.throws(() => validateContent(runtime, { items: [{ ...item("invalid"), fuelTicks: -1 }], blocks: [] }), /Invalid fuel duration/);
 });
 
+test("Bedrock digger entries use integers without changing the item's mining speed", () => {
+  const files: Files = {};
+  const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.71" };
+  bedrockContent(runtime, validateContent(runtime, {
+    items: [{ ...item("blade"), tool: { kind: "sword", miningSpeed: 1.5,
+      effectiveAgainst: { "minecraft:cobweb": 12.3 } } }],
+    blocks: [],
+  }), files);
+  const components = JSON.parse(String(files["winter_catalog_BP/items/blade.json"]))["minecraft:item"].components;
+  const speeds = components["minecraft:digger"].destroy_speeds;
+  assert.deepEqual(speeds[0], { block: "minecraft:web", speed: 12 });
+  assert.equal(speeds.at(-1).speed, 2);
+  assert.equal(components["minecraft:mining_speed"], 1.5);
+});
+
 test("Bedrock durable items preserve per-material repair and damage chances", () => {
   const files: Files = {};
   const runtime = { ...c, targets: ["bedrock" as const], resolvedMinecraft: "1.26.70" };
@@ -161,7 +178,7 @@ test("Bedrock block declarations preserve plant placement, geometry and defaults
   assert.equal(components["minecraft:light_emission"], undefined);
   assert.deepEqual(components["minecraft:movable"], { movement_type: "popped" });
   assert.deepEqual(components["minecraft:redstone_conductivity"], { allows_wire_to_step_down: false, redstone_conductor: false });
-  assert.deepEqual(components["tag:plant"], {});
+  assert.deepEqual(components["minecraft:tags"], ["plant"]);
   assert.equal(components["minecraft:map_color"], "#123456");
   assert.equal(components["minecraft:friction"], 0.55);
   assert.equal(components["minecraft:material_instances"]["*"].render_method, "alpha_test");
@@ -255,6 +272,7 @@ test("Bedrock scheduled ticks retain a declared random interval", () => {
   }), files);
   const components = JSON.parse(String(files["winter_catalog_BP/blocks/ghost.json"]))["minecraft:block"].components;
   assert.deepEqual(components["minecraft:tick"], { interval_range: [80, 140], looping: true });
+  assert.deepEqual(components["winter_catalog:rw_tick_ghost"], {});
 });
 
 test("Bedrock tick ranges apply only to the matching block state", () => {
@@ -262,7 +280,7 @@ test("Bedrock tick ranges apply only to the matching block state", () => {
   const runtime = { ...c, targets: ["bedrock" as const], mode: "runtime" as const, resolvedMinecraft: "1.26.70" };
   bedrockContent(runtime, validateContent(runtime, {
     items: [], blocks: [{ id: "altar", texture: "textures/item/orb", states: { state: ["empty", "active"] },
-      tickInterval: 20, tickRanges: [{ when: { state: "empty" }, range: [20, 40] }], events: { onTick() {} },
+      tickInterval: 20, tickRanges: [{ when: { state: "empty" }, range: [20, 40] }], events: { onTick() {}, onInteract() {} },
       materials: "variants" as const, variants: [
         { when: { state: "empty" }, texture: "textures/item/orb", mapColor: "#112233", lightDampening: 15, destroyTime: 2, explosionResistance: 4 },
         { when: { state: "active" }, texture: "textures/item/orb" },
@@ -270,7 +288,12 @@ test("Bedrock tick ranges apply only to the matching block state", () => {
   }), files);
   const block = JSON.parse(String(files["winter_catalog_BP/blocks/altar.json"]))["minecraft:block"];
   assert.equal(block.components["minecraft:tick"], undefined);
-  assert.equal(block.components["minecraft:material_instances"], undefined);
+  assert.equal(block.components["winter_catalog:rw_tick_altar"], undefined);
+  assert.deepEqual(block.components["winter_catalog:rw_block_altar"], {});
+  assert.deepEqual(block.permutations[0].components["winter_catalog:rw_tick_altar"], {});
+  assert.equal(block.permutations[1].components["winter_catalog:rw_tick_altar"], undefined);
+  assert.equal(block.components["minecraft:material_instances"]["*"].texture, "winter_catalog_altar");
+  assert.equal(block.components["minecraft:geometry"], "minecraft:geometry.full_block");
   assert.deepEqual(block.permutations[0].components["minecraft:tick"], { interval_range: [20, 40], looping: true });
   assert.equal(block.permutations[1].components["minecraft:tick"], undefined);
   assert.equal(block.permutations[0].components["minecraft:map_color"], "#112233");
@@ -732,8 +755,8 @@ test("local catalog wraps without cloning buttons, including early toggles and t
   }
 });
 
-function reader(screen: Record<string, any>, prefix: string) {
-  const id = prefix + "items_index";
+function reader(screen: Record<string, any>, prefix: string, host = "items") {
+  const id = prefix + host + "_index";
   const node = Object.assign({}, ...screen.recipe_book.modifications[0].value)[id];
   assert.equal(node.type, "panel");
   assert.equal(node.collection_name, undefined);
@@ -814,6 +837,399 @@ function reader(screen: Record<string, any>, prefix: string) {
     return data;
   };
 }
+
+// A native pickup is a collection child. Exercise the generated button path
+// without assuming the auxiliary offscreen grid ever supplied item names.
+function nativePickup(screen: Record<string, any>, prefix: string, host: string) {
+  const source = prefix + host + "_index";
+  const slot = screen[source + "_slot"];
+  assert.equal(slot.type, "stack_panel");
+  assert.equal(slot.collection_name, "recipe_book");
+  const take = slot.controls[0]["take@crafting.creative_no_coalesce_container_slot_button"];
+  assert.equal(take.$item_collection_name, "recipe_book");
+  assert.equal(take.button_mappings, undefined); // inherit all three actions
+  assert.equal(take.collection_index, "$rw_index");
+  assert.deepEqual(take.bindings[0], { binding_type: "collection_details", binding_collection_name: "recipe_book" });
+  assert.doesNotMatch(JSON.stringify(take.bindings), /#rw_ready|#rw_base|#collection_index/);
+  const visible = take.bindings[1];
+  assert.equal(visible.target_property_name, "#visible");
+  assert.equal(visible.source_control_name, source);
+  const fallback = Object.values<any>(slot.controls[1])[0];
+  return (state: Bag) => {
+    const native = evaluate(visible.source_property_name, state);
+    assert.equal(evaluate(fallback.bindings.at(-1).source_property_name, state), !native);
+    return native;
+  };
+}
+
+test("1.26.71 keeps pagination in the classic book and never layers the vanilla grid over a tab", () => {
+  const tabs = Array.from({ length: 5 }, (_, i) =>
+    creative.tab("equipment_" + i, "Equipment " + i, { fallback: "combat", order: i }));
+  const supplies = creative.tab("supplies", "工具与材料", { fallback: "materials", order: 5 });
+  const group = creative.group("axes", "斧", { in: supplies });
+  const building = creative.tab("building", "方块", { fallback: "building", order: 6 });
+  const plan = planCreative({
+    blocks: [{
+      ...item("trellis", building), texture: "textures/blocks/empty",
+      variants: [{ when: {}, materials: { side: { texture: "textures/blocks/trellis" } } }],
+    }],
+    items: [
+      ...tabs.map(tab => item(tab.id, tab)),
+      ...Array.from({ length: 127 }, (_, i) => item("sample_" + i, group)),
+    ],
+  });
+  const screenFor = (resolvedMinecraft: string) => {
+    const files: Files = {};
+    bedrockCreative({ ...c, resolvedMinecraft }, plan, files);
+    return JSON.parse(String(files[c.id + "_RP/ui/inventory_screen.json"]));
+  };
+  const screen = screenFor("1.26.71");
+  const prefix = "rw_winter_catalog_page_";
+  assert.ok(!Object.keys(screen).some(key => key.startsWith("tab_content/")));
+  const book = Object.assign({}, ...screen.recipe_book.modifications[0].value);
+  const custom = book[prefix + "catalog"];
+  const native = screen["recipe_book/tab_content_panel"];
+  const visible = (node: any, flags: Bag) => evaluate(node.bindings.at(-1).source_property_name, flags);
+  const [heading, items] = custom.controls;
+  const title = Object.assign({}, ...heading.heading.controls)[prefix + "tab_supplies_label"];
+  const panes = Object.assign({}, ...items.items.controls);
+  const pane = panes[prefix + "tab_supplies_pane@crafting.scroll_panel"];
+  assert.equal(title.text, "工具与材料");
+  for (const creative of [true, false]) for (const search of [true, false]) {
+    for (let page = 0; page < 3; page++) {
+      const flags = {
+        "#is_creative_mode": creative, "#is_left_tab_search": search,
+        "#is_left_tab_items": true, "#rw_next_0": page > 0, "#rw_next_1": page === 2,
+      };
+      assert.equal(visible(custom, flags), creative && !search && page > 0);
+      assert.equal(visible(native, flags), !visible(custom, flags));
+      for (const control of [pane, title])
+        assert.equal(visible(custom, flags) && visible(control, flags), creative && !search && page === 2);
+    }
+  }
+  const prompts = Object.values(Object.assign({}, ...custom.controls.slice(2)));
+  const nav = "tab_navigation_panel_layout/navigation_tabs/content/";
+  // No override on the tab shared by ALL pages, including the vanilla page.
+  for (const host of ["construction", "equipment", "items"])
+    assert.equal(screen[nav + host + "_tab_panel"], undefined);
+  const equipmentIcons = Object.assign({}, ...screen[prefix + "icon_equipment"].controls);
+  const equipmentIndex = book[prefix + "equipment_index"];
+  const indexActive = equipmentIndex.bindings.find((b: any) => b.target_property_name === "#visible");
+  const slot = screen[prefix + "equipment_index_slot"].controls[1]["shifted@common.button"];
+  for (const input of ["button.menu_secondary_select", "button.controller_select"])
+    assert.ok(slot.button_mappings.some((b: any) => b.from_button_id === input && b.to_button_id === "button.recipe_secondary"));
+  for (const page of [0, 1, 2, 1, 0]) {
+    const flags: Bag = { "#is_creative_mode": true, "#is_left_tab_equipment": true, "#is_left_tab_search": false };
+    tabs.forEach((_, i) => { flags["#rw_next_" + i] = i < page; });
+    assert.equal(evaluate(indexActive.source_property_name, flags), true);
+    assert.equal(evaluate(indexActive.source_property_name, { ...flags, "#is_left_tab_search": true }), false);
+    const icon = page === 0 ? "original@crafting.equipment_icon"
+      : prefix + "tab_equipment_" + (page === 1 ? 1 : 4) + "@common.tab_icon_image";
+    assert.deepEqual(Object.keys(equipmentIcons).filter(k => visible(equipmentIcons[k], flags)), [icon]);
+    const panel = screen[nav + "nature_tab_panel"];
+    for (const allowed of [true, false]) {
+      flags["#nature_tab_visible"] = allowed;
+      assert.equal(visible(panel, flags), allowed && page !== 2);
+    }
+  }
+  const pages = [
+    ["equipment_0", "equipment_1", "equipment_2", "equipment_3"],
+    ["building", "equipment_4", "supplies", undefined],
+  ];
+  for (const [i, row] of pages.entries()) {
+    for (const [slot, tab] of row.entries()) {
+      const flags: Bag = {
+        "#is_creative_mode": true, "#is_left_tab_search": false,
+        "#is_left_tab_items": slot === 2, "#is_left_tab_construct": slot === 0,
+        "#is_left_tab_equipment": slot === 1, "#is_left_tab_nature": slot === 3,
+        "#rw_next_0": true, "#rw_next_1": i === 1,
+      };
+      const selected = Object.keys(panes).filter(name => visible(panes[name], flags));
+      assert.equal(prompts.filter(prompt => visible(prompt, flags)).length, tab ? 0 : 1);
+      assert.deepEqual(selected, tab ? [prefix + "tab_" + tab + "_pane@crafting.scroll_panel"] : []);
+    }
+  }
+  const numbers = (ui: any) => Object.assign({}, ...ui.recipe_book.modifications[0].value)
+    [prefix + "arrows"].controls.flatMap((x: any) => Object.values<any>(x).filter(v => v.type === "label").map(v => v.text));
+  assert.deepEqual(numbers(screen), ["1 / 3", "2 / 3", "3 / 3"]);
+  assert.equal(screen.items_tab.$tab_image, undefined);
+  const icons = screen[prefix + "icon_construction"].controls;
+  assert.equal(icons[2][prefix + "tab_building@common.tab_icon_image"].texture, "textures/blocks/trellis");
+  assert.equal(screen["rw_winter_catalog_c1@crafting." + prefix + "construction_index_slot"].$rw_icon, "textures/blocks/trellis");
+  const locate = reader(screen, prefix);
+  const empty = Array(290).fill("");
+  assert.equal(locate(empty)["#rw_base"], 162);
+  assert.equal(locate(empty)["#rw_ready"], true);
+  assert.equal(locate([...empty, "other"])["#rw_ready"], false);
+  const conflict = locate(empty, 0, Array(290).fill(0).fill(2, 153, 157));
+  assert.equal(conflict["#rw_ready"], false);
+  const take = nativePickup(screen, prefix, "items");
+  assert.equal(take(conflict), false);
+  assert.equal(take(locate(empty)), true);
+  const pending = { "#rw_count": 290, "#rw_conflict": false, "#rw_ready": false };
+  assert.equal(take(pending), true);
+  const warning = title.controls[0].lookup.bindings[0].source_property_name;
+  assert.equal(evaluate(warning, pending), false);
+  assert.equal(evaluate(warning, { ...pending, "#rw_count": 289 }), true);
+  assert.equal(evaluate(warning, conflict), true);
+  for (const width of [17, 7, 16, 6]) {
+    const key = prefix + "tab_supplies";
+    assert.equal(flow(screen, key, width, [false]).length, 1);
+    assert.equal(flow(screen, key, width, [true]).at(-1), "item_127");
+  }
+  const prior = screenFor("1.26.70");
+  assert.equal(numbers(prior).at(-1), "6 / 6");
+  assert.equal(prior["recipe_book/tab_content_panel"], undefined);
+  assert.ok(prior["tab_content/tab_content_search_bar_panel/items_panel/scroll_pane"]);
+  assert.equal(reader(prior, prefix)(empty)["#rw_ready"], false);
+});
+
+test("1.26.71 trims only paged suffixes on the classic home grid, leaving search and survival intact", () => {
+  const runtime = { ...c, resolvedMinecraft: "1.26.71", targets: ["bedrock" as const] };
+  const tabs = Array.from({ length: 8 }, (_, order) =>
+    creative.tab("tools_" + order, "Tools " + order, { fallback: "tools", order }));
+  const files: Files = {};
+  const contents = validateContent(runtime, {
+    blocks: tabs.map((tab, i) => item("block_" + i, tab)),
+    items: [item("visible", "materials"), item("tool", tabs[6])],
+  });
+  bedrockContent(runtime, contents, files);
+  const read = (file: string) => JSON.parse(String(files[c.id + "_" + file]));
+  const categories = read("BP/item_catalog/crafting_item_catalog.json")["minecraft:crafting_items_catalog"].categories;
+  const screen = read("RP/ui/inventory_screen.json");
+  const prefix = "rw_winter_catalog_page_";
+  const root = screen["recipe_book/tab_content_panel"];
+  assert.equal(root.$scrolling_pane_control, "crafting." + prefix + "home_scroll");
+  const scroll = screen[prefix + "home_scroll@crafting.recipe_book_scroll_panel"];
+  assert.equal(scroll.$scrolling_content, "crafting." + prefix + "home_content");
+  const panel = screen[prefix + "home_content@common.crafting_root_input_panel"];
+  const grids = Object.assign({}, ...panel.controls);
+  assert.deepEqual(grids.live.controls[0]["grid@crafting.scroll_grid"], {});
+  assert.equal(grids.expanded.controls[0]["grid@crafting.scroll_grid"].bindings, undefined);
+  const expanded = screen[prefix + "home_item@crafting.grid_item_for_recipe_book"];
+  assert.equal(expanded.bindings[0].binding_type, "collection_details");
+  assert.equal(expanded.bindings[1].source_control_name, prefix + "home_state");
+  for (const shared of ["scroll_grid", "scroll_grid_panel", "tab_content", "recipe_book_scroll_panel"])
+    assert.equal(screen[shared], undefined);
+  assert.doesNotMatch(JSON.stringify(screen), /"target_property_name":"#maximum_grid_items"/);
+  const selections = ["construct", "equipment", "items", "nature"];
+  const hosts = ["construction", "equipment", "items", "nature"];
+  const book = Object.assign({}, ...screen.recipe_book.modifications[0].value);
+  const grid = book[prefix + "home_state"];
+  assert.equal(grid.bindings[0].binding_name, "#recipe_book_total_items");
+  assert.equal(grid.bindings[0].binding_collection_name, "recipe_book");
+  assert.equal(book[prefix + "catalog"].controls.length, 2);
+  for (const [i, host] of hosts.entries()) {
+    const groups = categories.find((x: any) => x.category_name === host).groups;
+    const ids = ["block_" + i, "block_" + (4 + i)];
+    for (const id of ids)
+      assert.equal(read("BP/blocks/" + id + ".json")["minecraft:block"].description.menu_category.category, host);
+    if (host === "items") {
+      assert.deepEqual(groups[0].items, [path("visible")]);
+      ids.push("tool");
+    }
+    assert.deepEqual(groups.at(-1).items, ids.map(path));
+    const before = [65, 50, 163, 126][i];
+    const total = before + ids.length;
+    const visibleCount = (count: number, creative = true, search = false, following = 0) => {
+      const data: Bag = { ...grid.property_bag, "#is_creative_mode": creative, "#is_left_tab_search": search };
+      selections.forEach((tab, j) => { data["#is_left_tab_" + tab] = i === j; });
+      for (const b of grid.bindings) {
+        if (b.binding_type === "collection") data[b.binding_name_override] = count;
+        if (b.binding_type !== "view") continue;
+        if (b.source_control_name) assert.ok(book[b.source_control_name]);
+        const source = b.source_control_name ? {
+          "#rw_ready": following > 0 && b.source_control_name === prefix + host + "_index",
+          "#rw_count": count, "#rw_base": count - ids.length - following,
+        } : data;
+        data[b.target_property_name] = evaluate(b.source_property_name, source);
+      }
+      const shown = Object.keys(grids).filter(name => evaluate(grids[name].bindings[0].source_property_name, data));
+      assert.equal(shown.length, 1);
+      if (shown[0] === "live") return count;
+      if (shown[0] === "expanded") {
+        return Array.from({ length: count }, (_, index) => index).filter(index =>
+          evaluate(expanded.bindings.at(-1).source_property_name, {
+            "#rw_limit": data["#rw_limit"], "#collection_index": index,
+          })).length;
+      }
+      assert.equal(shown[0], host);
+      const fixed = grids[host].controls[0]["grid@crafting.scroll_grid"];
+      assert.deepEqual(fixed.bindings, []);
+      return fixed.maximum_grid_items;
+    };
+    assert.equal(visibleCount(total), before);
+    assert.equal(visibleCount(total + 17), before + 17); // expanded vanilla group
+    assert.equal(visibleCount(total - 2), total - 2); // missing suffix
+    assert.equal(visibleCount(total + 3, true, false, 3), total + 3);
+    assert.equal(visibleCount(total, false), total);
+    assert.equal(visibleCount(1000, true, true), 1000);
+  }
+  for (const match of JSON.stringify(screen).matchAll(/"source_property_name":"([^"]+)"/g))
+    assert.ok(match[1].length <= 128, match[1]);
+});
+
+test("1.26.71 uses native block slots and renders distinct model icons for tabs, groups and fallback", () => {
+  const runtime = { ...c, resolvedMinecraft: "1.26.71", targets: ["bedrock" as const] };
+  const tab = creative.tab("blocks", "Blocks", { fallback: "building" });
+  const group = creative.group("models", "Models", { in: tab });
+  const contents = validateContent(runtime, {
+    blocks: [
+      { ...item("cube", group), materials: {
+        "*": { texture: "textures/item/orb" }, up: { texture: "textures/blocks/top" },
+      } },
+      { ...item("slab", group), mesh: "slab" },
+      { ...item("custom", group), inventoryIcon: "textures/item/shard" },
+    ],
+    items: [item("loose", tab)],
+  });
+  const rp = c.id + "_RP/";
+  const files: Files = {};
+  bedrockContent(runtime, contents, files);
+  function solid(color: number[]) {
+    const image = new PNG({ width: 16, height: 16 });
+    for (let i = 0; i < 256; i++) image.data.set(color, i * 4);
+    return PNG.sync.write(image);
+  }
+  files[rp + "textures/item/orb.png"] = solid([220, 0, 0, 255]);
+  files[rp + "textures/blocks/top.png"] = solid([0, 235, 0, 255]);
+  files[rp + "models/blocks/slab.geo.json"] = JSON.stringify({ "minecraft:geometry": [{
+    description: { identifier: "geometry.slab", texture_width: 16, texture_height: 16 },
+    bones: [{ name: "base", cubes: [{ origin: [-8, 0, -8], size: [16, 4, 16],
+      uv: { north: { uv: [0, 0] }, east: { uv: [0, 0] }, up: { uv: [0, 0] } } }] }],
+  }] });
+  creativeBlockIcons(c.id, files);
+  const screen = JSON.parse(String(files[rp + "ui/inventory_screen.json"]));
+  const prefix = "rw_winter_catalog_page_";
+  const key = prefix + "construction_index_slot";
+  const slot = (i: number) => screen["rw_winter_catalog_c" + i + "@crafting." + key];
+  const button = screen[key].controls[0]["take@crafting.creative_no_coalesce_container_slot_button"];
+  assert.ok(button.controls.at(-1)["icon@$rw_native_face"]);
+  assert.equal(button.$item_collection_name, "recipe_book");
+  assert.equal(slot(0).$rw_native_face, "common.item_renderer");
+  assert.equal(slot(1).$rw_native_face, "common.item_renderer");
+  assert.equal(slot(2).$rw_native_face, undefined);
+  assert.equal(slot(2).$rw_icon, "textures/item/shard");
+  assert.equal(slot(3).$rw_native_face, undefined);
+  const reference = "crafting." + prefix + "block_cube";
+  assert.equal(slot(0).$rw_face, reference);
+  assert.ok(screen[prefix + "icon_construction"].controls[1][prefix + "tab_blocks@" + reference]);
+  assert.ok(JSON.stringify(screen).includes('"$rw_label":"Models","$rw_icon":"textures/item/orb","$rw_face":"' + reference + '"'));
+  const cube = screen[prefix + "block_cube"], slab = screen[prefix + "block_slab"];
+  assert.equal(cube.texture, slab.texture);
+  assert.notDeepEqual(cube.uv, slab.uv);
+  const image = PNG.sync.read(Buffer.from(files[rp + cube.texture + ".png"]));
+  const sample = (face: any, x: number, y: number) => {
+    const offset = ((face.uv[1] + y) * image.width + face.uv[0] + x) * 4;
+    return [...image.data.subarray(offset, offset + 4)];
+  };
+  assert.equal(sample(cube, 0, 0)[3], 0);
+  assert.equal(sample(cube, 32, 12)[1], 235);
+  assert.ok(sample(cube, 16, 38)[0] > sample(cube, 48, 38)[0]);
+  assert.equal(sample(slab, 32, 12)[1], 0);
+  assert.equal(sample(slab, 32, 32)[3], 255);
+});
+
+test("1.26.71 moves implicit entries to matching tabs and checks collapsed slot counts", () => {
+  const runtime = { ...c, resolvedMinecraft: "1.26.71", targets: ["bedrock" as const] };
+  const equipment = creative.tab("gear", "Gear", { fallback: "combat" });
+  const nature = creative.tab("food", "Food", { fallback: "food" });
+  const building = creative.tab("blocks", "Blocks", { fallback: "building" });
+  const contents = validateContent(runtime, {
+    items: [
+      ...Array.from({ length: 408 }, (_, i) => item("gear_" + i, equipment)),
+      ...Array.from({ length: 122 }, (_, i) => item("plant_" + i, nature)),
+      { ...item("loose_tool"), tool: { kind: "sword" as const, miningSpeed: 2 } },
+      item("hidden", false), item("unpaged"),
+    ],
+    blocks: [item("loose_a"), item("loose_b"), item("stone", building)],
+  });
+  const files: Files = {};
+  bedrockContent(runtime, contents, files);
+  const json = (file: string) => JSON.parse(String(files[c.id + "_" + file]));
+  const catalog = json("BP/item_catalog/crafting_item_catalog.json")["minecraft:crafting_items_catalog"];
+  const categories = Object.fromEntries(catalog.categories.map((cat: any) =>
+    [cat.category_name, cat.groups.flatMap((g: any) => g.items)]));
+  assert.deepEqual(categories.equipment.slice(-2), [path("gear_407"), path("loose_tool")]);
+  assert.equal(categories.equipment.length, 409);
+  assert.deepEqual(categories.construction, ["stone", "loose_a", "loose_b"].map(path));
+  assert.equal(categories.items, undefined);
+  assert.equal(json("BP/items/loose_tool.json")["minecraft:item"].description.menu_category, undefined);
+  assert.equal(json("BP/items/hidden.json")["minecraft:item"].description.menu_category.category, "none");
+  assert.equal(json("BP/items/unpaged.json")["minecraft:item"].description.menu_category.category, "items");
+  assert.equal(contents.creativePlan!.byId.has("loose_tool"), false);
+  const screen = json("RP/ui/inventory_screen.json");
+  const prefix = "rw_winter_catalog_page_";
+  for (const match of JSON.stringify(screen).matchAll(/"source_property_name":"([^"]+)"/g))
+    assert.ok(match[1].length <= 128, match[1]);
+  for (const [host, start, size] of [["equipment", 50, 459], ["construction", 65, 68], ["nature", 126, 248]] as const) {
+    const locate = reader(screen, prefix, host);
+    const take = nativePickup(screen, prefix, host);
+    const slots = Array(size).fill("");
+    const state = locate(slots);
+    const blank = Object.assign({}, ...screen.recipe_book.modifications[0].value)[prefix + host + "_index"].property_bag;
+    assert.equal(take({ ...blank, "#rw_count": size }), true);
+    assert.equal(take({ ...blank, "#rw_count": size - 1 }), false);
+    assert.equal(take({ ...blank, "#rw_count": size + 1 }), false);
+    assert.equal(take(state), true);
+    assert.equal(state["#rw_ready"], true);
+    assert.equal(state["#rw_base"], start);
+    assert.equal(locate(slots.slice(1))["#rw_ready"], false);
+    assert.equal(locate([...slots, "foreign"])["#rw_ready"], false);
+    for (let index = 0; index < size - start; index++) {
+      const entry = screen["rw_winter_catalog_" + host[0] + index + "@crafting." + prefix + host + "_index_slot"];
+      assert.equal(entry.$rw_index, start + index);
+      assert.equal(categories[host].at(index - (size - start)), path(entry.$rw_label));
+    }
+  }
+  const locate = reader(screen, prefix, "equipment");
+  const shifted = [...Array(54).fill(""), ...Array.from({ length: 408 }, (_, i) => "gear_" + i), "loose_tool"];
+  assert.equal(locate(shifted)["#rw_base"], 54);
+  const take = nativePickup(screen, prefix, "equipment");
+  assert.equal(take(locate(shifted)), false);
+  const reordered = [...shifted.slice(5), "foreign"];
+  assert.equal(reordered.length, 459);
+  assert.equal(locate(reordered)["#rw_base"], 49);
+  assert.equal(take(locate(reordered)), false);
+  const previous: Files = {};
+  bedrockContent({ ...runtime, resolvedMinecraft: "1.26.70" }, contents, previous);
+  assert.equal(JSON.parse(String(previous[c.id + "_BP/items/loose_tool.json"]))["minecraft:item"].description.menu_category.category, "equipment");
+});
+
+test("1.26.71 native buttons respect fixed prefixes, explicit overrides and conflicting probes", () => {
+  const gear = creative.tab("gear", "Gear", { fallback: "combat" });
+  const plan = planCreative({ blocks: [], items: [item("blade", gear), item("shield", gear)] });
+  const prefix = "rw_winter_catalog_page_";
+  function compile(fixed?: number) {
+    const files: Files = {};
+    inventoryTabs({ ...c, resolvedMinecraft: "1.26.71",
+      bedrockCreativePrefix: fixed === undefined ? undefined : { equipment: fixed } }, plan, files);
+    return JSON.parse(String(files[c.id + "_RP/ui/inventory_screen.json"]));
+  }
+  const fixed = compile(70);
+  const pinned = nativePickup(fixed, prefix, "equipment");
+  assert.equal(pinned({ "#rw_count": 72 }), true);
+  assert.equal(pinned({ "#rw_count": 73 }), false);
+  assert.equal(fixed["rw_winter_catalog_e0@crafting." + prefix + "equipment_index_slot"].$rw_index, 70);
+  assert.ok(fixed[prefix + "equipment_index_slot"].controls[1].unavailable);
+  const screen = compile();
+  const take = nativePickup(screen, prefix, "equipment");
+  const locate = reader(screen, prefix, "equipment");
+  const original = [...Array(50).fill(""), "blade", "shield"];
+  assert.equal(take(locate(original)), true);
+  const ambiguous = locate(["blade", "shield", ...original.slice(2)]);
+  assert.equal(take(ambiguous), false);
+  assert.equal(ambiguous["#rw_ready"], false);
+  screen.recipe_book["$" + prefix + "equipment_index_start"] = 49;
+  screen.recipe_book["$" + prefix + "equipment_index_size"] = 52;
+  const override = locate(Array(52).fill(""));
+  assert.equal(take(override), false);
+  assert.equal(override["#rw_base"], 49);
+  screen.recipe_book["$" + prefix + "equipment_index_start"] = -1;
+  const disabled = locate(Array(52).fill(""));
+  assert.equal(take(disabled), false);
+  assert.equal(disabled["#rw_ready"], false);
+});
 
 test("a long catalog verifies two native slots per 16 origins and handles repeated names", () => {
   const tab = creative.tab("sample", "Sample");

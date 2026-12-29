@@ -43,7 +43,7 @@ test("Iron Strider exports aligned blade trails and independent native boss bars
   }
   const components = json("BP/entities/warden.json")["minecraft:entity"].components;
   assert.equal(components["minecraft:knockback_resistance"].value, 1);
-  const players = json("RP/animations/rw_player_motions.json").animations;
+  const players = json("RP/animations/iron_strider_player_motions.json").animations;
   for (const clip of ["guard", "deflect"]) {
     const { bones } = players["animation.iron_strider.player." + clip];
     assert.ok(bones.rightarm.rotation && bones.leftarm.rotation);

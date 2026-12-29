@@ -159,6 +159,32 @@ test("legacy import resolves client aliases, named expressions and bone pivot qu
   }
 });
 
+test("1.26.71 samples first-person gated splines without changing constant arm tracks or cuts", () => {
+  const c = config(root);
+  const move = definePlayerAnimation("turn", motion.clip(20,
+    motion.rotate("root", motion.at(0, 0, 0, 0), motion.smooth(10, 40, 0, 0), motion.at(20, 0, 0, 0)),
+    motion.move("waist", motion.smooth(0, 0, 0, 0), motion.cut(20, [2, 0, 0], [4, 0, 0])),
+    motion.rotate("rightArm", motion.at(0, 0, 0, 0), motion.smooth(10, 40, 0, 0)),
+    motion.rotate("leftArm", motion.at(0, 0, 0, 0), motion.smooth(10, self => self.lookPitch, 0, 0)),
+  ));
+  const bones = (resolvedMinecraft: string) => {
+    const files: Files = {};
+    bedrockPlayerAnimations({ ...c, resolvedMinecraft }, [move], files, "RP");
+    const clips = JSON.parse(String(files["RP/animations/" + c.id + "_player_motions.json"])).animations;
+    return clips["animation." + c.id + ".player.turn"].bones;
+  };
+  const current = bones("1.26.71");
+  assert.doesNotMatch(JSON.stringify([current.root, current.waist]), /catmullrom/);
+  assert.match(current.root.rotation["0.25"][0], /is_first_person.*22.5/);
+  assert.match(current.root.rotation["0.5"][0], /is_first_person.*40/);
+  assert.match(current.waist.position["1.0"].pre[0], /is_first_person.*2/);
+  assert.match(current.waist.position["1.0"].post[0], /is_first_person.*4/);
+  assert.equal(current.rightarm.rotation["0.5"].lerp_mode, "catmullrom");
+  assert.doesNotMatch(JSON.stringify(current.leftarm), /catmullrom/);
+  assert.match(current.leftarm.rotation["0.5"][0], /head_x_rotation/);
+  assert.equal(bones("1.26.70").root.rotation["0.5"].lerp_mode, "catmullrom");
+});
+
 test("player animation compiles to native player bones and both Java render hooks", async () => {
   const c = config(root),
     d = await discoverDeclarations(c),

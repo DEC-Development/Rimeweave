@@ -42,7 +42,7 @@ test("composed animation and native slots are compiled from TypeScript", async (
 
 test("Bedrock range selects entity-free structure storage and native block inventory", async () => {
   const artifacts = await build(root, "bedrock", false, { minecraft: ">=1.26.32" });
-  assert.deepEqual(artifacts.map(path => path.match(/mc([0-9.]+)-bedrock/)?.[1]), ["1.26.32", "1.26.50", "1.26.70"]);
+  assert.deepEqual(artifacts.map(path => path.match(/mc([0-9.]+)-bedrock/)?.[1]), ["1.26.32", "1.26.50", "1.26.70", "1.26.71"]);
   for (const artifact of artifacts) {
     const files = unzipSync(readFileSync(artifact));
     const parse = (path: string) => JSON.parse(strFromU8(files[path]));

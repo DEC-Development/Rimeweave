@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { blockTextures } from "../lib/platforms/bedrock/content/block-textures.mts";
+import { vanillaPlayer } from "../lib/platforms/bedrock/content/vanilla-pack.mts";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { build } from "../lib/build/build.mts";
@@ -455,6 +456,38 @@ test("packaged Bedrock window and two-way gates render and teleport in " + realm
   }
 });
 
+function archive(name: string, data: Buffer) {
+  const index = Buffer.alloc(16 + 256);
+  index.write("7d2725b1a0527026", "hex");
+  index.writeUInt32LE(1, 8);
+  index.writeUInt32LE(1, 12);
+  index[16] = name.length;
+  index.write(name, 17);
+  index.writeUInt32LE(data.length, 16 + 252);
+  return Buffer.concat([index, data]);
+}
+
+test("player scaling reads the latest applicable behavior layer from a Store installation", () => {
+  const parent = mkdtempSync(join(tmpdir(), "rw-player-"));
+  const pack = join(parent, "resource_packs", "vanilla");
+  const base = join(parent, "behavior_packs", "vanilla", "entities");
+  const overlay = join(parent, "behavior_packs", "vanilla_1.26.70", "__brarchive");
+  try {
+    mkdirSync(base, { recursive: true });
+    mkdirSync(overlay, { recursive: true });
+    writeFileSync(join(base, "player.json"), "base");
+    const path = join(overlay, "entities.brarchive");
+    const bytes = archive("player.json", Buffer.from("overlay"));
+    writeFileSync(path, bytes);
+    assert.equal(vanillaPlayer(pack, "1.26.50"), "base");
+    assert.equal(vanillaPlayer(pack, "1.26.71"), "overlay");
+    writeFileSync(path, bytes.subarray(0, -1));
+    assert.throws(() => vanillaPlayer(pack, "1.26.71"), /Invalid or unsupported Bedrock archive/);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
 test("resource overlays respect the target version and split the animation sheet into frames", () => {
   const parent = mkdtempSync(join(tmpdir(), "rw-render-"));
   const vanilla = join(parent, "vanilla"),
@@ -493,6 +526,12 @@ test("resource overlays respect the target version and split the animation sheet
     const { table, sheets } = blockTextures("1.26.32", vanilla);
     assert.deepEqual(table["minecraft:sample"], ["side", "side", "base", "new_top", "side", "side"]);
     assert.deepEqual(sheets.new_top, { count: 4, ticks: 3 });
+    const packed = join(parent, "vanilla_1.26.71", "__brarchive", "textures");
+    mkdirSync(packed, { recursive: true });
+    image.writeUInt32BE(128, 20);
+    writeFileSync(join(packed, "blocks.brarchive"), archive("new_top.png", image));
+    assert.equal(blockTextures("1.26.70", vanilla).sheets.new_top.count, 4);
+    assert.equal(blockTextures("1.26.71", vanilla).sheets.new_top.count, 8);
   } finally {
     rmSync(parent, { recursive: true, force: true });
   }

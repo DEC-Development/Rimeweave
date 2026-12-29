@@ -195,7 +195,7 @@ const stop = render.onFrame(system, screen.ticks, () => {
 
 方块的顶面、底面和四个侧面分别记录。三维模式下由客户端绘制面之间的遮挡。平面模式合并矩形时保留每个方块的边界。纹理在客户端才解析，所以服务端读取 `target.pixel()` 得到的是近似色。合并前会记录每个面的透视变换，按显示矩形的边界反求 UV。单行和单列也会计算实际覆盖面积。使用 `render.plane()` 合成到另一张目标时会串联两次变换。
 
-基岩编译器可读取安装目录下的 `data/resource_packs/vanilla` 及相邻的版本补丁。Windows 会在项目所在盘和系统的 Program Files 中查找按版本命名的 Minecraft 目录。可显式指定资源目录来固定构建输入。
+基岩编译器可读取安装目录下的 `data/resource_packs/vanilla` 及不高于目标版本的补丁。Windows 会查找项目所在盘和系统 Program Files 中按版本命名的 Minecraft 目录，也支持通过 `Get-AppxPackage` 定位 Microsoft Store 安装。设置 `RIMEWEAVE_BEDROCK_PACK` 可优先使用指定目录，例如专用服务器的 `resource_packs/vanilla`。
 
 ```powershell
 $env:RIMEWEAVE_BEDROCK_PACK = "D:\Program Files\Minecraft26_32\data\resource_packs\vanilla"
@@ -203,6 +203,8 @@ node lib/cli.mts build bedrock -p examples/render --minecraft 1.26.32
 ```
 
 编译器合并 `blocks.json`、`textures/terrain_texture.json` 与 `textures/flipbook_textures.json`，读取动画贴图尺寸，生成纹理路径、各面绑定和动画参数。包内只携带索引、显示用粒子定义和白色像素。原版贴图取自客户端，修改相同路径的资源包会影响外观。没有本地资源目录时使用常见方块的内置路径表，无法解析的面保留近似色。
+
+方块贴图索引和玩家缩放支持读取散装文件及 `__brarchive` 目录中的 v1 归档。启用缩放时，优先使用项目行为包的 `entities/player.json`，否则从安装目录的 `behavior_packs` 按版本从新到旧查找该定义。构建时只读取安装目录。
 
 Java 从客户端默认方块状态的模型中取对应面第一张贴图，无该面时取模型粒子贴图。基岩按方块标识匹配面，草方块使用原版预着色资源，水面使用近似着色。平面模式下的矩形只支持轴对齐的 UV 裁切。有剩余绘制空间时优先细分透视变形较大的区域。近乎平行于视线的面仍可能出现变形和阶梯边缘。复杂几何、朝向状态、群系颜色和多层透明材质无法保证与原版完全相同。
 

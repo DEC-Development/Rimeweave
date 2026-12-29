@@ -5,6 +5,7 @@ import type { Config } from "../../../project/types.mts";
 import type { ContentDefinitions } from "../../../compiler/content.mts";
 
 import type { Files } from "../../../build/artifacts.mts";
+import { bedrockVersion } from "../version.mts";
 import {
   ammunitionIds,
   ammunitionIdentifier,
@@ -176,6 +177,8 @@ export function bedrockProjectileEntities(
       animations.trail = wake;
       clips[wake] = {loop:true,animation_length:0.05,particle_effects:{"0.02":{effect:"trail"}}};
     }
+    const animate = Object.keys(animations);
+    const omitEmpty = !netease && bedrockVersion(c) === "1.26.71" && !animate.length;
     json(`${rp}/entity/${p.id}.entity.json`, {
       format_version: "1.10.0",
       "minecraft:client_entity": {
@@ -186,8 +189,8 @@ export function bedrockProjectileEntities(
           geometry: { default: geometry },
           ...(trail ? {particle_effects: {trail}} : {}),
           render_controllers: [controller],
-          animations,
-          scripts: { animate: Object.keys(animations), ...(model ? {scale:model.scale} : {}) },
+          ...(!omitEmpty && { animations }),
+          scripts: { ...(!omitEmpty && { animate }), ...(model ? {scale:model.scale} : {}) },
         },
       },
     });

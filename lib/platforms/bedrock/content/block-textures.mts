@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
-import { join, resolve, parse } from "node:path";
+import { join, resolve } from "node:path";
 import ts from "typescript";
-import { compareVersions } from "../../../project/versions.mts";
+import { archiveEntries, vanillaLayers } from "./vanilla-pack.mts";
 
 type Sides = string | Record<string, string>;
 type Texture = string | { path?: string };
@@ -18,38 +18,21 @@ function metadata(file: string) {
   return config.value;
 }
 
-export function installedPack(project: string, version: string) {
-  if (process.env.RIMEWEAVE_BEDROCK_PACK) return process.env.RIMEWEAVE_BEDROCK_PACK;
-  if (process.platform !== "win32") return;
-  const roots = new Set([
-    join(parse(resolve(project)).root, "Program Files"),
-    process.env.ProgramFiles,
-  ]);
-  const choices: { version: string; dir: string }[] = [];
-  for (const root of roots) {
-    if (!root || !existsSync(root)) continue;
-    for (const name of readdirSync(root)) {
-      const match = /^Minecraft(?:1_)?(\d+)_(\d+)$/.exec(name);
-      if (!match) continue;
-      const dir = join(root, name, "data", "resource_packs", "vanilla");
-      if (existsSync(join(dir, "blocks.json")))
-        choices.push({ version: "1." + match[1] + "." + match[2], dir });
-    }
-  }
-  choices.sort((a, b) => compareVersions(a.version, b.version));
-  return (choices.find((c) => compareVersions(c.version, version) >= 0) ?? choices.at(-1))?.dir;
-}
-
-function frameCount(file: string) {
-  const header = Buffer.alloc(24);
+function pngHeader(file: string) {
   const fd = openSync(file, "r");
   try {
-    if (readSync(fd, header, 0, 24, 0) !== 24 || header.readUInt32BE(0) !== 0x89504e47) return 1;
-    const ratio = header.readUInt32BE(20) / header.readUInt32BE(16);
-    return Number.isInteger(ratio) && ratio > 1 ? ratio : 1;
+    const header = Buffer.alloc(24);
+    return header.subarray(0, readSync(fd, header, 0, 24, 0));
   } finally {
     closeSync(fd);
   }
+}
+
+function frameCount(file: string | Buffer) {
+  const header = typeof file === "string" ? pngHeader(file) : file;
+  if (header.length < 24 || header.readUInt32BE(0) !== 0x89504e47) return 1;
+  const ratio = header.readUInt32BE(20) / header.readUInt32BE(16);
+  return Number.isInteger(ratio) && ratio > 1 ? ratio : 1;
 }
 
 /** Resolve symbolic resource paths only. Bedrock samples the installed pack at runtime. */
@@ -58,19 +41,13 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
   const atlas: Record<string, { textures?: Texture | Texture[] }> = {};
   const available = new Set<string>();
   const sheets: Record<string, { count: number; ticks: number }> = {};
-  const images = new Map<string, string>();
+  const images = new Map<string, string | Buffer>();
   const timings = new Map<string, number>();
   if (root) {
     const vanilla = resolve(root);
     if (!existsSync(join(vanilla, "blocks.json")))
       throw Error("RIMEWEAVE_BEDROCK_PACK must point to the vanilla resource pack");
-    const parent = resolve(vanilla, "..");
-    const versions = readdirSync(parent)
-      .filter((name) => /^vanilla_\d+\.\d+\.\d+$/.test(name))
-      .map((name) => name.slice(8))
-      .filter((v) => compareVersions(v, version) <= 0)
-      .sort(compareVersions);
-    for (const dir of [vanilla, ...versions.map((v) => join(parent, "vanilla_" + v))]) {
+    for (const dir of vanillaLayers(vanilla, version)) {
       Object.assign(blocks, metadata(join(dir, "blocks.json")));
       Object.assign(atlas, metadata(join(dir, "textures", "terrain_texture.json")).texture_data);
       const animations = metadata(join(dir, "textures", "flipbook_textures.json"));
@@ -82,12 +59,15 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
               Math.max(1, Number(item.ticks_per_frame) || 1),
             );
         }
+      const record = (file: string, source: string | Buffer) => {
+        if (/\.(png|tga)$/.test(file)) available.add(file.slice(0, -4));
+        if (file.endsWith(".png")) images.set(file.slice(0, -4), source);
+      };
+      for (const [file, data] of archiveEntries(join(dir, "__brarchive", "textures", "blocks.brarchive")))
+        record(file, data);
       const folder = join(dir, "textures", "blocks");
       if (existsSync(folder))
-        for (const file of readdirSync(folder)) {
-          if (/\.(png|tga)$/.test(file)) available.add(file.slice(0, -4));
-          if (file.endsWith(".png")) images.set(file.slice(0, -4), join(folder, file));
-        }
+        for (const file of readdirSync(folder)) record(file, join(folder, file));
     }
   }
   for (const [name, ticks] of timings) {
@@ -97,7 +77,8 @@ export function blockTextures(version: string, root = process.env.RIMEWEAVE_BEDR
     if (count > 1) sheets[name] = { count, ticks };
   }
   const table: Table = Object.create(null);
-  const valid = (name: string) => /^[a-z0-9_]+$/.test(name) && (!root || available.has(name));
+  // Dedicated servers can provide a vanilla pack without any client textures.
+  const valid = (name: string) => /^[a-z0-9_]+$/.test(name) && (!available.size || available.has(name));
   function add(id: string, sources: string[]) {
     if (!/^[a-z0-9_]+$/.test(id) || !sources.some(valid)) return;
     table["minecraft:" + id] = sources.map((name) => (valid(name) ? name : ""));

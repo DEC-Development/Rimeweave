@@ -18,7 +18,7 @@ export function bedrockWearPlans(c: Config, content: ContentDefinitions) {
   });
 }
 
-/** Native Script API 1.x helpers shared by rules and full runtime builds. */
+/** Native Script API helpers shared by rules and full runtime builds. */
 export const bedrockWearSource = `
 function heldSlot(player,hand){
   return player?.getComponent("minecraft:equippable")?.getEquipmentSlot(hand==="offhand"?"Offhand":"Mainhand");
@@ -58,7 +58,7 @@ function modifyHeldDurability(player,hand,amount,repair,cause,notify,expectedId,
   if(repair)notify(stack.typeId,"onRepair",data);
   return actual;
 }
-function installToolWear(world,plans,notify){
+function installToolWear(world,system,plans,notify){
   if(!plans.length)return;
   (world.beforeEvents.worldInitialize??system.beforeEvents.startup).subscribe(event=>{
     for(const plan of plans){

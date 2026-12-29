@@ -93,7 +93,7 @@ const screen = defineContainerScreen({
 
 **酿造台默认使用格子布局。** 保持界面打开且不操作时，方块仍在酿造，画面保留上一次读到的进度。听到完成音效后，操作格子或重新打开界面即可看到成品。SDK 不会用本地倒计时模拟进度，也不会为了更新状态定时关闭界面。
 
-若需要在窗口打开期间自动更新，可在动态界面的 `defineContainerScreen` 中显式设置 `bedrockLayout: "flow"`。当前示例的 1.26.32、1.26.50、1.26.70 构建目标支持该模式。用 `Slot` 的第四个参数为槽位提供名称，客户端会自行排版。该模式不保留自由坐标和管线装饰。
+若需要在窗口打开期间自动更新，可在动态界面的 `defineContainerScreen` 中显式设置 `bedrockLayout: "flow"`。当前示例的 1.26.32、1.26.50、1.26.70、1.26.71 构建目标支持该模式。用 `Slot` 的第四个参数为槽位提供名称，客户端会自行排版。该模式不保留自由坐标和管线装饰。
 
 模型展开贴图不适合作为平面图标。可在 `block` 设置 `inventoryIcon: "textures/item/frost_alembic"`，表单和预览器会使用这个图标，世界中的模型仍用 `texture`。
 
@@ -112,7 +112,7 @@ const screen = defineContainerScreen({
 
 Fabric 和 NeoForge 生成原生 Menu 与 Screen。服务器同步库存和动态数据，原生操作完成后发出槽位变化回调。
 
-国际基岩版按目标版本选择库存实现。1.26.50 的原生方块库存依赖实验开关，1.26.70 使用正式接口。库存的保存方式、标准箱子的交互和 `player` 字段的可用性见[容器与库存](containers.md)。
+国际基岩版按目标版本选择库存实现。1.26.50 的原生方块库存依赖实验开关，1.26.70 和 1.26.71 使用正式接口。库存的保存方式、标准箱子的交互和 `player` 字段的可用性见[容器与库存](containers.md)。
 
 网易 rules 模式使用原生自定义容器方块和专属屏幕。生成的 Python `Rules.containers` 提供 `subscribe(block_id, callback)`，由原生添加、移除事件调用。网易 rules 模式目前无法执行任意 TS 事件回调。
 

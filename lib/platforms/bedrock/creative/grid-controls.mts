@@ -13,8 +13,18 @@ function hover() {
   ];
 }
 
-export function slotButton(fixed: boolean) {
-  const icon = { ...texture("$rw_icon", 4), size: [16, 16] };
+function slotFaces(face?: string) {
+  return [
+    { base: texture("$rw_background") },
+    { default: { type: "panel" } },
+    { hover: { type: "panel", controls: hover() } },
+    { pressed: texture("textures/ui/recipe_book_dark_button_pressed", 1) },
+    face ? { ["icon@" + face]: { layer: 4, size: [16, 16] } }
+      : { icon: { ...texture("$rw_icon", 4), size: [16, 16] } },
+  ];
+}
+
+export function slotButton(fixed: boolean, classic71 = false) {
   const select = (from_button_id: string, to_button_id: string) => ({
     from_button_id,
     to_button_id,
@@ -35,21 +45,71 @@ export function slotButton(fixed: boolean) {
     button_mappings: [
       select("button.menu_select", "button.recipe_select"),
       select("button.menu_ok", "button.recipe_select"),
+      ...(classic71 ? [
+        select("button.menu_secondary_select", "button.recipe_secondary"),
+        select("button.controller_select", "button.recipe_secondary"),
+      ] : []),
       select("button.menu_auto_place", "button.recipe_tertiary"),
       select("button.controller_secondary_select", "button.recipe_tertiary"),
     ],
+    controls: slotFaces(classic71 ? "$rw_face" : undefined),
+  };
+}
+
+// A real collection parent makes Bedrock supply the selection context to
+// its own recipe button. The same physical cell can appear in four layouts.
+export function nativeRecipeSlot(source: string, match: string, dynamic: boolean) {
+  const fallback = slotButton(false, true);
+  return {
+    type: "stack_panel",
+    orientation: "horizontal",
+    size: [slot, slot],
+    collection_name: "recipe_book",
+    "$rw_background|default": "textures/ui/recipe_book_dark_button",
     controls: [
-      { base: texture("$rw_background") },
-      { default: { type: "panel" } },
-      { hover: { type: "panel", controls: hover() } },
-      { pressed: texture("textures/ui/recipe_book_dark_button_pressed", 1) },
-      { icon },
+      {
+        "take@crafting.creative_no_coalesce_container_slot_button": {
+          size: [slot, slot],
+          collection_index: "$rw_index",
+          $item_collection_name: "recipe_book",
+          tts_control_header: "$rw_label",
+          default_control: "default",
+          hover_control: "hover",
+          pressed_control: "pressed",
+          visible: false,
+          bindings: [
+            { binding_type: "collection_details", binding_collection_name: "recipe_book" },
+            view(match, "#visible", source),
+          ],
+          // Inherit the indexed button's recipe_book context. For blocks
+          // common.item_renderer reads the same item data as the hotbar.
+          controls: slotFaces("$rw_native_face"),
+        },
+      },
+      // An expanded vanilla group or another pack can shift every index.
+      // Only the original, independently verified lookup may serve that case.
+      dynamic ? {
+        "shifted@common.button": {
+          ...fallback,
+          visible: false,
+          bindings: [...fallback.bindings, view("(not " + match + ")", "#visible", source)],
+        },
+      } : {
+        unavailable: {
+          type: "panel",
+          size: [slot, slot],
+          visible: false,
+          bindings: [view("(not " + match + ")", "#visible", source)],
+          controls: [{ base: texture("$rw_background") }, { "icon@$rw_face": { layer: 4, size: [16, 16] } }],
+        },
+      },
     ],
   };
 }
 
-export function catalogControls(ui: JsonControl, prefix: string) {
+export function catalogControls(ui: JsonControl, prefix: string, classic71 = false) {
   const icon = { ...texture("$rw_icon", 4), size: [16, 16] };
+  if (classic71) ui[prefix + "flat"] = icon;
   // The same local toggle moves with its column. No duplicated toggle state.
   const group: JsonControl = {
     size: [slot, slot],
@@ -82,7 +142,7 @@ export function catalogControls(ui: JsonControl, prefix: string) {
                     : "textures/ui/recipe_book_light_button",
                 ),
               },
-              { icon },
+              classic71 ? { "icon@$rw_face": { layer: 4 } } : { icon },
               { "mark@crafting.item_overlay_image": { texture: marker(open), layer: 8 } },
             ],
           },

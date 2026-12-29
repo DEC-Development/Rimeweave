@@ -185,7 +185,7 @@ npm run preview -- 300
 | Fabric | Java 1.21.1 · Fabric API 0.116.12+1.21.1 或更高 | `.jar` | 原生后端待游戏内验证 |
 | NeoForge | Java 1.21.1 · NeoForge 21.1.x | `.jar` | 实体与装备示例已构建，待实机验证 |
 | Forge | Java 1.21.1 · Forge 52.1.22 | `.jar` | 原生后端待游戏内验证 |
-| 国际基岩版 | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70 · [Script API 版本](docs/compilation.md#基岩版依赖) | `.mcaddon` | 装备示例已构建，已通过模拟 Script API 测试，各版本仍待实机验证 |
+| 国际基岩版 | 1.21.50（默认）、1.21.120、1.26.32、1.26.50、1.26.70、1.26.71 · [Script API 版本](docs/compilation.md#基岩版依赖) | `.mcaddon` | BDS 1.26.71.1 已验证多包加载、脚本启动、注册和方块放置。客户端表现待验证 |
 | 网易版 | 仅支持[规则模式](examples/rules/src/main.mts) | `.zip` | 可生成命令、实体、方块、物品和模型数据，TypeScript 运行时尚未接入 |
 | LeviLamina | Bedrock 1.21.120 · 1.7.5 · LegacyScriptEngine Node.js 0.16.1 | `.zip` | 真实服务器加载插件与行为包，运行 TS、持久化及插件热重载 |
 
