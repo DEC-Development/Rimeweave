@@ -9,7 +9,7 @@ import { entityRuntimePath, eventRuntimePath, particleRuntimePath, particleManag
 
 const path = (value: string) => JSON.stringify(value.replaceAll("\\", "/"));
 
-export function javaRuntimeFacade(global: string, modId="preview", plans:unknown[]=[]) {
+export function javaRuntimeFacade(global: string, modId="preview", plans:unknown[]=[], supportsFog=true) {
   return `import {createEntityBindings} from ${path(entityRuntimePath)};
 import {createGameEvents} from ${path(eventRuntimePath)};
 import {resolveParticle} from ${path(particleRuntimePath)};
@@ -24,7 +24,7 @@ export const combat=createCombat(${JSON.stringify(modId)});
 import {canonicalDimension} from ${path(gameTypesPath)};
 export {vec} from ${path(gameTypesPath)};
 const nativeWorld = ${global}.world;
-const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name),${JSON.stringify(modId)});
+const gameAccess=createGameAccess((op,args)=>JSON.parse(nativeWorld.__game(op,JSON.stringify(args))),info=>nativeWorld.__entityHandle(info.id,info.typeId,info.name),${JSON.stringify(modId)},${supportsFog});
 function wrap(entity){return gameAccess.entity({id:entity.id,typeId:entity.typeId??'minecraft:player',name:entity.name});}
 export const world = {...nativeWorld, typeId:gameAccess.identifier,matchesType:gameAccess.matchesType,matchesTypePrefix:gameAccess.matchesTypePrefix,isLocalType:gameAccess.isLocalType,data:gameAccess.data,getDimension:gameAccess.dimension,getEntity:gameAccess.getEntity,getPlayer:gameAccess.getPlayer,
   __enableGoalDispatch(enabled){nativeEvents.watch("__goal",enabled);},
@@ -112,7 +112,7 @@ export async function bundleNativeRuntime(c:Config,nativeEntityIds:string[]|unde
             namespace: "rimeweave-java",
           }));
           builder.onLoad({ filter: /.*/, namespace: "rimeweave-java" }, () => ({
-            contents: javaRuntimeFacade("globalThis.__rimeweaveNative",c.id,enchantmentPlans(c,content)),
+            contents: javaRuntimeFacade("globalThis.__rimeweaveNative",c.id,enchantmentPlans(c,content),host === "java"),
             loader: "js",
             resolveDir: c.root,
           }));

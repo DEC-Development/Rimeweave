@@ -18,7 +18,7 @@ export function javaEntityModel(
     if (!layer || !/^(?:[A-Z][A-Z0-9_]*|invisible)$/.test(layer))
       throw Error("Invalid Minecraft model layer: " + entity.id);
     if (entity.appearance.animation === "native") return nativeLayerModel(entity, index, layer);
-    return vanillaLayerModel(entity, index, layer);
+    return vanillaLayerModel(c, entity, index, layer);
   }
   if (entity.appearance?.model === "pig") {
     if (entity.client?.animations || entity.client?.animate || hasTypedVisuals(entity))

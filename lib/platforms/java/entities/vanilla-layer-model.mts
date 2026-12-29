@@ -1,5 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EntityPlan } from "../../../../sdk/entity-plan.mts";
+import { projectAssets } from "../../../project/assets.mts";
+import type { Config } from "../../../project/types.mts";
 import { javaFloat as f, javaFloats as floats } from "./entity-animation.mts";
+import { javaEntityTexture } from "./entity-source.mts";
 
 // These two textures use the legacy atlas. The 1.21.1 bat and vex layers use
 // a different 32×32 layout, so bake compatible parts for their 64×64 skins.
@@ -55,20 +60,22 @@ const nativeLayerPoses: Readonly<Record<string, string>> = {
     root.getChild("left_arm").xRot=-0.2f-1.5f*step-lift;`,
 };
 
-function layerScale(entity: EntityPlan) {
+export function modelScale(entity: EntityPlan) {
   const scale = entity.appearance?.scale ?? 1;
   if (!Number.isFinite(scale) || scale <= 0) throw Error("Invalid model scale: " + entity.id);
   const hidden = entity.appearance?.layer === "invisible";
   return {
     shadow: hidden ? "0f" : f(0.5 * scale),
-    method: hidden || scale === 1 ? "" :
+    method: entity.rideable?.taming ?
+      `@Override protected void scale(T entity,PoseStack stack,float partial){float size=entity.getAgeScale()*${f(scale)};stack.scale(size,size,size);}` :
+      hidden || scale === 1 ? "" :
       `@Override protected void scale(T entity,PoseStack stack,float partial){stack.scale(${floats([scale, scale, scale])});}`,
   };
 }
 
 export function nativeLayerModel(entity: EntityPlan, index: number, layer: string) {
   const clazz = `VanillaLayerModel${index}`;
-  const scale = layerScale(entity);
+  const scale = modelScale(entity);
   const mesh = legacyLayerMeshes[layer];
   const pose = nativeLayerPoses[layer];
   const baked = `ctx.bakeLayer(ModelLayers.${layer})`;
@@ -125,19 +132,50 @@ public final class ${clazz}<T extends Mob>${pose ? ` extends HierarchicalModel<T
 }` };
 }
 
-export function vanillaLayerModel(entity: EntityPlan, index: number, layer: string) {
+function usesLegacyZombieSkin(c: Config, entity: EntityPlan, layer: string) {
+  if (layer !== "HUSK" && layer !== "ZOMBIE") return false;
+  const texture = javaEntityTexture(c, entity);
+  if (!texture.startsWith(c.id + ":textures/") || texture.split("/").includes("..")) return false;
+  const assets = projectAssets(c);
+  if (!assets) return false;
+  const file = join(assets.root, texture.slice(c.id.length + 1));
+  if (!existsSync(file)) return false;
+  const png = readFileSync(file);
+  return png.length >= 24 && png.readUInt32BE(0) === 0x89504e47 &&
+    png.readUInt32BE(16) === 64 && png.readUInt32BE(20) === 32;
+}
+
+export function vanillaLayerModel(c: Config, entity: EntityPlan, index: number, layer: string) {
   // Use the game's own geometry without casting a custom mob to a vanilla
   // subclass. The layer's named parts are optional (e.g. bats have wings).
   const clazz = "VanillaLayerModel" + index;
-  const scale = layerScale(entity);
-  const root = layer === "invisible" ? "null" : "ctx.bakeLayer(ModelLayers." + layer + ")";
+  const scale = modelScale(entity);
+  const pet = entity.rideable?.taming;
+  const textures = pet ? [
+    ["SADDLED", pet.saddledTexture], ["TAME", pet.tameTexture], ["ANGRY", pet.angryTexture],
+  ].filter(([, path]) => path).map(([name, path]) =>
+    `private static final ResourceLocation ${name}=ResourceLocation.parse(${JSON.stringify(path)});`
+  ).join("\n  ") : "";
+  const skin = pet ? `
+        ${pet.angryTexture ? "if(entity.isAggressive())return ANGRY;" : ""}
+        if(entity instanceof net.minecraft.world.entity.Saddleable mount && mount.isSaddled())return SADDLED;
+        ${pet.tameTexture ? "if(entity instanceof net.minecraft.world.entity.TamableAnimal pet && pet.isTame())return TAME;" : ""}
+        ` : "";
+  // Both vanilla zombie layers bake the same humanoid mesh at 64×64. Older
+  // skins use the same texel offsets but normalize the V coordinate by 32.
+  const root = layer === "invisible" ? "null" : usesLegacyZombieSkin(c, entity, layer)
+    ? "LayerDefinition.create(HumanoidModel.createMesh(CubeDeformation.NONE,0f),64,32).bakeRoot()"
+    : `ctx.bakeLayer(ModelLayers.${layer})`;
   return { clazz, source: `import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.*;
+import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.client.renderer.entity.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Mob;
-public final class ${clazz}<T extends Mob> extends EntityModel<T> {
+public final class ${clazz}<T extends Mob> extends EntityModel<T> {${textures ? `
+  ${textures}` : ""}
   private final ModelPart root;
   private ${clazz}(ModelPart part){root=part;}
   private void swing(String name,float phase,float amplitude){
@@ -164,7 +202,7 @@ public final class ${clazz}<T extends Mob> extends EntityModel<T> {
     java.util.function.Function<T,String> state,java.util.function.ToLongFunction<T> age,
     java.util.function.BiFunction<T,String,String> action,java.util.function.ToLongBiFunction<T,String> elapsed,ResourceLocation texture){
     return new MobRenderer<T,${clazz}<T>>(ctx,new ${clazz}<>(${root}),${scale.shadow}){
-      @Override public ResourceLocation getTextureLocation(T entity){return texture;}
+      @Override public ResourceLocation getTextureLocation(T entity){${skin}return texture;}
       ${scale.method}
     };
   }

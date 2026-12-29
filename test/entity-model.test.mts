@@ -4,7 +4,27 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { config } from "../lib/project/config.mts";
+import { rgbaPng } from "../lib/compiler/ui/png.mts";
 import { javaEntityModel } from "../lib/platforms/java/entities/entity-model.mts";
+
+test("Java uses the zombie skin height for the humanoid UVs", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "rw-zombie-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const c = { ...config(resolve("examples/entity-visuals"), "fabric"), root };
+  const dir = join(root, "assets/textures/entity");
+  mkdirSync(dir, { recursive: true });
+  const texture = `${c.id}:textures/entity/warrior.png` as const;
+  const render = (layer: string) => javaEntityModel(c, {
+    id: "warrior", health: 18, size: { width: 0.6, height: 1.8 },
+    appearance: { model: "layer", layer, texture },
+  }, 0)!.source;
+  const skin = join(dir, "warrior.png");
+  writeFileSync(skin, rgbaPng(64, 32, new Uint8Array(64 * 32 * 4)));
+  for (const layer of ["HUSK", "ZOMBIE"])
+    assert.match(render(layer), /LayerDefinition.create\(HumanoidModel.createMesh\(CubeDeformation.NONE,0f\),64,32\).bakeRoot\(\)/);
+  writeFileSync(skin, rgbaPng(64, 64, new Uint8Array(64 * 64 * 4)));
+  assert.match(render("HUSK"), /ctx.bakeLayer\(ModelLayers.HUSK\)/);
+});
 
 test("Java preserves Bedrock face selection, signed UVs and static cube pivots", (t) => {
   const root = mkdtempSync(join(tmpdir(), "rw-entity-model-"));

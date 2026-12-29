@@ -1,7 +1,7 @@
 import type { Fog } from "../../../../sdk/worldgen.mts";
 
-function distance({ start, end, color }: Fog["air"]) {
-  return { fog_start: start, fog_end: end, fog_color: color, render_distance_type: "fixed" };
+function distance({ start, end, color, relativeToRenderDistance }: Fog["air"]) {
+  return { fog_start: start, fog_end: end, fog_color: color, render_distance_type: relativeToRenderDistance ? "render" : "fixed" };
 }
 
 export function bedrockFog(namespace: string, fog: Fog) {

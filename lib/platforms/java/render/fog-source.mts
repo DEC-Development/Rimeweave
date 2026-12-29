@@ -9,7 +9,7 @@ function range(value: Fog["air"] | undefined): string {
   if (!value) return "null";
   const color = /^#?([0-9a-f]{6})$/i.exec(value.color)?.[1];
   if (!color || value.end < value.start) throw Error("Invalid Java fog range");
-  return `new Range(${[0, 2, 4].map(i => `0x${color.slice(i, i + 2)}/255f`).join(",")},${float(value.start, "start")},${float(value.end, "end")})`;
+  return `new Range(${[0, 2, 4].map(i => `0x${color.slice(i, i + 2)}/255f`).join(",")},${float(value.start, "start")},${float(value.end, "end")},${!!value.relativeToRenderDistance})`;
 }
 
 function transition(value: NonNullable<Fog["water"]>["transition"]): string {
@@ -44,7 +44,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;`}
 
 public final class FogPackets {
-  public record Range(float red,float green,float blue,float start,float end) {}
+  public record Range(float red,float green,float blue,float start,float end,boolean relative) {
+    public float start(float viewDistance){return relative?start*viewDistance:start;}
+    public float end(float viewDistance){return relative?end*viewDistance:end;}
+  }
   record Transition(float initialDistance,float initialFraction,float halfwaySeconds,float halfwayFraction,float durationSeconds) {}
   record Fog(Range air,Range weather,Range water,Transition transition) {}
   static final Map<String,Fog> FOGS=Map.ofEntries(
@@ -104,6 +107,8 @@ public final class FogPackets {
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.FogRenderer.FogMode;
+import com.mojang.blaze3d.shaders.FogShape;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -111,8 +116,7 @@ import net.minecraft.world.level.material.FogType;
 import ${pkg}.FogPackets.Range;
 import ${pkg}.FogPackets.Fog;
 ${fabric ? `import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;` : `import com.mojang.blaze3d.shaders.FogShape;
-import ${loader}.client.event.ClientPlayerNetworkEvent;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;` : `import ${loader}.client.event.ClientPlayerNetworkEvent;
 import ${loader}.client.event.ViewportEvent;
 import ${loader}.common.${eventBus};`}
 
@@ -126,8 +130,8 @@ public final class FogClient {
     ${fabric ? `ClientPlayNetworking.registerGlobalReceiver(FogPackets.Frame.TYPE,(packet,context)->receive(packet));
     ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->clear());` : `FogPackets.receiver=FogClient::receive;
     ${eventBus}.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event)->clear());
-    ${eventBus}.EVENT_BUS.addListener(FogClient::color);
-    ${eventBus}.EVENT_BUS.addListener(FogClient::distance);`}
+    ${eventBus}.EVENT_BUS.addListener(FogClient::onColor);
+    ${eventBus}.EVENT_BUS.addListener(FogClient::onDistance);`}
   }
   private static void receive(FogPackets.Frame frame){
     air=FogPackets.FOGS.get(frame.air());
@@ -149,8 +153,39 @@ public final class FogClient {
     if(rain<=0)return air.air();
     if(rain>=1)return air.weather();
     Range clear=air.air(), weather=air.weather();
+    // Keep fractions through the blend when both endpoints use the render distance.
+    boolean relative=clear.relative()&&weather.relative();
+    float distance=relative?1f:Minecraft.getInstance().gameRenderer.getRenderDistance();
     return new Range(Mth.lerp(rain,clear.red(),weather.red()),Mth.lerp(rain,clear.green(),weather.green()),
-      Mth.lerp(rain,clear.blue(),weather.blue()),Mth.lerp(rain,clear.start(),weather.start()),Mth.lerp(rain,clear.end(),weather.end()));
+      Mth.lerp(rain,clear.blue(),weather.blue()),Mth.lerp(rain,clear.start(distance),weather.start(distance)),
+      Mth.lerp(rain,clear.end(distance),weather.end(distance)),relative);
+  }
+
+  public static Range color(Camera camera,float partialTick,float red,float green,float blue){
+    Range fog=current(camera,partialTick);
+    if(fog==null||!fog.relative())return fog;
+    // Tint the existing horizon, preserving the time of day and weather lighting.
+    float light=Math.max(red,Math.max(green,blue));
+    return new Range(Mth.lerp(.25f,red,light*fog.red()),Mth.lerp(.25f,green,light*fog.green()),
+      Mth.lerp(.25f,blue,light*fog.blue()),fog.start(),fog.end(),true);
+  }
+
+  public record Distance(float start,float end,FogShape shape) {}
+  public static Distance distance(Camera camera,float partialTick,FogMode mode,float viewDistance){
+    Range fog=current(camera,partialTick);
+    if(fog==null)return null;
+    if(!fog.relative())return new Distance(fog.start(),fog.end(),FogShape.SPHERE);
+    // The sky is a flat disc above the camera. A late terrain fade makes its rim a hard line.
+    if(mode==FogMode.FOG_SKY)return new Distance(0f,Math.min(viewDistance,128f),FogShape.CYLINDER);
+    var level=Minecraft.getInstance().level;
+    if(level!=null){
+      // New chunks arrive in roughly square rings, clipped to a disc at the view limit.
+      float halfWidth=8f*Mth.sqrt(level.getChunkSource().getLoadedChunksCount());
+      float radius=halfWidth*2f/(float)Math.sqrt(Math.PI);
+      float edge=Mth.lerp(Mth.clamp(radius/viewDistance,0f,1f),halfWidth,radius);
+      viewDistance=Math.min(viewDistance,Math.max(64f,edge));
+    }
+    return new Distance(fog.start(viewDistance),fog.end(viewDistance),FogShape.CYLINDER);
   }
 
   private static Range waterRange(){
@@ -166,25 +201,24 @@ public final class FogClient {
       ? Mth.lerp(elapsed/fade.halfwaySeconds(),fade.initialFraction(),fade.halfwayFraction())
       : Mth.lerp((elapsed-fade.halfwaySeconds())/(fade.durationSeconds()-fade.halfwaySeconds()),fade.halfwayFraction(),1f);
     return new Range(range.red(),range.green(),range.blue(),Mth.lerp(fraction,0f,range.start()),
-      Mth.lerp(fraction,fade.initialDistance(),range.end()));
+      Mth.lerp(fraction,fade.initialDistance(),range.end()),false);
   }
-  ${fabric ? '' : `private static void color(ViewportEvent.ComputeFogColor event){
-    Range fog=current(event.getCamera(),(float)event.getPartialTick());
+  ${fabric ? '' : `private static void onColor(ViewportEvent.ComputeFogColor event){
+    Range fog=color(event.getCamera(),(float)event.getPartialTick(),event.getRed(),event.getGreen(),event.getBlue());
     if(fog==null)return;
     event.setRed(fog.red());event.setGreen(fog.green());event.setBlue(fog.blue());
   }
-  private static void distance(ViewportEvent.RenderFog event){
-    Range fog=current(event.getCamera(),(float)event.getPartialTick());
+  private static void onDistance(ViewportEvent.RenderFog event){
+    var fog=distance(event.getCamera(),(float)event.getPartialTick(),event.getMode(),Minecraft.getInstance().gameRenderer.getRenderDistance());
     if(fog==null)return;
     event.setNearPlaneDistance(fog.start());event.setFarPlaneDistance(fog.end());
-    event.setFogShape(FogShape.SPHERE);
+    event.setFogShape(fog.shape());
     event.setCanceled(true);
   }`}
 }`;
   if (!fabric) return { packets, client };
   const mixin = `package ${pkg}.mixin.fog;
 import ${pkg}.FogClient;
-import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -203,18 +237,18 @@ public abstract class FogRendererMixin {
 
   @Inject(method="setupColor",at=@At("TAIL"))
   private static void rwColor(Camera camera,float partialTick,ClientLevel level,int viewDistance,float skyDarkness,CallbackInfo ci){
-    var fog=FogClient.current(camera,partialTick);
+    var fog=FogClient.color(camera,partialTick,fogRed,fogGreen,fogBlue);
     if(fog==null)return;
     fogRed=fog.red();fogGreen=fog.green();fogBlue=fog.blue();
     RenderSystem.clearColor(fogRed,fogGreen,fogBlue,0f);
   }
   @Inject(method="setupFog",at=@At("TAIL"))
   private static void rwDistance(Camera camera,FogRenderer.FogMode mode,float viewDistance,boolean thickFog,float partialTick,CallbackInfo ci){
-    var fog=FogClient.current(camera,partialTick);
+    var fog=FogClient.distance(camera,partialTick,mode,viewDistance);
     if(fog==null)return;
     RenderSystem.setShaderFogStart(fog.start());
     RenderSystem.setShaderFogEnd(fog.end());
-    RenderSystem.setShaderFogShape(FogShape.SPHERE);
+    RenderSystem.setShaderFogShape(fog.shape());
   }
 }`;
   return { packets, client, fabric: { mixin, name: id + ".fog.mixins.json", config: {
